@@ -37,6 +37,20 @@ return [
 
     'mailers' => [
 
+        'brevo' => [
+            'transport' => 'brevo',
+        ],
+
+        'brevo_smtp' => [
+            'transport' => 'smtp',
+            'host' => env('BREVO_SMTP_SERVER', 'smtp-relay.brevo.com'),
+            'port' => (int) env('BREVO_PORT', 587),
+            'username' => env('BREVO_LOGIN'),
+            'password' => env('BREVO_PASSWORD'),
+            'timeout' => null,
+            'local_domain' => env('MAIL_EHLO_DOMAIN', parse_url((string) env('APP_URL', 'http://localhost'), PHP_URL_HOST)),
+        ],
+
         'smtp' => [
             'transport' => 'smtp',
             'scheme' => env('MAIL_SCHEME'),

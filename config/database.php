@@ -114,7 +114,36 @@ return [
             // 'trust_server_certificate' => env('DB_TRUST_SERVER_CERTIFICATE', 'false'),
         ],
 
+        'vendure_legacy' => [
+            'driver' => 'pgsql',
+            'host' => env('VENDURE_DB_HOST', '127.0.0.1'),
+            'port' => env('VENDURE_DB_PORT', '5432'),
+            'database' => env('VENDURE_DB_DATABASE', 'backend_vendure'),
+            'username' => env('VENDURE_DB_USERNAME', 'postgres'),
+            'password' => env('VENDURE_DB_PASSWORD', ''),
+            'charset' => 'utf8',
+            'prefix' => '',
+            'prefix_indexes' => true,
+            'search_path' => env('VENDURE_DB_SCHEMA', 'public'),
+            'sslmode' => env('VENDURE_DB_SSLMODE', 'prefer'),
+        ],
+
     ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Legacy Vendure Seed
+    |--------------------------------------------------------------------------
+    |
+    | Controls whether `db:seed` also imports production data from the legacy
+    | Vendure dump via the ETL service. Keep disabled unless rebuilding an
+    | environment from the production backup.
+    |
+    */
+
+    'vendure_seed_enabled' => env('LEGACY_VENDURE_SEED', false),
+    'vendure_seed_connection' => 'vendure_legacy',
+    'vendure_seed_divide_minor_units' => true,
 
     /*
     |--------------------------------------------------------------------------

@@ -35,4 +35,21 @@ return [
         ],
     ],
 
+    'brevo' => [
+        'key' => env('BREVO_API_KEY'),
+    ],
+
+    'rajaongkir' => [
+        'api_key' => env('RAJAONGKIR_API_KEY'),
+        'origin_id' => (int) env('RAJAONGKIR_ORIGIN_ID', 6186),
+        'couriers' => explode(',', (string) env('RAJAONGKIR_COURIERS', 'jne,jnt,sicepat,pos,tiki,anteraja,ninja,lion,idexpress')),
+    ],
+
+    'karima' => [
+        'admin_email' => env('ADMIN_EMAIL', 'info@karimasyari.com'),
+        'bank_name' => env('BANK_TRANSFER_NAME', 'Bank Syariah Indonesia (BSI)'),
+        'bank_account_number' => env('BANK_TRANSFER_ACCOUNT_NUMBER', '7106130177'),
+        'bank_account_holder' => env('BANK_TRANSFER_ACCOUNT_HOLDER', 'Karina Purbasari'),
+    ],
+
 ];
