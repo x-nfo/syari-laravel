@@ -15,11 +15,32 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
+        $this->call([
+            RbacSeeder::class,
+            SizeGuideSeeder::class,
+        ]);
+
+        // Production data comes from the legacy Vendure dump via ETL, never from factories.
+        // Enable explicitly with LEGACY_VENDURE_SEED=true during an environment rebuild.
+        if (filter_var(config('database.vendure_seed_enabled'), FILTER_VALIDATE_BOOLEAN)) {
+            $this->call(LegacyVendureSeeder::class);
+        }
+
+        // Demo accounts are only for local/testing. Run `php artisan db:seed --class=DemoUserSeeder`
+        // explicitly if you need them in another environment.
+        if (! app()->environment('production')) {
+            $this->call(DemoUserSeeder::class);
+        }
+
         // User::factory(10)->create();
 
-        User::factory()->create([
-            'name' => 'Test User',
-            'email' => 'test@example.com',
-        ]);
+        User::query()->firstOrCreate(
+            ['email' => 'test@example.com'],
+            [
+                'name' => 'Test User',
+                'password' => 'password',
+                'email_verified_at' => now(),
+            ],
+        );
     }
 }

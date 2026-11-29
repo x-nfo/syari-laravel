@@ -1,0 +1,326 @@
+<?php
+
+namespace App\Models;
+
+use App\Support\MediaHelper;
+use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\Cache;
+use Spatie\Activitylog\Models\Concerns\LogsActivity;
+use Spatie\Activitylog\Support\LogOptions;
+
+/**
+ * @property int $id
+ * @property string $store_name
+ * @property string|null $store_tagline_id
+ * @property string|null $store_tagline_en
+ * @property string|null $logo_path
+ * @property string|null $favicon_path
+ * @property bool $announcement_enabled
+ * @property string|null $announcement_text_id
+ * @property string|null $announcement_text_en
+ * @property string|null $announcement_url
+ * @property bool $under_construction
+ * @property CarbonImmutable|null $countdown_date
+ * @property string|null $maintenance_title
+ * @property string|null $maintenance_message
+ * @property string $bank_name
+ * @property string $bank_account_number
+ * @property string $bank_account_holder
+ * @property int $payment_expiry_hours
+ * @property string|null $payment_instructions_id
+ * @property string|null $payment_instructions_en
+ * @property bool $tax_enabled
+ * @property string $tax_name
+ * @property float $tax_rate
+ * @property bool $tax_inclusive
+ * @property bool $tax_on_shipping
+ * @property string|null $tax_id_number
+ * @property string $admin_email
+ * @property string|null $contact_whatsapp
+ * @property string|null $cs_hours
+ * @property string|null $store_address
+ * @property string|null $instagram_url
+ * @property string|null $tiktok_url
+ * @property string|null $shopee_url
+ * @property string|null $tokopedia_url
+ * @property array<int, string>|null $rajaongkir_couriers
+ * @property string|null $seo_meta_title
+ * @property string|null $seo_meta_description
+ * @property string|null $seo_og_image_path
+ * @property string|null $google_analytics_id
+ * @property string|null $meta_pixel_id
+ */
+#[Fillable([
+    'store_name',
+    'store_tagline_id',
+    'store_tagline_en',
+    'logo_path',
+    'favicon_path',
+    'announcement_enabled',
+    'announcement_text_id',
+    'announcement_text_en',
+    'announcement_url',
+    'under_construction',
+    'countdown_date',
+    'maintenance_title',
+    'maintenance_message',
+    'bank_name',
+    'bank_account_number',
+    'bank_account_holder',
+    'payment_expiry_hours',
+    'payment_instructions_id',
+    'payment_instructions_en',
+    'tax_enabled',
+    'tax_name',
+    'tax_rate',
+    'tax_inclusive',
+    'tax_on_shipping',
+    'tax_id_number',
+    'admin_email',
+    'contact_whatsapp',
+    'cs_hours',
+    'store_address',
+    'instagram_url',
+    'tiktok_url',
+    'shopee_url',
+    'tokopedia_url',
+    'rajaongkir_couriers',
+    'seo_meta_title',
+    'seo_meta_description',
+    'seo_og_image_path',
+    'image_asset_id',
+    'google_analytics_id',
+    'meta_pixel_id',
+])]
+class SiteSetting extends Model
+{
+    use LogsActivity;
+
+    public const string CACHE_KEY = 'site_settings:current:v3';
+
+    private const int CACHE_TTL_SECONDS = 3600;
+
+    protected static function booted(): void
+    {
+        static::saving(static function (self $setting): void {
+            if ($setting->contact_whatsapp !== null) {
+                $setting->contact_whatsapp = self::normalizeWhatsappNumber($setting->contact_whatsapp);
+            }
+
+            if ($setting->payment_expiry_hours < 1) {
+                $setting->payment_expiry_hours = 24;
+            }
+
+            $setting->tax_name = trim((string) ($setting->tax_name ?: 'PPN'));
+            $setting->tax_rate = max(0.0, min(100.0, round((float) $setting->tax_rate, 2)));
+        });
+
+        static::saved(static function (): void {
+            self::clearCache();
+        });
+
+        static::deleted(static function (): void {
+            self::clearCache();
+        });
+    }
+
+    public static function current(): self
+    {
+        $cached = Cache::get(self::CACHE_KEY);
+
+        if (! is_array($cached)) {
+            $fresh = self::query()->firstOrCreate([], [
+                'store_name' => 'Karima Syari',
+                'store_tagline_id' => 'Busana syari elegan yang dirancang untuk kenyamanan dan keanggunan sehari-hari.',
+                'store_tagline_en' => 'Refined syari essentials crafted with grace and comfort.',
+                'announcement_enabled' => true,
+                'announcement_text_id' => 'Koleksi Syari Elegan — Pengiriman Seluruh Indonesia',
+                'announcement_text_en' => 'Timeless Modest Wear — Free Consultation via WhatsApp',
+                'under_construction' => false,
+                'maintenance_title' => 'Segera Hadir',
+                'maintenance_message' => 'Kami sedang menyiapkan koleksi dan pengalaman belanja terbaru untuk Anda.',
+                'bank_name' => (string) config('services.karima.bank_name', 'Bank Syariah Indonesia (BSI)'),
+                'bank_account_number' => (string) config('services.karima.bank_account_number', '7106130177'),
+                'bank_account_holder' => (string) config('services.karima.bank_account_holder', 'Karina Purbasari'),
+                'payment_expiry_hours' => 24,
+                'tax_enabled' => false,
+                'tax_name' => 'PPN',
+                'tax_rate' => 11.00,
+                'tax_inclusive' => true,
+                'tax_on_shipping' => false,
+                'admin_email' => (string) config('services.karima.admin_email', 'info@karimasyari.com'),
+            ]);
+
+            $cached = $fresh->getAttributes();
+            Cache::put(self::CACHE_KEY, $cached, self::CACHE_TTL_SECONDS);
+
+            return $fresh;
+        }
+
+        /** @var array<string, mixed> $attributes */
+        $attributes = $cached;
+
+        $setting = new self;
+        $setting->setRawAttributes($attributes, true);
+        $setting->exists = true;
+
+        return $setting;
+    }
+
+    public static function clearCache(): void
+    {
+        Cache::forget(self::CACHE_KEY);
+        Cache::forget('site_settings:current:v2');
+        Cache::forget('site_settings:current');
+    }
+
+    /**
+     * Normalize Indonesian WhatsApp numbers into digits starting with 62 (e.g. 0812-345 -> 62812345).
+     */
+    public static function normalizeWhatsappNumber(?string $phone): ?string
+    {
+        if ($phone === null) {
+            return null;
+        }
+
+        $digits = preg_replace('/\D+/', '', trim($phone)) ?? '';
+
+        if ($digits === '') {
+            return null;
+        }
+
+        if (str_starts_with($digits, '0')) {
+            return '62'.substr($digits, 1);
+        }
+
+        if (str_starts_with($digits, '8')) {
+            return '62'.$digits;
+        }
+
+        return $digits;
+    }
+
+    public function whatsappUrl(?string $prefillMessage = null): ?string
+    {
+        $normalized = self::normalizeWhatsappNumber($this->contact_whatsapp);
+        if ($normalized === null) {
+            return null;
+        }
+
+        $url = "https://wa.me/{$normalized}";
+
+        if ($prefillMessage !== null && trim($prefillMessage) !== '') {
+            $url .= '?text='.rawurlencode(trim($prefillMessage));
+        }
+
+        return $url;
+    }
+
+    public function logoUrl(): ?string
+    {
+        return MediaHelper::url($this->logo_path);
+    }
+
+    public function faviconUrl(): ?string
+    {
+        return MediaHelper::url($this->favicon_path);
+    }
+
+    public function seoOgImageUrl(): ?string
+    {
+        if ($this->imageAsset !== null) {
+            return $this->imageAsset->url();
+        }
+
+        return MediaHelper::url($this->seo_og_image_path);
+    }
+
+    /**
+     * @return BelongsTo<Asset, $this>
+     */
+    public function imageAsset(): BelongsTo
+    {
+        return $this->belongsTo(Asset::class, 'image_asset_id');
+    }
+
+    public function announcementText(string $locale): string
+    {
+        $primary = $locale === 'en' ? $this->announcement_text_en : $this->announcement_text_id;
+        $fallback = $locale === 'en'
+            ? ($this->announcement_text_id ?: 'Timeless Modest Wear — Free Consultation via WhatsApp')
+            : ($this->announcement_text_en ?: 'Koleksi Syari Elegan — Pengiriman Seluruh Indonesia');
+
+        return trim((string) ($primary ?: $fallback));
+    }
+
+    public function storeTagline(string $locale): string
+    {
+        $primary = $locale === 'en' ? $this->store_tagline_en : $this->store_tagline_id;
+        $fallback = $locale === 'en'
+            ? ($this->store_tagline_id ?: 'Refined syari essentials crafted with grace and comfort.')
+            : ($this->store_tagline_en ?: 'Busana syari elegan yang dirancang untuk kenyamanan dan keanggunan sehari-hari.');
+
+        return trim((string) ($primary ?: $fallback));
+    }
+
+    public function paymentInstructions(string $locale): ?string
+    {
+        $primary = $locale === 'en' ? $this->payment_instructions_en : $this->payment_instructions_id;
+        $fallback = $locale === 'en' ? $this->payment_instructions_id : $this->payment_instructions_en;
+        $text = trim((string) ($primary ?: $fallback));
+
+        return $text !== '' ? $text : null;
+    }
+
+    public function getActivitylogOptions(): LogOptions
+    {
+        return LogOptions::defaults()
+            ->useLogName('site_settings')
+            ->logOnly([
+                'store_name',
+                'announcement_enabled',
+                'announcement_text_id',
+                'announcement_text_en',
+                'under_construction',
+                'countdown_date',
+                'bank_name',
+                'bank_account_number',
+                'bank_account_holder',
+                'payment_expiry_hours',
+                'tax_enabled',
+                'tax_name',
+                'tax_rate',
+                'tax_inclusive',
+                'tax_on_shipping',
+                'tax_id_number',
+                'admin_email',
+                'contact_whatsapp',
+                'rajaongkir_couriers',
+                'google_analytics_id',
+                'meta_pixel_id',
+            ])
+            ->logOnlyDirty()
+            ->dontLogEmptyChanges();
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'announcement_enabled' => 'boolean',
+            'under_construction' => 'boolean',
+            'countdown_date' => 'datetime',
+            'payment_expiry_hours' => 'integer',
+            'tax_enabled' => 'boolean',
+            'tax_rate' => 'float',
+            'tax_inclusive' => 'boolean',
+            'tax_on_shipping' => 'boolean',
+            'rajaongkir_couriers' => 'array',
+        ];
+    }
+}

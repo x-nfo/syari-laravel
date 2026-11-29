@@ -1,0 +1,58 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+/**
+ * @property int $id
+ * @property string|null $session_id
+ * @property int|null $user_id
+ * @property string|null $coupon_code
+ * @property string|null $rajaongkir_destination_id
+ * @property string|null $shipping_courier
+ * @property string|null $shipping_service
+ * @property int $shipping_cost
+ * @property string|null $shipping_etd
+ */
+#[Fillable([
+    'session_id',
+    'user_id',
+    'coupon_code',
+    'rajaongkir_destination_id',
+    'shipping_courier',
+    'shipping_service',
+    'shipping_cost',
+    'shipping_etd',
+])]
+class Cart extends Model
+{
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    /**
+     * @return HasMany<CartItem, $this>
+     */
+    public function items(): HasMany
+    {
+        return $this->hasMany(CartItem::class);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'shipping_cost' => 'integer',
+        ];
+    }
+}
