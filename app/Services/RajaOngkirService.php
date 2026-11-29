@@ -1,0 +1,425 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Cart;
+use App\Models\SiteSetting;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\RequestException;
+use Illuminate\Http\Client\Response;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Throwable;
+
+class RajaOngkirService
+{
+    private const string BASE_URL = 'https://rajaongkir.komerce.id/api/v1';
+
+    private const int DESTINATION_CACHE_TTL_SECONDS = 86400;
+
+    private const int EMPTY_RESULT_CACHE_TTL_SECONDS = 300;
+
+    private const int COST_CACHE_TTL_SECONDS = 1800;
+
+    private const int DEFAULT_WEIGHT_GRAMS = 1000;
+
+    private const int MIN_SEARCH_LENGTH = 3;
+
+    /** @var array<string, string> */
+    private const array COURIER_NAMES = [
+        'jne' => 'JNE',
+        'jnt' => 'J&T Express',
+        'sicepat' => 'SiCepat',
+        'pos' => 'POS Indonesia',
+        'tiki' => 'TIKI',
+        'anteraja' => 'AnterAja',
+        'ninja' => 'Ninja Xpress',
+        'lion' => 'Lion Parcel',
+        'idexpress' => 'ID Express',
+    ];
+
+    private ?string $lastErrorCode = null;
+
+    private ?string $lastErrorMessage = null;
+
+    /**
+     * All supported domestic couriers (code => display name).
+     *
+     * @return array<string, string>
+     */
+    public static function availableCouriers(): array
+    {
+        return self::COURIER_NAMES;
+    }
+
+    public function lastErrorCode(): ?string
+    {
+        return $this->lastErrorCode;
+    }
+
+    public function lastErrorMessage(): ?string
+    {
+        return $this->lastErrorMessage;
+    }
+
+    /**
+     * Normalize a list of courier codes against the supported catalog.
+     *
+     * @param  array<int, mixed>  $couriers
+     * @return array<int, string>
+     */
+    public static function normalizeCouriers(array $couriers): array
+    {
+        $supported = array_keys(self::COURIER_NAMES);
+        $normalized = [];
+
+        foreach ($couriers as $courier) {
+            if (! is_string($courier)) {
+                continue;
+            }
+            $code = strtolower(trim($courier));
+            if ($code !== '' && in_array($code, $supported, true) && ! in_array($code, $normalized, true)) {
+                $normalized[] = $code;
+            }
+        }
+
+        return $normalized;
+    }
+
+    /**
+     * Resolve currently enabled couriers from SiteSetting (DB) with fallback to config/env.
+     *
+     * @return array<int, string>
+     */
+    public function activeCouriers(): array
+    {
+        $configured = SiteSetting::current()->rajaongkir_couriers;
+
+        if (is_array($configured)) {
+            return self::normalizeCouriers($configured);
+        }
+
+        /** @var array<int, string> $fallback */
+        $fallback = config('services.rajaongkir.couriers', array_keys(self::COURIER_NAMES));
+
+        return self::normalizeCouriers($fallback);
+    }
+
+    /**
+     * Calculate total shipping weight in grams for a cart.
+     * Variant weight overrides product weight; falls back to 1000g if total is 0.
+     */
+    public function calculateCartWeight(Cart $cart): int
+    {
+        $cart->loadMissing('items.variant.product');
+
+        $totalWeight = 0;
+
+        foreach ($cart->items as $item) {
+            if ($item->variant !== null) {
+                $totalWeight += $item->variant->effectiveWeight() * $item->quantity;
+            }
+        }
+
+        return $totalWeight > 0 ? $totalWeight : self::DEFAULT_WEIGHT_GRAMS;
+    }
+
+    /**
+     * Search domestic destinations via RajaOngkir Komerce API.
+     * Only caches verified API responses (never caches 429/5xx/connection failures).
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function searchDestinations(string $search, int $limit = 10, int $offset = 0): array
+    {
+        $this->clearLastError();
+
+        $normalizedSearch = mb_strtolower(trim($search));
+        if (mb_strlen($normalizedSearch) < self::MIN_SEARCH_LENGTH) {
+            return [];
+        }
+
+        $apiKey = $this->apiKey();
+        if ($apiKey === '') {
+            $this->recordError('missing_api_key', 'RajaOngkir API key belum dikonfigurasi.');
+
+            return [];
+        }
+
+        $normalizedLimit = max(1, min(50, $limit));
+        $normalizedOffset = max(0, $offset);
+        $cacheKey = "rajaongkir:dest:v2:{$normalizedSearch}:{$normalizedLimit}:{$normalizedOffset}";
+
+        $cached = Cache::get($cacheKey);
+        if (is_array($cached)) {
+            /** @var array<int, array<string, mixed>> $cached */
+            return $cached;
+        }
+
+        try {
+            $response = Http::withHeaders(['key' => $apiKey])
+                ->timeout(8)
+                ->retry(2, 300, when: self::shouldRetry(...), throw: false)
+                ->get(self::BASE_URL.'/destination/domestic-destination', [
+                    'search' => trim($search),
+                    'limit' => $normalizedLimit,
+                    'offset' => $normalizedOffset,
+                ]);
+        } catch (ConnectionException $e) {
+            $this->recordError('connection_error', 'Tidak dapat terhubung ke layanan RajaOngkir.');
+            Log::warning('RajaOngkir searchDestinations connection error', ['message' => $e->getMessage()]);
+
+            return [];
+        }
+
+        $rows = $this->extractResponseData($response, 'searchDestinations', ['search' => $normalizedSearch]);
+        if ($rows === null) {
+            return [];
+        }
+
+        $ttl = $rows !== [] ? self::DESTINATION_CACHE_TTL_SECONDS : self::EMPTY_RESULT_CACHE_TTL_SECONDS;
+        Cache::put($cacheKey, $rows, $ttl);
+
+        return $rows;
+    }
+
+    /**
+     * Calculate domestic shipping cost for a single courier.
+     * Only caches verified API responses (never caches 429/5xx/connection failures).
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function calculateCost(int $origin, int $destination, int $weightGrams, string $courier): array
+    {
+        $this->clearLastError();
+
+        $apiKey = $this->apiKey();
+        if ($apiKey === '') {
+            $this->recordError('missing_api_key', 'RajaOngkir API key belum dikonfigurasi.');
+
+            return [];
+        }
+
+        $weight = max(1, $weightGrams);
+        $courierCode = strtolower(trim($courier));
+        $cacheKey = "rajaongkir:cost:v2:{$origin}:{$destination}:{$weight}:{$courierCode}";
+
+        $cached = Cache::get($cacheKey);
+        if (is_array($cached)) {
+            /** @var array<int, array<string, mixed>> $cached */
+            return $cached;
+        }
+
+        try {
+            $response = Http::asForm()
+                ->withHeaders(['key' => $apiKey])
+                ->timeout(8)
+                ->retry(2, 300, when: self::shouldRetry(...), throw: false)
+                ->post(self::BASE_URL.'/calculate/domestic-cost', [
+                    'origin' => $origin,
+                    'destination' => $destination,
+                    'weight' => $weight,
+                    'courier' => $courierCode,
+                ]);
+        } catch (ConnectionException $e) {
+            $this->recordError('connection_error', 'Tidak dapat terhubung ke layanan RajaOngkir.');
+            Log::warning("RajaOngkir calculateCost ({$courierCode}) error", ['message' => $e->getMessage()]);
+
+            return [];
+        }
+
+        $rows = $this->extractResponseData($response, "calculateCost:{$courierCode}", [
+            'origin' => $origin,
+            'destination' => $destination,
+            'weight' => $weight,
+        ]);
+
+        if ($rows === null) {
+            return [];
+        }
+
+        $ttl = $rows !== [] ? self::COST_CACHE_TTL_SECONDS : self::EMPTY_RESULT_CACHE_TTL_SECONDS;
+        Cache::put($cacheKey, $rows, $ttl);
+
+        return $rows;
+    }
+
+    /**
+     * Calculate shipping options across all configured couriers sorted by cost ascending.
+     * Short-circuits immediately on rate limit (429) or auth failure to preserve API quota.
+     *
+     * @return array<int, array{id: string, courier_code: string, courier_name: string, service: string, description: string, cost: int, etd: string}>
+     */
+    public function calculateAllCouriers(int $destination, int $weightGrams, ?int $origin = null): array
+    {
+        $this->clearLastError();
+
+        $originId = $origin ?? (int) config('services.rajaongkir.origin_id', 6186);
+        $couriers = $this->activeCouriers();
+        $options = [];
+        $terminalErrorCode = null;
+        $terminalErrorMessage = null;
+
+        foreach ($couriers as $courier) {
+            $courierCode = strtolower(trim($courier));
+            if ($courierCode === '') {
+                continue;
+            }
+
+            $rows = $this->calculateCost($originId, $destination, $weightGrams, $courierCode);
+
+            if (in_array($this->lastErrorCode, ['rate_limited', 'unauthorized', 'missing_api_key'], true)) {
+                $terminalErrorCode = $this->lastErrorCode;
+                $terminalErrorMessage = $this->lastErrorMessage;
+                break;
+            }
+
+            foreach ($rows as $row) {
+                $service = (string) ($row['service'] ?? '');
+                $cost = (int) ($row['cost'] ?? 0);
+
+                if ($service === '' || $cost <= 0) {
+                    continue;
+                }
+
+                $id = strtolower(preg_replace('/\s+/', '-', "{$courierCode}-{$service}") ?? "{$courierCode}-{$service}");
+
+                $options[] = [
+                    'id' => $id,
+                    'courier_code' => $courierCode,
+                    'courier_name' => self::COURIER_NAMES[$courierCode] ?? (string) ($row['name'] ?? strtoupper($courierCode)),
+                    'service' => $service,
+                    'description' => (string) ($row['description'] ?? ''),
+                    'cost' => $cost,
+                    'etd' => (string) ($row['etd'] ?? ''),
+                ];
+            }
+        }
+
+        if ($terminalErrorCode !== null) {
+            $this->recordError($terminalErrorCode, (string) $terminalErrorMessage);
+        }
+
+        usort($options, static fn (array $a, array $b): int => $a['cost'] <=> $b['cost']);
+
+        return $options;
+    }
+
+    /**
+     * Resolve a single authoritative shipping option for the given cart destination and weight.
+     *
+     * @return array{id: string, courier_code: string, courier_name: string, service: string, description: string, cost: int, etd: string}|null
+     */
+    public function resolveShippingOption(int $destination, int $weightGrams, string $courier, string $service): ?array
+    {
+        $courierCode = strtolower(trim($courier));
+        $normalizedService = trim($service);
+
+        foreach ($this->calculateAllCouriers($destination, $weightGrams) as $option) {
+            if ($option['courier_code'] === $courierCode && $option['service'] === $normalizedService) {
+                return $option;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Retry only transient connection errors and 5xx responses (never retry 4xx / 429).
+     */
+    private static function shouldRetry(Throwable $exception): bool
+    {
+        if ($exception instanceof ConnectionException) {
+            return true;
+        }
+
+        return $exception instanceof RequestException && $exception->response->serverError();
+    }
+
+    /**
+     * Parse RajaOngkir JSON response and record structured errors on failure.
+     *
+     * @param  array<string, mixed>  $context
+     * @return array<int, array<string, mixed>>|null Null signals an upstream error (must NOT be cached).
+     */
+    private function extractResponseData(Response $response, string $operation, array $context = []): ?array
+    {
+        $payload = $response->json();
+        $meta = is_array($payload) && is_array($payload['meta'] ?? null) ? $payload['meta'] : [];
+        $metaMessage = is_string($meta['message'] ?? null) ? $meta['message'] : null;
+
+        if (! $response->successful()) {
+            $status = $response->status();
+            $errorCode = match (true) {
+                $status === 429 => 'rate_limited',
+                $status === 401 || $status === 403 => 'unauthorized',
+                default => 'api_error',
+            };
+
+            $friendlyMessage = match ($errorCode) {
+                'rate_limited' => 'Kuota harian API RajaOngkir telah tercapai. Silakan coba lagi nanti.',
+                'unauthorized' => 'API key RajaOngkir tidak valid atau tidak memiliki akses.',
+                default => 'Layanan RajaOngkir sedang mengalami gangguan.',
+            };
+
+            $this->recordError($errorCode, $friendlyMessage);
+
+            Log::warning("RajaOngkir {$operation} failed", [
+                ...$context,
+                'http_status' => $status,
+                'error_code' => $errorCode,
+                'api_message' => $metaMessage,
+            ]);
+
+            return null;
+        }
+
+        if (! is_array($payload)) {
+            $this->recordError('api_error', 'Respons RajaOngkir tidak valid.');
+            Log::warning("RajaOngkir {$operation} returned non-JSON payload", $context);
+
+            return null;
+        }
+
+        $metaStatus = $meta['status'] ?? null;
+        $data = $payload['data'] ?? null;
+
+        if ($metaStatus !== 'success') {
+            $this->recordError('api_error', $metaMessage ?? 'Permintaan ke RajaOngkir gagal.');
+            Log::warning("RajaOngkir {$operation} returned error meta status", [
+                ...$context,
+                'meta_status' => $metaStatus,
+                'api_message' => $metaMessage,
+            ]);
+
+            return null;
+        }
+
+        if (! is_array($data)) {
+            return [];
+        }
+
+        /** @var array<int, array<string, mixed>> $normalized */
+        $normalized = array_values(array_filter($data, static fn (mixed $row): bool => is_array($row)));
+
+        return $normalized;
+    }
+
+    private function clearLastError(): void
+    {
+        $this->lastErrorCode = null;
+        $this->lastErrorMessage = null;
+    }
+
+    private function recordError(string $code, string $message): void
+    {
+        $this->lastErrorCode = $code;
+        $this->lastErrorMessage = $message;
+    }
+
+    private function apiKey(): string
+    {
+        return trim((string) config('services.rajaongkir.api_key', ''));
+    }
+}

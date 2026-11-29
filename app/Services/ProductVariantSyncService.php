@@ -1,0 +1,565 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\ColorSwatch;
+use App\Models\OptionGroup;
+use App\Models\OptionValue;
+use App\Models\Product;
+use App\Models\ProductVariant;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+class ProductVariantSyncService
+{
+    public function __construct(
+        private readonly InventoryService $inventoryService,
+    ) {}
+
+    /**
+     * Build live Cartesian product matrix rows directly in form state (works before Product is saved!).
+     * Preserves user-edited price, stock, SKU, weight, image_path, and enabled state for matching combinations.
+     *
+     * @param  array<int, array<string, mixed>>  $optionGroupsInput
+     * @param  array<int|string, array<string, mixed>>  $existingRows
+     * @return array<int, array<string, mixed>>
+     */
+    public function buildMatrixRows(
+        string $productSlug,
+        array $optionGroupsInput,
+        array $existingRows = [],
+        int $defaultPrice = 0,
+        int $defaultStock = 10,
+        ?int $defaultCompareAtPrice = null,
+    ): array {
+        $normalizedGroups = $this->normalizeOptionGroups($optionGroupsInput);
+
+        if ($normalizedGroups === []) {
+            return [];
+        }
+
+        $existingByKey = [];
+        foreach ($existingRows as $row) {
+            $key = (string) ($row['combination_key'] ?? '');
+            if ($key !== '') {
+                $existingByKey[$key] = $row;
+            }
+        }
+
+        $combinations = $this->cartesian($normalizedGroups);
+        $skuPrefix = strtoupper(Str::slug($productSlug !== '' ? $productSlug : 'PRD'));
+        $rows = [];
+
+        foreach ($combinations as $combo) {
+            $keyParts = [];
+            $labelParts = [];
+            $skuParts = [];
+            $optionPairs = [];
+
+            foreach ($combo as $entry) {
+                $valCode = $entry['value_code'];
+                $keyParts[] = "{$entry['group_code']}:{$valCode}";
+                $labelParts[] = $entry['value_name'];
+                $skuParts[] = strtoupper($valCode);
+                $optionPairs[] = [
+                    'group_code' => $entry['group_code'],
+                    'group_name' => $entry['group_name'],
+                    'value_code' => $valCode,
+                    'value_name' => $entry['value_name'],
+                ];
+            }
+
+            $combinationKey = implode('|', $keyParts);
+            $label = implode(' / ', $labelParts);
+            $prev = $existingByKey[$combinationKey] ?? null;
+
+            $rows[] = [
+                'id' => $prev['id'] ?? null,
+                'combination_key' => $combinationKey,
+                'label' => $label,
+                'option_pairs' => $optionPairs,
+                'sku' => isset($prev['sku']) && (string) $prev['sku'] !== ''
+                    ? (string) $prev['sku']
+                    : "{$skuPrefix}-".implode('-', $skuParts),
+                'price' => isset($prev['price']) ? (int) $prev['price'] : $defaultPrice,
+                'compare_at_price' => array_key_exists('compare_at_price', $prev ?? [])
+                    ? (is_numeric($prev['compare_at_price']) && (int) $prev['compare_at_price'] > 0 ? (int) $prev['compare_at_price'] : null)
+                    : $defaultCompareAtPrice,
+                'stock_on_hand' => isset($prev['stock_on_hand']) ? (int) $prev['stock_on_hand'] : $defaultStock,
+                'original_stock_on_hand' => array_key_exists('original_stock_on_hand', $prev ?? []) ? $prev['original_stock_on_hand'] : null,
+                'track_inventory' => isset($prev['track_inventory']) ? (bool) $prev['track_inventory'] : true,
+                'low_stock_threshold' => isset($prev['low_stock_threshold']) ? max(0, (int) $prev['low_stock_threshold']) : 5,
+                'weight' => isset($prev['weight']) ? (int) $prev['weight'] : 0,
+                'image_path' => $prev['image_path'] ?? null,
+                'is_enabled' => isset($prev['is_enabled']) ? (bool) $prev['is_enabled'] : true,
+            ];
+        }
+
+        return $rows;
+    }
+
+    /**
+     * Hydrate Shopify/Shopee-style form state from an existing Product model.
+     *
+     * @return array<string, mixed>
+     */
+    public function hydrateFormState(Product $product): array
+    {
+        $product->load('optionGroups.values.colorSwatch', 'variants.optionValues.optionGroup');
+
+        $hasVariants = $product->optionGroups->isNotEmpty() || $product->variants->count() > 1;
+        $firstVariant = $product->variants->first();
+
+        $variantOptions = $product->optionGroups->map(static function (OptionGroup $group): array {
+            $displayType = $group->display_type ?: 'pill';
+            $isColorMode = in_array($displayType, ['color_swatch', 'variant_image'], true);
+
+            return [
+                'name' => (string) ($group->getTranslation('name', 'en') ?: $group->getTranslation('name', 'id')),
+                'display_type' => $displayType,
+                'color_swatch_ids' => $isColorMode
+                    ? $group->values->pluck('color_swatch_id')->filter()->map(static fn ($id): int => (int) $id)->values()->all()
+                    : [],
+                'values' => $group->values->map(
+                    static fn (OptionValue $v): string => (string) ($v->getTranslation('name', 'en') ?: $v->getTranslation('name', 'id')),
+                )->values()->all(),
+            ];
+        })->values()->all();
+
+        $variantRows = $product->variants->map(static function (ProductVariant $variant): array {
+            $pairs = [];
+            $keyParts = [];
+            $labelParts = [];
+
+            foreach ($variant->optionValues as $optVal) {
+                $group = $optVal->optionGroup;
+                $groupCode = $group !== null ? $group->code : 'option';
+                $groupName = $group !== null ? (string) ($group->getTranslation('name', 'en') ?: $group->getTranslation('name', 'id')) : 'Option';
+                $valName = (string) ($optVal->getTranslation('name', 'en') ?: $optVal->getTranslation('name', 'id'));
+
+                $keyParts[] = "{$groupCode}:{$optVal->code}";
+                $labelParts[] = $valName;
+                $pairs[] = [
+                    'group_code' => $groupCode,
+                    'group_name' => $groupName,
+                    'value_code' => $optVal->code,
+                    'value_name' => $valName,
+                ];
+            }
+
+            $fallbackLabel = (string) ($variant->getTranslation('name', 'en') ?: $variant->getTranslation('name', 'id'));
+
+            return [
+                'id' => $variant->id,
+                'combination_key' => $keyParts !== [] ? implode('|', $keyParts) : "variant:{$variant->id}",
+                'label' => $labelParts !== [] ? implode(' / ', $labelParts) : $fallbackLabel,
+                'option_pairs' => $pairs,
+                'sku' => $variant->sku,
+                'price' => $variant->price,
+                'compare_at_price' => $variant->compare_at_price,
+                'stock_on_hand' => $variant->stock_on_hand,
+                'original_stock_on_hand' => $variant->stock_on_hand,
+                'track_inventory' => $variant->track_inventory,
+                'low_stock_threshold' => $variant->low_stock_threshold,
+                'weight' => $variant->weight,
+                'image_path' => $variant->image_path,
+                'is_enabled' => $variant->is_enabled,
+            ];
+        })->values()->all();
+
+        return [
+            'has_variants' => $hasVariants,
+            'simple_price' => $firstVariant !== null ? $firstVariant->price : 0,
+            'simple_compare_at_price' => $firstVariant?->compare_at_price,
+            'simple_stock' => $firstVariant !== null ? $firstVariant->stock_on_hand : 10,
+            'simple_original_stock' => $firstVariant !== null ? $firstVariant->stock_on_hand : null,
+            'simple_track_inventory' => $firstVariant !== null ? $firstVariant->track_inventory : true,
+            'simple_low_stock_threshold' => $firstVariant !== null ? $firstVariant->low_stock_threshold : 5,
+            'simple_sku' => $firstVariant !== null ? $firstVariant->sku : strtoupper(Str::slug($product->slug)).'-DEF',
+            'bulk_price' => $firstVariant !== null ? $firstVariant->price : 0,
+            'bulk_compare_at_price' => $firstVariant?->compare_at_price,
+            'bulk_stock' => $firstVariant !== null ? $firstVariant->stock_on_hand : 10,
+            'variant_options' => $variantOptions,
+            'variant_rows' => $variantRows,
+        ];
+    }
+
+    /**
+     * Synchronize the form's simple or multi-dimensional variant state into DB tables atomically.
+     *
+     * @param  array<string, mixed>  $state
+     */
+    public function syncToDatabase(Product $product, array $state): void
+    {
+        $hasVariants = (bool) ($state['has_variants'] ?? false);
+
+        DB::transaction(function () use ($product, $state, $hasVariants): void {
+            if (! $hasVariants) {
+                $this->syncSimpleProduct($product, $state);
+
+                return;
+            }
+
+            /** @var array<int, array<string, mixed>> $optionInputs */
+            $optionInputs = is_array($state['variant_options'] ?? null) ? array_values($state['variant_options']) : [];
+            /** @var array<int, array<string, mixed>> $rows */
+            $rows = is_array($state['variant_rows'] ?? null) ? array_values($state['variant_rows']) : [];
+
+            if ($rows === [] && $optionInputs !== []) {
+                $rawBulkCompare = $state['bulk_compare_at_price'] ?? null;
+                $bulkCompare = is_numeric($rawBulkCompare) && (int) $rawBulkCompare > 0 ? (int) $rawBulkCompare : null;
+
+                $rows = $this->buildMatrixRows(
+                    $product->slug,
+                    $optionInputs,
+                    [],
+                    (int) ($state['bulk_price'] ?? 0),
+                    (int) ($state['bulk_stock'] ?? 10),
+                    $bulkCompare,
+                );
+            }
+
+            $normalizedGroups = $this->normalizeOptionGroups($optionInputs);
+
+            // 1. Sync OptionGroups & OptionValues (including display_type & color swatch metadata)
+            /** @var array<string, int> $valueLookup */
+            $valueLookup = [];
+            $keptGroupIds = [];
+
+            foreach ($normalizedGroups as $groupData) {
+                $group = OptionGroup::query()->updateOrCreate(
+                    ['product_id' => $product->id, 'code' => $groupData['code']],
+                    [
+                        'name' => ['en' => $groupData['name'], 'id' => $groupData['name']],
+                        'display_type' => $groupData['display_type'],
+                    ],
+                );
+                $keptGroupIds[] = $group->id;
+
+                $keptValueIds = [];
+                foreach ($groupData['values'] as $valItem) {
+                    $optVal = OptionValue::query()->updateOrCreate(
+                        ['option_group_id' => $group->id, 'code' => $valItem['code']],
+                        [
+                            'name' => ['en' => $valItem['name'], 'id' => $valItem['name']],
+                            'color_swatch_id' => $valItem['color_swatch_id'],
+                            'color_hex' => $valItem['color_hex'],
+                            'color_hexes' => $valItem['color_hexes'],
+                            'swatch_image_path' => $valItem['swatch_image_path'],
+                        ],
+                    );
+                    $keptValueIds[] = $optVal->id;
+                    $valueLookup["{$groupData['code']}:{$valItem['code']}"] = $optVal->id;
+                }
+
+                OptionValue::query()
+                    ->where('option_group_id', $group->id)
+                    ->whereNotIn('id', $keptValueIds)
+                    ->delete();
+            }
+
+            OptionGroup::query()
+                ->where('product_id', $product->id)
+                ->whereNotIn('id', $keptGroupIds)
+                ->delete();
+
+            // 2. Sync ProductVariants & OptionValue Pivot
+            $keptVariantIds = [];
+
+            foreach ($rows as $row) {
+                $label = trim((string) ($row['label'] ?? 'Default'));
+                $rawSku = trim((string) ($row['sku'] ?? ''));
+                $variantId = isset($row['id']) && is_numeric($row['id']) ? (int) $row['id'] : null;
+
+                $variant = $variantId !== null
+                    ? ProductVariant::query()->where('product_id', $product->id)->find($variantId)
+                    : null;
+
+                if ($variant === null && $rawSku !== '') {
+                    $variant = ProductVariant::withTrashed()
+                        ->where('product_id', $product->id)
+                        ->where('sku', $rawSku)
+                        ->first();
+                    if ($variant !== null && $variant->trashed()) {
+                        $variant->restore();
+                    }
+                }
+
+                $sku = $this->resolveUniqueSku($rawSku !== '' ? $rawSku : strtoupper(Str::slug($product->slug)).'-VAR', $variant?->id);
+                $imagePath = $row['image_path'] ?? null;
+                if (is_array($imagePath)) {
+                    $imagePath = reset($imagePath) ?: null;
+                }
+
+                $submittedStock = max(0, (int) ($row['stock_on_hand'] ?? 0));
+                $originalStock = isset($row['original_stock_on_hand']) && is_numeric($row['original_stock_on_hand'])
+                    ? (int) $row['original_stock_on_hand']
+                    : null;
+                $trackInventory = array_key_exists('track_inventory', $row) ? (bool) $row['track_inventory'] : true;
+                $lowStockThreshold = max(0, (int) ($row['low_stock_threshold'] ?? 5));
+
+                $variantPrice = max(0, (int) ($row['price'] ?? 0));
+                $rawCompareAt = $row['compare_at_price'] ?? null;
+                $compareAtPrice = is_numeric($rawCompareAt) && (int) $rawCompareAt > $variantPrice
+                    ? (int) $rawCompareAt
+                    : null;
+
+                $payload = [
+                    'product_id' => $product->id,
+                    'sku' => $sku,
+                    'name' => ['en' => $label, 'id' => $label],
+                    'price' => $variantPrice,
+                    'compare_at_price' => $compareAtPrice,
+                    'track_inventory' => $trackInventory,
+                    'low_stock_threshold' => $lowStockThreshold,
+                    'weight' => max(0, (int) ($row['weight'] ?? 0)),
+                    'image_path' => is_string($imagePath) && $imagePath !== '' ? $imagePath : null,
+                    'is_enabled' => isset($row['is_enabled']) ? (bool) $row['is_enabled'] : true,
+                ];
+
+                if ($variant !== null) {
+                    $variant->update($payload);
+
+                    // Prevent stale stock overwrite if admin did not modify the stock field
+                    if ($originalStock === null || $submittedStock !== $originalStock) {
+                        $this->inventoryService->setStock(
+                            variant: $variant,
+                            targetStock: $submittedStock,
+                            reason: 'Penyesuaian stok dari halaman Edit Produk',
+                        );
+                    }
+                } else {
+                    $variant = ProductVariant::query()->create([
+                        ...$payload,
+                        'stock_on_hand' => $submittedStock,
+                    ]);
+                    $this->inventoryService->recordInitial($variant, $submittedStock);
+                }
+
+                $keptVariantIds[] = $variant->id;
+
+                $attachIds = [];
+                $pairs = $row['option_pairs'] ?? [];
+                if (is_array($pairs)) {
+                    foreach ($pairs as $pair) {
+                        $lookupKey = ((string) ($pair['group_code'] ?? '')).':'.((string) ($pair['value_code'] ?? ''));
+                        if (isset($valueLookup[$lookupKey])) {
+                            $attachIds[] = $valueLookup[$lookupKey];
+                        }
+                    }
+                }
+
+                if ($attachIds !== []) {
+                    $variant->optionValues()->sync(array_values(array_unique($attachIds)));
+                }
+            }
+
+            if ($keptVariantIds !== []) {
+                ProductVariant::query()
+                    ->where('product_id', $product->id)
+                    ->whereNotIn('id', $keptVariantIds)
+                    ->delete();
+            }
+        });
+    }
+
+    /**
+     * Normalize option group inputs from either ColorSwatch IDs (color_swatch / variant_image modes)
+     * or plain TagsInput strings (pill mode).
+     *
+     * @param  array<int, array<string, mixed>>  $optionGroupsInput
+     * @return array<int, array{code: string, name: string, display_type: string, values: array<int, array{code: string, name: string, color_swatch_id: int|null, color_hex: string|null, color_hexes: array<int, string>|null, swatch_image_path: string|null}>}>
+     */
+    private function normalizeOptionGroups(array $optionGroupsInput): array
+    {
+        $normalized = [];
+
+        foreach ($optionGroupsInput as $group) {
+            $groupName = trim((string) ($group['name'] ?? ''));
+            if ($groupName === '') {
+                continue;
+            }
+
+            $displayType = (string) ($group['display_type'] ?? 'pill');
+            if (! in_array($displayType, ['pill', 'color_swatch', 'variant_image'], true)) {
+                $displayType = 'pill';
+            }
+
+            $valueItems = [];
+            $isColorMode = in_array($displayType, ['color_swatch', 'variant_image'], true);
+            $swatchIds = is_array($group['color_swatch_ids'] ?? null)
+                ? array_values(array_filter(array_map('intval', $group['color_swatch_ids'])))
+                : [];
+
+            if ($isColorMode && $swatchIds !== []) {
+                $swatches = ColorSwatch::query()->whereIn('id', $swatchIds)->get()->keyBy('id');
+                foreach ($swatchIds as $sid) {
+                    $swatch = $swatches->get($sid);
+                    if ($swatch === null) {
+                        continue;
+                    }
+                    $resolvedColors = $swatch->resolvedColors();
+                    $valueItems[] = [
+                        'code' => $swatch->code,
+                        'name' => $swatch->name,
+                        'color_swatch_id' => $swatch->id,
+                        'color_hex' => $resolvedColors[0] ?? $swatch->hex,
+                        'color_hexes' => $resolvedColors,
+                        'swatch_image_path' => $swatch->image_path,
+                    ];
+                }
+            } else {
+                $rawValues = is_array($group['values'] ?? null) ? $group['values'] : [];
+                $seen = [];
+                foreach ($rawValues as $rawVal) {
+                    $name = trim((string) $rawVal);
+                    if ($name === '') {
+                        continue;
+                    }
+                    $code = Str::slug($name);
+                    if (isset($seen[$code])) {
+                        continue;
+                    }
+                    $seen[$code] = true;
+
+                    // Opportunistically attach master swatch hex(es) if matching color name exists
+                    $matchedSwatch = $isColorMode ? ColorSwatch::query()->where('code', $code)->first() : null;
+                    $resolvedColors = $matchedSwatch?->resolvedColors();
+
+                    $valueItems[] = [
+                        'code' => $code,
+                        'name' => $name,
+                        'color_swatch_id' => $matchedSwatch?->id,
+                        'color_hex' => $resolvedColors[0] ?? $matchedSwatch?->hex,
+                        'color_hexes' => $resolvedColors,
+                        'swatch_image_path' => $matchedSwatch?->image_path,
+                    ];
+                }
+            }
+
+            if ($valueItems !== []) {
+                $normalized[] = [
+                    'code' => Str::slug($groupName),
+                    'name' => $groupName,
+                    'display_type' => $displayType,
+                    'values' => $valueItems,
+                ];
+            }
+        }
+
+        return $normalized;
+    }
+
+    /**
+     * @param  array<string, mixed>  $state
+     */
+    private function syncSimpleProduct(Product $product, array $state): void
+    {
+        $existing = $product->variants()->orderBy('id')->first();
+        $rawSku = trim((string) ($state['simple_sku'] ?? ''));
+        $sku = $this->resolveUniqueSku(
+            $rawSku !== '' ? $rawSku : strtoupper(Str::slug($product->slug)).'-DEF',
+            $existing?->id,
+        );
+
+        $enName = (string) ($product->getTranslation('name', 'en') ?: $product->getTranslation('name', 'id') ?: 'Default');
+        $idName = (string) ($product->getTranslation('name', 'id') ?: $enName);
+
+        $submittedStock = max(0, (int) ($state['simple_stock'] ?? 0));
+        $originalStock = isset($state['simple_original_stock']) && is_numeric($state['simple_original_stock'])
+            ? (int) $state['simple_original_stock']
+            : null;
+        $trackInventory = array_key_exists('simple_track_inventory', $state) ? (bool) $state['simple_track_inventory'] : true;
+        $lowStockThreshold = max(0, (int) ($state['simple_low_stock_threshold'] ?? 5));
+
+        $simplePrice = max(0, (int) ($state['simple_price'] ?? 0));
+        $rawSimpleCompare = $state['simple_compare_at_price'] ?? null;
+        $simpleCompareAt = is_numeric($rawSimpleCompare) && (int) $rawSimpleCompare > $simplePrice
+            ? (int) $rawSimpleCompare
+            : null;
+
+        $payload = [
+            'product_id' => $product->id,
+            'sku' => $sku,
+            'name' => ['en' => $enName, 'id' => $idName],
+            'price' => $simplePrice,
+            'compare_at_price' => $simpleCompareAt,
+            'track_inventory' => $trackInventory,
+            'low_stock_threshold' => $lowStockThreshold,
+            'is_enabled' => true,
+        ];
+
+        if ($existing !== null) {
+            $existing->update($payload);
+            if ($originalStock === null || $submittedStock !== $originalStock) {
+                $this->inventoryService->setStock(
+                    variant: $existing,
+                    targetStock: $submittedStock,
+                    reason: 'Penyesuaian stok dari halaman Edit Produk',
+                );
+            }
+            $keepId = $existing->id;
+        } else {
+            $created = ProductVariant::query()->create([
+                ...$payload,
+                'stock_on_hand' => $submittedStock,
+            ]);
+            $this->inventoryService->recordInitial($created, $submittedStock);
+            $keepId = $created->id;
+        }
+
+        ProductVariant::query()
+            ->where('product_id', $product->id)
+            ->where('id', '!=', $keepId)
+            ->delete();
+
+        OptionGroup::query()->where('product_id', $product->id)->delete();
+    }
+
+    /**
+     * @param  array<int, array{code: string, name: string, display_type: string, values: array<int, array{code: string, name: string, color_swatch_id: int|null, color_hex: string|null, color_hexes: array<int, string>|null, swatch_image_path: string|null}>}>  $groups
+     * @return array<int, array<int, array{group_code: string, group_name: string, value_code: string, value_name: string}>>
+     */
+    private function cartesian(array $groups): array
+    {
+        $result = [[]];
+
+        foreach ($groups as $group) {
+            $next = [];
+            foreach ($result as $existing) {
+                foreach ($group['values'] as $value) {
+                    $next[] = [
+                        ...$existing,
+                        [
+                            'group_code' => $group['code'],
+                            'group_name' => $group['name'],
+                            'value_code' => $value['code'],
+                            'value_name' => $value['name'],
+                        ],
+                    ];
+                }
+            }
+            $result = $next;
+        }
+
+        return $result;
+    }
+
+    private function resolveUniqueSku(string $baseSku, ?int $ignoreVariantId = null): string
+    {
+        $candidate = $baseSku;
+        $counter = 1;
+
+        while (
+            ProductVariant::withTrashed()
+                ->where('sku', $candidate)
+                ->when($ignoreVariantId !== null, static fn ($q) => $q->where('id', '!=', $ignoreVariantId))
+                ->exists()
+        ) {
+            $counter++;
+            $candidate = "{$baseSku}-{$counter}";
+        }
+
+        return $candidate;
+    }
+}
