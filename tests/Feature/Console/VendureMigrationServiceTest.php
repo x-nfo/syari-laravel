@@ -1,0 +1,507 @@
+<?php
+
+use App\Enums\OrderState;
+use App\Enums\UserRole;
+use App\Models\Collection;
+use App\Models\Order;
+use App\Models\Product;
+use App\Models\ProductVariant;
+use App\Models\User;
+use App\Services\VendureMigrationService;
+use Illuminate\Database\Connection;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Feeds the ETL a small hand-built Vendure-shaped fixture (same table/column names as the legacy dump)
+ * and asserts the resulting Karima rows, including the normalisations that matter in production:
+ * id-only translations, duplicate/empty SKUs, soft-deleted rows, order state mapping and idempotency.
+ */
+beforeEach(function (): void {
+    config([
+        'database.connections.vendure_fixture' => [
+            'driver' => 'sqlite',
+            'database' => ':memory:',
+            'prefix' => '',
+            'foreign_key_constraints' => false,
+        ],
+    ]);
+
+    $this->source = DB::connection('vendure_fixture');
+
+    buildFixture($this->source);
+});
+
+function buildFixture(Connection $source): void
+{
+    $schema = $source->getSchemaBuilder();
+
+    $schema->create('asset', function (Blueprint $t): void {
+        $t->integer('id')->primary();
+        $t->string('name');
+        $t->string('type')->nullable();
+        $t->string('mimeType')->nullable();
+        $t->integer('width')->nullable();
+        $t->integer('height')->nullable();
+        $t->integer('fileSize')->nullable();
+        $t->string('source');
+        $t->string('preview')->nullable();
+        $t->timestamp('createdAt')->nullable();
+    });
+
+    $schema->create('collection', function (Blueprint $t): void {
+        $t->integer('id')->primary();
+        $t->integer('parentId')->nullable();
+        $t->integer('featuredAssetId')->nullable();
+        $t->integer('position')->default(0);
+        $t->boolean('isPrivate')->default(false);
+        $t->boolean('isRoot')->default(false);
+        $t->timestamp('createdAt')->nullable();
+    });
+
+    $schema->create('collection_translation', function (Blueprint $t): void {
+        $t->integer('id')->primary();
+        $t->integer('baseId');
+        $t->string('languageCode');
+        $t->string('name')->nullable();
+        $t->string('slug')->nullable();
+        $t->text('description')->nullable();
+    });
+
+    $schema->create('facet', function (Blueprint $t): void {
+        $t->integer('id')->primary();
+        $t->string('code');
+        $t->boolean('isPrivate')->default(false);
+    });
+
+    $schema->create('facet_translation', function (Blueprint $t): void {
+        $t->integer('id')->primary();
+        $t->integer('baseId');
+        $t->string('languageCode');
+        $t->string('name')->nullable();
+    });
+
+    $schema->create('facet_value', function (Blueprint $t): void {
+        $t->integer('id')->primary();
+        $t->integer('facetId');
+        $t->string('code');
+    });
+
+    $schema->create('facet_value_translation', function (Blueprint $t): void {
+        $t->integer('id')->primary();
+        $t->integer('baseId');
+        $t->string('languageCode');
+        $t->string('name')->nullable();
+    });
+
+    $schema->create('product', function (Blueprint $t): void {
+        $t->integer('id')->primary();
+        $t->integer('featuredAssetId')->nullable();
+        $t->boolean('enabled')->default(true);
+        $t->integer('customFieldsWeight')->default(0);
+        $t->integer('customFieldsLength')->nullable();
+        $t->integer('customFieldsWidth')->nullable();
+        $t->integer('customFieldsHeight')->nullable();
+        $t->timestamp('deletedAt')->nullable();
+        $t->timestamp('createdAt')->nullable();
+    });
+
+    $schema->create('product_translation', function (Blueprint $t): void {
+        $t->integer('id')->primary();
+        $t->integer('baseId');
+        $t->string('languageCode');
+        $t->string('name')->nullable();
+        $t->string('slug')->nullable();
+        $t->text('description')->nullable();
+    });
+
+    $schema->create('product_asset', function (Blueprint $t): void {
+        $t->integer('id')->primary();
+        $t->integer('productId');
+        $t->integer('assetId');
+        $t->integer('position')->default(0);
+    });
+
+    $schema->create('product_facet_values_facet_value', function (Blueprint $t): void {
+        $t->integer('productId');
+        $t->integer('facetValueId');
+    });
+
+    $schema->create('product_option_group', function (Blueprint $t): void {
+        $t->integer('id')->primary();
+        $t->integer('productId');
+        $t->string('code');
+    });
+
+    $schema->create('product_option_group_translation', function (Blueprint $t): void {
+        $t->integer('id')->primary();
+        $t->integer('baseId');
+        $t->string('languageCode');
+        $t->string('name')->nullable();
+    });
+
+    $schema->create('product_option', function (Blueprint $t): void {
+        $t->integer('id')->primary();
+        $t->integer('groupId');
+        $t->string('code');
+    });
+
+    $schema->create('product_option_translation', function (Blueprint $t): void {
+        $t->integer('id')->primary();
+        $t->integer('baseId');
+        $t->string('languageCode');
+        $t->string('name')->nullable();
+    });
+
+    $schema->create('product_variant', function (Blueprint $t): void {
+        $t->integer('id')->primary();
+        $t->integer('productId')->nullable();
+        $t->string('sku');
+        $t->string('trackInventory')->default('INHERIT');
+        $t->boolean('enabled')->default(true);
+        $t->integer('featuredAssetId')->nullable();
+        $t->integer('customFieldsWeight')->default(0);
+        $t->integer('customFieldsLength')->nullable();
+        $t->integer('customFieldsWidth')->nullable();
+        $t->integer('customFieldsHeight')->nullable();
+        $t->timestamp('deletedAt')->nullable();
+        $t->timestamp('createdAt')->nullable();
+    });
+
+    $schema->create('product_variant_translation', function (Blueprint $t): void {
+        $t->integer('id')->primary();
+        $t->integer('baseId');
+        $t->string('languageCode');
+        $t->string('name')->nullable();
+    });
+
+    $schema->create('product_variant_price', function (Blueprint $t): void {
+        $t->integer('id')->primary();
+        $t->integer('variantId');
+        $t->bigInteger('price');
+    });
+
+    $schema->create('stock_level', function (Blueprint $t): void {
+        $t->integer('id')->primary();
+        $t->integer('productVariantId');
+        $t->integer('stockOnHand');
+    });
+
+    $schema->create('product_variant_options_product_option', function (Blueprint $t): void {
+        $t->integer('productVariantId');
+        $t->integer('productOptionId');
+    });
+
+    $schema->create('customer', function (Blueprint $t): void {
+        $t->integer('id')->primary();
+        $t->string('firstName')->nullable();
+        $t->string('lastName')->nullable();
+        $t->string('phoneNumber')->nullable();
+        $t->string('emailAddress')->nullable();
+        $t->integer('userId')->nullable();
+        $t->string('customFieldsRajaongkirdestinationid')->nullable();
+        $t->timestamp('deletedAt')->nullable();
+        $t->timestamp('createdAt')->nullable();
+    });
+
+    $schema->create('user', function (Blueprint $t): void {
+        $t->integer('id')->primary();
+        $t->string('identifier')->nullable();
+        $t->boolean('verified')->default(false);
+        $t->timestamp('deletedAt')->nullable();
+    });
+
+    $schema->create('authentication_method', function (Blueprint $t): void {
+        $t->integer('id')->primary();
+        $t->integer('userId')->nullable();
+        $t->string('passwordHash')->nullable();
+    });
+
+    $schema->create('address', function (Blueprint $t): void {
+        $t->integer('id')->primary();
+        $t->integer('customerId')->nullable();
+        $t->string('fullName')->nullable();
+        $t->string('streetLine1')->nullable();
+        $t->string('streetLine2')->nullable();
+        $t->string('city')->nullable();
+        $t->string('province')->nullable();
+        $t->string('postalCode')->nullable();
+        $t->string('phoneNumber')->nullable();
+        $t->boolean('defaultShippingAddress')->default(false);
+        $t->boolean('defaultBillingAddress')->default(false);
+        $t->string('customFieldsRajaongkirdestinationid')->nullable();
+    });
+
+    $schema->create('order', function (Blueprint $t): void {
+        $t->integer('id')->primary();
+        $t->string('code');
+        $t->string('state');
+        $t->integer('customerId')->nullable();
+        $t->integer('customFieldsPaymentreceiptid')->nullable();
+        $t->text('shippingAddress');
+        $t->text('couponCodes')->nullable();
+        $t->bigInteger('subTotalWithTax')->default(0);
+        $t->bigInteger('shippingWithTax')->default(0);
+        $t->timestamp('orderPlacedAt')->nullable();
+        $t->timestamp('createdAt')->nullable();
+        $t->timestamp('updatedAt')->nullable();
+    });
+
+    $schema->create('order_line', function (Blueprint $t): void {
+        $t->integer('id')->primary();
+        $t->integer('orderId');
+        $t->integer('productVariantId')->nullable();
+        $t->integer('quantity')->default(1);
+        $t->bigInteger('listPrice')->default(0);
+    });
+
+    $schema->create('promotion', function (Blueprint $t): void {
+        $t->integer('id')->primary();
+        $t->string('couponCode')->nullable();
+        $t->integer('usageLimit')->nullable();
+        $t->timestamp('startsAt')->nullable();
+        $t->timestamp('endsAt')->nullable();
+        $t->boolean('enabled')->default(false);
+        $t->boolean('customFieldsIscleanedup')->default(false);
+        $t->text('conditions')->nullable();
+        $t->text('actions')->nullable();
+        $t->timestamp('deletedAt')->nullable();
+    });
+
+    $schema->create('article', function (Blueprint $t): void {
+        $t->integer('id')->primary();
+        $t->string('slug');
+        $t->string('title');
+        $t->text('body');
+        $t->boolean('isPublished')->default(false);
+        $t->timestamp('createdAt')->nullable();
+        $t->timestamp('updatedAt')->nullable();
+    });
+
+    $schema->create('page', function (Blueprint $t): void {
+        $t->integer('id')->primary();
+        $t->string('slug');
+        $t->string('title');
+        $t->text('body');
+        $t->boolean('isPublished')->default(false);
+    });
+
+    $schema->create('popup_banner', function (Blueprint $t): void {
+        $t->integer('id')->primary();
+        $t->string('title')->nullable();
+        $t->text('description')->nullable();
+        $t->string('imageUrl')->nullable();
+        $t->string('linkUrl')->nullable();
+        $t->timestamp('startDate')->nullable();
+        $t->timestamp('endDate')->nullable();
+        $t->string('frequency')->default('always');
+        $t->integer('delay')->default(3);
+        $t->boolean('isActive')->default(true);
+    });
+
+    $schema->create('site_settings', function (Blueprint $t): void {
+        $t->integer('id')->primary();
+        $t->boolean('underConstruction')->default(false);
+        $t->timestamp('countdownDate')->nullable();
+    });
+
+    $schema->create('wishlist_item', function (Blueprint $t): void {
+        $t->integer('id')->primary();
+        $t->integer('customerId');
+        $t->integer('productVariantId');
+    });
+
+    $source->table('asset')->insert(['id' => 1, 'name' => 'cover.webp', 'source' => 'source/aa/cover.webp', 'preview' => 'preview/aa/cover__preview.webp', 'mimeType' => 'image/webp', 'width' => 1200, 'height' => 1800, 'fileSize' => 1000]);
+
+    $source->table('collection')->insert([
+        ['id' => 1, 'parentId' => null, 'position' => 0, 'isRoot' => true, 'isPrivate' => false],
+        ['id' => 2, 'parentId' => 1, 'position' => 0, 'isRoot' => false, 'isPrivate' => false],
+        ['id' => 3, 'parentId' => 2, 'position' => 1, 'isRoot' => false, 'isPrivate' => false],
+    ]);
+    $source->table('collection_translation')->insert([
+        ['id' => 1, 'baseId' => 1, 'languageCode' => 'en', 'name' => '__root_collection__', 'slug' => '__root_collection__'],
+        ['id' => 2, 'baseId' => 2, 'languageCode' => 'en', 'name' => 'Abaya', 'slug' => 'abaya'],
+        ['id' => 3, 'baseId' => 2, 'languageCode' => 'id', 'name' => '', 'slug' => ''],
+        ['id' => 4, 'baseId' => 3, 'languageCode' => 'en', 'name' => 'Abaya Denim', 'slug' => 'abaya-denim'],
+        ['id' => 5, 'baseId' => 3, 'languageCode' => 'id', 'name' => '', 'slug' => ''],
+    ]);
+
+    $source->table('facet')->insert(['id' => 1, 'code' => 'category', 'isPrivate' => false]);
+    $source->table('facet_translation')->insert(['id' => 1, 'baseId' => 1, 'languageCode' => 'en', 'name' => 'Category']);
+    $source->table('facet_value')->insert(['id' => 1, 'facetId' => 1, 'code' => 'abaya']);
+    $source->table('facet_value_translation')->insert(['id' => 1, 'baseId' => 1, 'languageCode' => 'id', 'name' => 'Abaya']);
+
+    $source->table('product')->insert([
+        ['id' => 1, 'featuredAssetId' => 1, 'enabled' => true, 'customFieldsWeight' => 500, 'deletedAt' => null],
+        ['id' => 2, 'featuredAssetId' => null, 'enabled' => false, 'customFieldsWeight' => 0, 'deletedAt' => '2026-05-01 00:00:00'],
+    ]);
+    $source->table('product_translation')->insert([
+        ['id' => 1, 'baseId' => 1, 'languageCode' => 'en', 'name' => 'Safa Series', 'slug' => 'safa', 'description' => '<p>Soft</p>'],
+        ['id' => 2, 'baseId' => 1, 'languageCode' => 'id', 'name' => '', 'slug' => '', 'description' => ''],
+        ['id' => 3, 'baseId' => 2, 'languageCode' => 'en', 'name' => 'Old Test', 'slug' => 'old-test', 'description' => 'x'],
+    ]);
+    $source->table('product_asset')->insert(['id' => 1, 'productId' => 1, 'assetId' => 1, 'position' => 0]);
+    $source->table('product_facet_values_facet_value')->insert(['productId' => 1, 'facetValueId' => 1]);
+
+    $source->table('product_option_group')->insert([
+        ['id' => 1, 'productId' => 1, 'code' => 'color'],
+        ['id' => 2, 'productId' => 1, 'code' => 'size'],
+    ]);
+    $source->table('product_option')->insert([
+        ['id' => 1, 'groupId' => 1, 'code' => '#112233'],
+        ['id' => 2, 'groupId' => 2, 'code' => 's'],
+        ['id' => 3, 'groupId' => 2, 'code' => 'm'],
+    ]);
+
+    $source->table('product_variant')->insert([
+        ['id' => 10, 'productId' => 1, 'sku' => 'sfa-s', 'enabled' => true, 'deletedAt' => null],
+        ['id' => 11, 'productId' => 1, 'sku' => 'sfa-s', 'enabled' => true, 'deletedAt' => null],
+        ['id' => 12, 'productId' => 1, 'sku' => '', 'enabled' => true, 'deletedAt' => null],
+        ['id' => 13, 'productId' => 2, 'sku' => 'old-s', 'enabled' => true, 'deletedAt' => '2026-05-01 00:00:00'],
+    ]);
+    $source->table('product_variant_translation')->insert([
+        ['id' => 1, 'baseId' => 10, 'languageCode' => 'en', 'name' => 'Safa S'],
+        ['id' => 2, 'baseId' => 11, 'languageCode' => 'en', 'name' => 'Safa S Duplicate'],
+        ['id' => 3, 'baseId' => 12, 'languageCode' => 'en', 'name' => 'Safa No Sku'],
+    ]);
+    $source->table('product_variant_price')->insert([
+        ['id' => 1, 'variantId' => 10, 'price' => 74900000],
+        ['id' => 2, 'variantId' => 11, 'price' => 74900000],
+        ['id' => 3, 'variantId' => 12, 'price' => 50000000],
+        ['id' => 4, 'variantId' => 13, 'price' => 10000000],
+    ]);
+    $source->table('stock_level')->insert([
+        ['id' => 1, 'productVariantId' => 10, 'stockOnHand' => 3],
+        ['id' => 2, 'productVariantId' => 11, 'stockOnHand' => 2],
+    ]);
+    $source->table('product_variant_options_product_option')->insert([
+        ['productVariantId' => 10, 'productOptionId' => 1],
+        ['productVariantId' => 10, 'productOptionId' => 2],
+        ['productVariantId' => 12, 'productOptionId' => 3],
+    ]);
+
+    $source->table('user')->insert([
+        ['id' => 1, 'identifier' => 'buyer@example.com', 'verified' => true, 'deletedAt' => null],
+    ]);
+    $source->table('authentication_method')->insert([
+        ['id' => 1, 'userId' => 1, 'passwordHash' => '$2b$12$abcdefghijklmnopqrstuvABCDEFGHIJKLMNOPQRSTUV'],
+    ]);
+    $source->table('customer')->insert([
+        ['id' => 5, 'firstName' => 'Anggia', 'lastName' => 'Vella', 'phoneNumber' => '0812', 'emailAddress' => 'Buyer@Example.com', 'userId' => 1, 'customFieldsRajaongkirdestinationid' => '4819', 'deletedAt' => null],
+        ['id' => 6, 'firstName' => 'Gone', 'lastName' => 'Customer', 'phoneNumber' => null, 'emailAddress' => 'gone@example.com', 'userId' => null, 'customFieldsRajaongkirdestinationid' => null, 'deletedAt' => '2026-05-01 00:00:00'],
+    ]);
+    $source->table('address')->insert([
+        ['id' => 1, 'customerId' => 5, 'fullName' => 'Anggia Vella', 'streetLine1' => 'Jl Mawar', 'city' => 'BANDUNG', 'province' => 'JAWA BARAT', 'postalCode' => '40615', 'phoneNumber' => '0812', 'defaultShippingAddress' => true, 'customFieldsRajaongkirdestinationid' => '4819'],
+        ['id' => 2, 'customerId' => 5, 'fullName' => 'Anggia Vella', 'streetLine1' => 'Jl Mawar', 'city' => 'BANDUNG', 'province' => 'JAWA BARAT', 'postalCode' => '40615', 'phoneNumber' => '0812', 'defaultShippingAddress' => false, 'customFieldsRajaongkirdestinationid' => null],
+        ['id' => 3, 'customerId' => 6, 'fullName' => 'Gone', 'streetLine1' => 'Jl Hantu', 'city' => 'X', 'province' => null, 'postalCode' => '1', 'phoneNumber' => null, 'defaultShippingAddress' => false, 'customFieldsRajaongkirdestinationid' => null],
+    ]);
+
+    $source->table('order')->insert([
+        ['id' => 100, 'code' => 'KRM-A', 'state' => 'Delivered', 'customerId' => 5, 'customFieldsPaymentreceiptid' => 1, 'shippingAddress' => json_encode(['fullName' => 'Anggia Vella', 'phoneNumber' => '0812', 'city' => 'BANDUNG']), 'couponCodes' => '', 'subTotalWithTax' => 74900000, 'shippingWithTax' => 1000000, 'orderPlacedAt' => '2026-06-02 17:45:26', 'createdAt' => '2026-06-02 10:00:00', 'updatedAt' => '2026-06-03 10:00:00'],
+        ['id' => 101, 'code' => 'KRM-B', 'state' => 'Cancelled', 'customerId' => 5, 'customFieldsPaymentreceiptid' => null, 'orderPlacedAt' => null, 'shippingAddress' => json_encode([]), 'couponCodes' => '', 'subTotalWithTax' => 50000000, 'shippingWithTax' => 0, 'orderPlacedAt' => null, 'createdAt' => '2026-07-01 10:00:00', 'updatedAt' => '2026-07-02 10:00:00'],
+        ['id' => 102, 'code' => 'KRM-CART', 'state' => 'AddingItems', 'customerId' => null, 'customFieldsPaymentreceiptid' => null, 'shippingAddress' => json_encode([]), 'couponCodes' => '', 'subTotalWithTax' => 0, 'shippingWithTax' => 0, 'orderPlacedAt' => null, 'createdAt' => now()->subMinutes(5)->toDateTimeString(), 'updatedAt' => now()->subMinutes(5)->toDateTimeString()],
+    ]);
+    $source->table('order_line')->insert([
+        ['id' => 1, 'orderId' => 100, 'productVariantId' => 10, 'quantity' => 1, 'listPrice' => 74900000],
+        ['id' => 2, 'orderId' => 101, 'productVariantId' => 13, 'quantity' => 1, 'listPrice' => 50000000],
+        ['id' => 3, 'orderId' => 102, 'productVariantId' => 10, 'quantity' => 2, 'listPrice' => 74900000],
+    ]);
+
+    $source->table('promotion')->insert([
+        ['id' => 1, 'couponCode' => 'RAYA10', 'usageLimit' => 100, 'enabled' => true, 'customFieldsIscleanedup' => true],
+    ]);
+
+    $source->table('article')->insert(['id' => 1, 'slug' => 'hello', 'title' => 'Hello', 'body' => '<p>World</p>', 'isPublished' => true, 'createdAt' => '2026-03-01 00:00:00', 'updatedAt' => '2026-03-01 00:00:00']);
+    $source->table('popup_banner')->insert(['id' => 1, 'title' => 'Promo', 'imageUrl' => 'https://x/y.jpg', 'frequency' => 'always', 'delay' => 3, 'isActive' => true]);
+    $source->table('site_settings')->insert(['id' => 1, 'underConstruction' => false, 'countdownDate' => null]);
+    $source->table('wishlist_item')->insert([
+        ['id' => 1, 'customerId' => 5, 'productVariantId' => 10],
+        ['id' => 2, 'customerId' => 6, 'productVariantId' => 10],
+    ]);
+}
+
+it('migrates the fixture into karima tables and reports parity', function (): void {
+    $counts = app(VendureMigrationService::class)->migrate('vendure_fixture');
+
+    expect($counts['products'])->toBe(2)
+        ->and($counts['variants'])->toBe(4)
+        ->and($counts['orders'])->toBe(2)
+        ->and($counts['carts'])->toBe(1)
+        ->and($counts['customers'])->toBe(1);
+
+    $product = Product::where('vendure_id', '1')->firstOrFail();
+    expect($product->slug)->toBe('safa')
+        ->and($product->getTranslations('name'))->toBe(['id' => 'Safa Series', 'en' => 'Safa Series'])
+        ->and($product->getTranslations('description'))->toBe(['id' => '<p>Soft</p>', 'en' => '<p>Soft</p>'])
+        ->and((int) $product->weight)->toBe(500);
+
+    $softDeleted = Product::withTrashed()->where('vendure_id', '2')->firstOrFail();
+    expect($softDeleted->trashed())->toBeTrue();
+
+    expect(Collection::where('vendure_id', '2')->firstOrFail()->getTranslations('name'))->toBe(['id' => 'Abaya', 'en' => 'Abaya']);
+    expect(Collection::where('vendure_id', '1')->exists())->toBeFalse();
+    expect(Collection::where('vendure_id', '3')->firstOrFail()->parent_id)
+        ->toBe(Collection::where('vendure_id', '2')->value('id'));
+
+    $skus = ProductVariant::whereIn('vendure_id', ['10', '11', '12'])->pluck('sku', 'vendure_id');
+    expect($skus['10'])->toBe('SAFA-112233-S')
+        ->and($skus['11'])->toBe('SAFA-DEF')
+        ->and($skus['12'])->toBe('SAFA-M');
+
+    $variant = ProductVariant::where('vendure_id', '10')->firstOrFail();
+    expect((int) $variant->price)->toBe(749000)
+        ->and((int) $variant->stock_on_hand)->toBe(3)
+        ->and($variant->getTranslations('name'))->toBe(['id' => 'Safa S', 'en' => 'Safa S']);
+
+    expect(DB::table('option_value_product_variant')->count())->toBe(3);
+    expect(DB::table('facet_value_product')->count())->toBe(1);
+    expect(DB::table('product_assets')->count())->toBe(1);
+
+    $customer = User::where('vendure_customer_id', '5')->firstOrFail();
+    expect($customer->role)->toBe(UserRole::Customer)
+        ->and($customer->email)->toBe('buyer@example.com')
+        ->and($customer->has_password)->toBeTrue()
+        ->and($customer->password)->toStartWith('$2y$')
+        ->and($customer->email_verified_at)->not->toBeNull();
+
+    expect(User::where('vendure_customer_id', '6')->exists())->toBeFalse();
+
+    $delivered = Order::where('vendure_id', '100')->firstOrFail();
+    expect($delivered->state)->toBe(OrderState::Delivered)
+        ->and((int) $delivered->grand_total)->toBe(759000)
+        ->and($delivered->items()->count())->toBe(1)
+        ->and($delivered->payment_receipt_path)->toBe('source/aa/cover.webp')
+        ->and($delivered->paid_at)->not->toBeNull()
+        ->and($delivered->delivered_at)->not->toBeNull();
+
+    $cancelled = Order::where('vendure_id', '101')->firstOrFail();
+    expect($cancelled->state)->toBe(OrderState::Cancelled)
+        ->and($cancelled->cancelled_at)->not->toBeNull()
+        ->and($cancelled->items()->count())->toBe(1);
+
+    expect(Order::where('vendure_id', '102')->exists())->toBeFalse();
+    expect(DB::table('carts')->where('session_id', 'vendure-102')->exists())->toBeTrue();
+    expect((int) DB::table('cart_items')->value('quantity'))->toBe(2);
+
+    expect(DB::table('wishlist_items')->count())->toBe(1);
+    expect(DB::table('promotions')->count())->toBe(0);
+
+    $checks = app(VendureMigrationService::class)->verify('vendure_fixture');
+    expect($checks['products']['match'])->toBeTrue()
+        ->and($checks['variants']['match'])->toBeTrue()
+        ->and($checks['orders']['match'])->toBeTrue()
+        ->and($checks['orders_revenue_idr']['match'])->toBeTrue();
+});
+
+it('is idempotent across repeated runs', function (): void {
+    $service = app(VendureMigrationService::class);
+
+    $service->migrate('vendure_fixture');
+    $service->migrate('vendure_fixture');
+
+    expect(Product::withTrashed()->whereNotNull('vendure_id')->count())->toBe(2)
+        ->and(ProductVariant::withTrashed()->whereNotNull('vendure_id')->count())->toBe(4)
+        ->and(Order::whereNotNull('vendure_id')->count())->toBe(2)
+        ->and(DB::table('order_items')->count())->toBe(2)
+        ->and(Collection::whereNotNull('vendure_id')->count())->toBe(2);
+});
