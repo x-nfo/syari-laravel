@@ -1,0 +1,1609 @@
+<?php
+
+namespace App\Services;
+
+use App\Enums\OrderState;
+use App\Enums\ReviewState;
+use App\Enums\UserRole;
+use App\Models\Address;
+use App\Models\Article;
+use App\Models\Asset;
+use App\Models\Cart;
+use App\Models\CartItem;
+use App\Models\Collection;
+use App\Models\Facet;
+use App\Models\FacetValue;
+use App\Models\FeaturedCollection;
+use App\Models\HeroBanner;
+use App\Models\NewsletterSubscription;
+use App\Models\OptionGroup;
+use App\Models\OptionValue;
+use App\Models\Order;
+use App\Models\OrderItem;
+use App\Models\Page;
+use App\Models\PopupBanner;
+use App\Models\Product;
+use App\Models\ProductReview;
+use App\Models\ProductVariant;
+use App\Models\PromoBanner;
+use App\Models\SiteSetting;
+use App\Models\User;
+use App\Models\WishlistItem;
+use Illuminate\Database\ConnectionInterface;
+use Illuminate\Database\Schema\Builder;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
+use stdClass;
+use Throwable;
+
+/**
+ * Idempotent ETL from the legacy Vendure PostgreSQL database into the Karima Laravel schema.
+ *
+ * Design rules:
+ * - Every entity keeps its legacy key in the *_vendure_id columns so reruns update instead of duplicate.
+ * - Soft-deleted legacy rows are preserved (deleted_at copied) so historical orders keep valid references.
+ * - Content that only exists in English in the legacy DB is copied to BOTH locales (the storefront falls back
+ *   to the id locale first, so leaving it empty would render blank names).
+ * - Monetary values are Vendure minor units; they are divided by 100 to reach IDR.
+ * - Draft carts (state = AddingItems) are migrated into `carts`/`cart_items`, not `orders`.
+ */
+class VendureMigrationService
+{
+    /** @var array<int, string> Locales the storefront expects. */
+    private const LOCALES = ['id', 'en'];
+
+    /** @var array<string, int> vendure variant id -> laravel variant id */
+    private array $variantVendureToLaravel = [];
+
+    /** @var array<string, string> used slug -> vendure id that owns it */
+    private array $usedSlugs = [];
+
+    /** @var array<string, string> vendure product id -> final laravel slug */
+    private array $productSlugs = [];
+
+    /**
+     * Execute full idempotent migration from legacy Vendure database to Laravel tables.
+     *
+     * @return array<string, int>
+     */
+    public function migrate(string $sourceConnection = 'vendure_legacy', bool $divideMinorUnits = true): array
+    {
+        $source = DB::connection($sourceConnection);
+        $this->assertSourceIsReachable($source);
+
+        $counts = [];
+
+        $assetMap = $this->migrateAssets($source, $sourceConnection);
+        $counts['assets'] = count($assetMap);
+
+        $collectionMap = $this->migrateCollections($source, $sourceConnection, $assetMap);
+        $counts['collections'] = count($collectionMap);
+
+        $facetMap = $this->migrateFacets($source, $sourceConnection);
+        $counts['facet_values'] = count($facetMap);
+
+        $productMap = $this->migrateProducts($source, $sourceConnection, $assetMap, $facetMap);
+        $counts['products'] = count($productMap);
+
+        $variantMap = $this->migrateVariants($source, $sourceConnection, $productMap, $assetMap, $facetMap, $divideMinorUnits);
+        $counts['variants'] = count($variantMap);
+
+        $this->migrateOptionGroups($source, $sourceConnection, $productMap);
+        $counts['option_groups'] = $this->countSafe($source, $sourceConnection, 'product_option_group');
+
+        $this->migrateProductAssets($source, $sourceConnection, $productMap, $assetMap);
+        $this->migrateCollectionsPivot($source, $sourceConnection, $collectionMap, $variantMap);
+
+        $customerToUserMap = $this->migrateCustomersAndUsers($source, $sourceConnection);
+        $counts['customers'] = count($customerToUserMap);
+
+        $counts['addresses'] = $this->migrateAddresses($source, $sourceConnection, $customerToUserMap);
+        $counts['orders'] = $this->migrateOrders($source, $sourceConnection, $customerToUserMap, $variantMap, $assetMap, $divideMinorUnits);
+        $counts['carts'] = $this->migrateDraftCarts($source, $sourceConnection, $variantMap);
+        $counts['articles'] = $this->migrateArticles($source, $sourceConnection);
+        $counts['pages'] = $this->migratePages($source, $sourceConnection);
+        $counts['banners'] = $this->migrateHomepageEntities($source, $sourceConnection, $collectionMap);
+        $counts['reviews'] = $this->migrateReviews($source, $sourceConnection, $productMap, $customerToUserMap);
+        $counts['wishlist'] = $this->migrateWishlist($source, $sourceConnection, $customerToUserMap, $variantMap);
+        $counts['newsletter'] = $this->migrateNewsletter($source, $sourceConnection);
+
+        return $counts;
+    }
+
+    /**
+     * Compare source Vendure totals against target Laravel totals for integrity verification.
+     *
+     * @return array<string, array{source: int, target: int, match: bool}>
+     */
+    public function verify(string $sourceConnection = 'vendure_legacy', bool $divideMinorUnits = true): array
+    {
+        $source = DB::connection($sourceConnection);
+        $schema = Schema::connection($sourceConnection);
+        $checks = [];
+
+        $live = fn (string $table): int => $schema->hasTable($table)
+            ? ($schema->hasColumn($table, 'deletedAt')
+                ? $source->table($table)->whereNull('deletedAt')->count()
+                : $source->table($table)->count())
+            : 0;
+
+        $pairs = [
+            'assets' => ['source' => fn () => $live('asset'), 'target' => Asset::query()->whereNotNull('vendure_id')->count()],
+            'collections' => ['source' => fn () => $this->countMigratableCollections($source, $schema), 'target' => Collection::query()->whereNotNull('vendure_id')->count()],
+            'facet_values' => ['source' => fn () => $live('facet_value'), 'target' => FacetValue::query()->whereNotNull('vendure_id')->count()],
+            'products' => [
+                'source' => fn () => $schema->hasTable('product') ? $source->table('product')->count() : 0,
+                'target' => Product::withTrashed()->whereNotNull('vendure_id')->count(),
+            ],
+            'variants' => [
+                'source' => fn () => $schema->hasTable('product_variant') ? $source->table('product_variant')->count() : 0,
+                'target' => ProductVariant::withTrashed()->whereNotNull('vendure_id')->count(),
+            ],
+            'customers' => ['source' => fn () => $live('customer'), 'target' => User::query()->whereNotNull('vendure_customer_id')->count()],
+            'addresses' => [
+                'source' => fn () => $this->countMigratableAddresses($source, $schema),
+                'target' => Address::query()
+                    ->select(['user_id', 'street_line1', 'postal_code'])
+                    ->distinct()
+                    ->count('user_id'),
+            ],
+            'articles' => ['source' => fn () => $live('article'), 'target' => Article::query()->whereNotNull('vendure_id')->count()],
+            'pages' => ['source' => fn () => $live('page'), 'target' => Page::query()->whereNotNull('vendure_id')->count()],
+            'reviews' => ['source' => fn () => $live('product_review'), 'target' => ProductReview::query()->whereNotNull('vendure_id')->count()],
+            'newsletter' => ['source' => fn () => $live('newsletter_subscription'), 'target' => NewsletterSubscription::query()->count()],
+        ];
+
+        foreach ($pairs as $key => $cfg) {
+            $sourceCount = (int) $cfg['source']();
+            $targetCount = (int) $cfg['target'];
+
+            $checks[$key] = [
+                'source' => $sourceCount,
+                'target' => $targetCount,
+                'match' => $sourceCount === $targetCount,
+            ];
+        }
+
+        // Placed orders count & revenue parity (excluding draft AddingItems carts)
+        $sourceOrders = 0;
+        $sourceRevenue = 0;
+        if ($schema->hasTable('order')) {
+            $placedQuery = $source->table('order')->where('state', '!=', 'AddingItems');
+            $sourceOrders = $placedQuery->count();
+
+            $rows = $source->table('order')
+                ->where('state', '!=', 'AddingItems')
+                ->select(['subTotalWithTax', 'shippingWithTax'])
+                ->get();
+
+            foreach ($rows as $row) {
+                $raw = ((int) ($row->subTotalWithTax ?? 0)) + ((int) ($row->shippingWithTax ?? 0));
+                $sourceRevenue += $this->toIdr($raw, $divideMinorUnits);
+            }
+        }
+
+        $targetOrders = Order::query()->whereNotNull('vendure_id')->count();
+        $targetRevenue = (int) Order::query()->whereNotNull('vendure_id')->sum('grand_total');
+
+        $checks['orders'] = [
+            'source' => $sourceOrders,
+            'target' => $targetOrders,
+            'match' => $sourceOrders === $targetOrders,
+        ];
+        $checks['orders_revenue_idr'] = [
+            'source' => $sourceRevenue,
+            'target' => $targetRevenue,
+            'match' => $sourceRevenue === $targetRevenue,
+        ];
+
+        return $checks;
+    }
+
+    private function assertSourceIsReachable(ConnectionInterface $source): void
+    {
+        $source->table('product')->limit(1)->get();
+    }
+
+    private function countSafe(ConnectionInterface $source, string $conn, string $table): int
+    {
+        return Schema::connection($conn)->hasTable($table) ? $source->table($table)->count() : 0;
+    }
+
+    /**
+     * @return array<string, int> Map of vendure asset ID -> Laravel asset ID
+     */
+    private function migrateAssets(ConnectionInterface $source, string $conn): array
+    {
+        if (! Schema::connection($conn)->hasTable('asset')) {
+            return [];
+        }
+
+        $map = [];
+        foreach ($source->table('asset')->get() as $row) {
+            $vid = (string) $row->id;
+            $asset = Asset::query()->updateOrCreate(
+                ['vendure_id' => $vid],
+                [
+                    'name' => (string) ($row->name ?? 'asset-'.$vid),
+                    'disk' => 'r2',
+                    'source_path' => (string) ($row->source ?? ''),
+                    'preview_path' => isset($row->preview) && (string) $row->preview !== '' ? (string) $row->preview : null,
+                    'mime_type' => isset($row->mimeType) ? (string) $row->mimeType : null,
+                    'width' => isset($row->width) ? (int) $row->width : null,
+                    'height' => isset($row->height) ? (int) $row->height : null,
+                    'file_size' => (int) ($row->fileSize ?? 0),
+                ],
+            );
+            $map[$vid] = $asset->id;
+        }
+
+        return $map;
+    }
+
+    /**
+     * @param  array<string, int>  $assetMap
+     * @return array<string, int>
+     */
+    private function migrateCollections(ConnectionInterface $source, string $conn, array $assetMap): array
+    {
+        if (! Schema::connection($conn)->hasTable('collection')) {
+            return [];
+        }
+
+        $translations = $this->loadTranslations($source, $conn, 'collection_translation');
+        $map = [];
+        $parentLinks = [];
+
+        foreach ($source->table('collection')->orderBy('id')->get() as $row) {
+            $vid = (string) $row->id;
+            $trans = $translations[$vid] ?? [];
+            $slug = $this->firstFilled($trans['slug'] ?? []) ?? "collection-{$vid}";
+
+            // Skip Vendure internal root collection
+            if ($slug === '__root_collection__') {
+                continue;
+            }
+
+            $slug = $this->uniqueSlug($slug, $vid, 'collection');
+            $name = $this->localisedName($trans['name'] ?? [], $slug);
+            $description = $this->localisedDescription($trans['description'] ?? []);
+
+            $collection = Collection::query()->updateOrCreate(
+                ['vendure_id' => $vid],
+                [
+                    'slug' => $slug,
+                    'name' => $name,
+                    'description' => $description,
+                    'featured_asset_id' => isset($row->featuredAssetId) ? ($assetMap[(string) $row->featuredAssetId] ?? null) : null,
+                    'sort_order' => (int) ($row->position ?? 0),
+                    'is_active' => ! (bool) ($row->isPrivate ?? false),
+                ],
+            );
+
+            $map[$vid] = $collection->id;
+            if (isset($row->parentId)) {
+                $parentLinks[$vid] = (string) $row->parentId;
+            }
+        }
+
+        foreach ($parentLinks as $childVid => $parentVid) {
+            if (isset($map[$childVid], $map[$parentVid])) {
+                Collection::query()->whereKey($map[$childVid])->update(['parent_id' => $map[$parentVid]]);
+            }
+        }
+
+        return $map;
+    }
+
+    /**
+     * @return array<string, int> Map of vendure facet_value ID -> Laravel FacetValue ID
+     */
+    private function migrateFacets(ConnectionInterface $source, string $conn): array
+    {
+        $schema = Schema::connection($conn);
+        if (! $schema->hasTable('facet') || ! $schema->hasTable('facet_value')) {
+            return [];
+        }
+
+        $facetTranslations = $this->loadTranslations($source, $conn, 'facet_translation');
+        $facetMap = [];
+
+        foreach ($source->table('facet')->get() as $row) {
+            $vid = (string) $row->id;
+            $trans = $facetTranslations[$vid] ?? [];
+            $code = (string) ($row->code ?? "facet-{$vid}");
+
+            $facet = Facet::query()->updateOrCreate(
+                ['vendure_id' => $vid],
+                [
+                    'code' => $code,
+                    'name' => $this->localisedName($trans['name'] ?? [], $code),
+                    'is_private' => (bool) ($row->isPrivate ?? false),
+                ],
+            );
+            $facetMap[$vid] = $facet->id;
+        }
+
+        $valueTranslations = $this->loadTranslations($source, $conn, 'facet_value_translation');
+        $valueMap = [];
+
+        foreach ($source->table('facet_value')->get() as $row) {
+            $vid = (string) $row->id;
+            $facetId = $facetMap[(string) ($row->facetId ?? '')] ?? null;
+            if ($facetId === null) {
+                continue;
+            }
+
+            $trans = $valueTranslations[$vid] ?? [];
+            $code = (string) ($row->code ?? "val-{$vid}");
+
+            $val = FacetValue::query()->updateOrCreate(
+                ['vendure_id' => $vid],
+                [
+                    'facet_id' => $facetId,
+                    'code' => $code,
+                    'name' => $this->localisedName($trans['name'] ?? [], $code),
+                ],
+            );
+            $valueMap[$vid] = $val->id;
+        }
+
+        return $valueMap;
+    }
+
+    /**
+     * @param  array<string, int>  $assetMap
+     * @param  array<string, int>  $facetValueMap
+     * @return array<string, int>
+     */
+    private function migrateProducts(ConnectionInterface $source, string $conn, array $assetMap, array $facetValueMap): array
+    {
+        $schema = Schema::connection($conn);
+        if (! $schema->hasTable('product')) {
+            return [];
+        }
+
+        $translations = $this->loadTranslations($source, $conn, 'product_translation');
+
+        // Live products claim their original slug first; trashed products receive the numbered suffix.
+        $rows = $source->table('product')->get()
+            ->sortBy(static fn ($row): array => [$row->deletedAt === null ? 0 : 1, (int) $row->id])
+            ->values();
+
+        $map = [];
+        foreach ($rows as $row) {
+            $vid = (string) $row->id;
+            $trans = $translations[$vid] ?? [];
+            $slug = $this->uniqueSlug($this->firstFilled($trans['slug'] ?? []) ?? "product-{$vid}", $vid, 'product');
+            $name = $this->localisedName($trans['name'] ?? [], $slug);
+            $description = $this->localisedDescription($trans['description'] ?? []);
+
+            $product = Product::withTrashed()->updateOrCreate(
+                ['vendure_id' => $vid],
+                [
+                    'slug' => $slug,
+                    'name' => $name,
+                    'description' => $description,
+                    'featured_asset_id' => isset($row->featuredAssetId) ? ($assetMap[(string) $row->featuredAssetId] ?? null) : null,
+                    'weight' => (int) ($row->customFieldsWeight ?? 0),
+                    'length' => isset($row->customFieldsLength) ? (int) $row->customFieldsLength : null,
+                    'width' => isset($row->customFieldsWidth) ? (int) $row->customFieldsWidth : null,
+                    'height' => isset($row->customFieldsHeight) ? (int) $row->customFieldsHeight : null,
+                    'is_enabled' => (bool) ($row->enabled ?? true),
+                ],
+            );
+            $product->forceFill(['deleted_at' => $row->deletedAt ?? null])->saveQuietly();
+            $map[$vid] = $product->id;
+            $this->productSlugs[$vid] = $slug;
+        }
+
+        if ($schema->hasTable('product_facet_values_facet_value')) {
+            foreach ($source->table('product_facet_values_facet_value')->get() as $pivot) {
+                $pid = $map[(string) ($pivot->productId ?? '')] ?? null;
+                $fvid = $facetValueMap[(string) ($pivot->facetValueId ?? '')] ?? null;
+                if ($pid !== null && $fvid !== null) {
+                    DB::table('facet_value_product')->insertOrIgnore([
+                        'product_id' => $pid,
+                        'facet_value_id' => $fvid,
+                    ]);
+                }
+            }
+        }
+
+        return $map;
+    }
+
+    /**
+     * Vendure "options" (color/size) are migrated into option_groups/option_values so the storefront variant
+     * selector can show colours and sizes instead of a bare SKU list.
+     *
+     * @param  array<string, int>  $productMap
+     */
+    private function migrateOptionGroups(ConnectionInterface $source, string $conn, array $productMap): void
+    {
+        $schema = Schema::connection($conn);
+        if (! $schema->hasTable('product_option_group') || ! $schema->hasTable('product_option')) {
+            return;
+        }
+
+        $groupTranslations = $this->loadTranslations($source, $conn, 'product_option_group_translation');
+        $valueTranslations = $this->loadTranslations($source, $conn, 'product_option_translation');
+
+        $groupMap = [];
+
+        foreach ($source->table('product_option_group')->orderBy('id')->get() as $row) {
+            $productId = $productMap[(string) ($row->productId ?? '')] ?? null;
+            if ($productId === null) {
+                continue;
+            }
+
+            $vid = (string) $row->id;
+            $trans = $groupTranslations[$vid] ?? [];
+            $code = (string) ($row->code ?? 'option');
+            $label = $this->optionGroupLabel($code);
+
+            $group = OptionGroup::query()->updateOrCreate(
+                ['vendure_id' => $vid],
+                [
+                    'product_id' => $productId,
+                    'code' => $code,
+                    'name' => $this->localisedLabel($trans['name'] ?? [], $label),
+                    'display_type' => in_array($code, ['color', 'colour'], true) ? 'color_swatch' : 'pill',
+                ],
+            );
+            $groupMap[$vid] = $group->id;
+        }
+
+        $valueMap = [];
+        foreach ($source->table('product_option')->orderBy('id')->get() as $row) {
+            $groupId = $groupMap[(string) ($row->groupId ?? '')] ?? null;
+            if ($groupId === null) {
+                continue;
+            }
+
+            $vid = (string) $row->id;
+            $trans = $valueTranslations[$vid] ?? [];
+            $code = (string) ($row->code ?? "opt-{$vid}");
+            $label = $this->optionValueLabel($code);
+
+            $value = OptionValue::query()->updateOrCreate(
+                ['vendure_id' => $vid],
+                [
+                    'option_group_id' => $groupId,
+                    'code' => $code,
+                    'name' => $this->localisedLabel($trans['name'] ?? [], $label),
+                    'color_hex' => $this->hexFromCode($code),
+                ],
+            );
+            $valueMap[$vid] = $value->id;
+        }
+
+        if ($schema->hasTable('product_variant_options_product_option')) {
+            foreach ($source->table('product_variant_options_product_option')->get() as $pivot) {
+                $optionValueId = $valueMap[(string) ($pivot->productOptionId ?? '')] ?? null;
+                $variantVid = (string) ($pivot->productVariantId ?? '');
+                $variantLaravelId = $this->variantVendureToLaravel[$variantVid] ?? $this->variantLaravelIdByVendure($variantVid);
+                if ($optionValueId !== null && $variantLaravelId !== null) {
+                    DB::table('option_value_product_variant')->insertOrIgnore([
+                        'option_value_id' => $optionValueId,
+                        'product_variant_id' => $variantLaravelId,
+                    ]);
+                }
+            }
+        }
+    }
+
+    /**
+     * @param  array<string, int>  $productMap
+     * @param  array<string, int>  $assetMap
+     * @param  array<string, int>  $facetValueMap
+     * @return array<string, int>
+     */
+    private function migrateVariants(
+        ConnectionInterface $source,
+        string $conn,
+        array $productMap,
+        array $assetMap,
+        array $facetValueMap,
+        bool $divideMinorUnits,
+    ): array {
+        $schema = Schema::connection($conn);
+        if (! $schema->hasTable('product_variant')) {
+            return [];
+        }
+
+        $translations = $this->loadTranslations($source, $conn, 'product_variant_translation');
+
+        $prices = [];
+        if ($schema->hasTable('product_variant_price')) {
+            foreach ($source->table('product_variant_price')->get() as $priceRow) {
+                $prices[(string) $priceRow->variantId] = (int) ($priceRow->price ?? 0);
+            }
+        }
+
+        $stocks = [];
+        if ($schema->hasTable('stock_level')) {
+            foreach ($source->table('stock_level')->get() as $stockRow) {
+                $vid = (string) $stockRow->productVariantId;
+                $stocks[$vid] = ($stocks[$vid] ?? 0) + (int) ($stockRow->stockOnHand ?? 0);
+            }
+        }
+
+        $skuParts = $this->variantSkuParts($source, $conn);
+
+        $map = [];
+        $usedSkus = [];
+
+        foreach ($source->table('product_variant')->orderBy('id')->get() as $row) {
+            $vid = (string) $row->id;
+            $productVendureId = (string) ($row->productId ?? '');
+            $productId = $productMap[$productVendureId] ?? null;
+            if ($productId === null) {
+                continue;
+            }
+
+            $trans = $translations[$vid] ?? [];
+            $sku = $this->uniqueSku(
+                $this->buildVariantSku($this->productSlugs[$productVendureId] ?? '', $skuParts[$vid] ?? []),
+                $vid,
+                $usedSkus,
+            );
+
+            $rawPrice = $prices[$vid] ?? 0;
+
+            $variant = ProductVariant::withTrashed()->updateOrCreate(
+                ['vendure_id' => $vid],
+                [
+                    'product_id' => $productId,
+                    'sku' => $sku,
+                    'name' => $this->localisedVariantName($trans['name'] ?? [], $sku),
+                    'price' => $this->toIdr($rawPrice, $divideMinorUnits),
+                    'stock_on_hand' => $stocks[$vid] ?? 0,
+                    'track_inventory' => strtoupper((string) ($row->trackInventory ?? 'TRUE')) !== 'FALSE',
+                    'weight' => (int) ($row->customFieldsWeight ?? 0),
+                    'length' => isset($row->customFieldsLength) ? (int) $row->customFieldsLength : null,
+                    'width' => isset($row->customFieldsWidth) ? (int) $row->customFieldsWidth : null,
+                    'height' => isset($row->customFieldsHeight) ? (int) $row->customFieldsHeight : null,
+                    'featured_asset_id' => isset($row->featuredAssetId) ? ($assetMap[(string) $row->featuredAssetId] ?? null) : null,
+                    'is_enabled' => (bool) ($row->enabled ?? true),
+                ],
+            );
+            $variant->forceFill(['deleted_at' => $row->deletedAt ?? null])->saveQuietly();
+            $map[$vid] = $variant->id;
+        }
+
+        if ($schema->hasTable('product_variant_facet_values_facet_value')) {
+            foreach ($source->table('product_variant_facet_values_facet_value')->get() as $pivot) {
+                $variantId = $map[(string) ($pivot->productVariantId ?? '')] ?? null;
+                $fvid = $facetValueMap[(string) ($pivot->facetValueId ?? '')] ?? null;
+                if ($variantId !== null && $fvid !== null) {
+                    DB::table('facet_value_product_variant')->insertOrIgnore([
+                        'facet_value_id' => $fvid,
+                        'product_variant_id' => $variantId,
+                    ]);
+                }
+            }
+        }
+
+        $this->variantVendureToLaravel = $map;
+
+        return $map;
+    }
+
+    private function variantLaravelIdByVendure(string $vendureVariantId): ?int
+    {
+        if ($this->variantVendureToLaravel === []) {
+            foreach (ProductVariant::withTrashed()->whereNotNull('vendure_id')->get(['id', 'vendure_id']) as $v) {
+                $this->variantVendureToLaravel[(string) $v->vendure_id] = $v->id;
+            }
+        }
+
+        return $this->variantVendureToLaravel[$vendureVariantId] ?? null;
+    }
+
+    /**
+     * @param  array<string, int>  $productMap
+     * @param  array<string, int>  $assetMap
+     */
+    private function migrateProductAssets(ConnectionInterface $source, string $conn, array $productMap, array $assetMap): void
+    {
+        if (! Schema::connection($conn)->hasTable('product_asset')) {
+            return;
+        }
+
+        foreach ($source->table('product_asset')->orderBy('position')->get() as $row) {
+            $pid = $productMap[(string) ($row->productId ?? '')] ?? null;
+            $assetId = $assetMap[(string) ($row->assetId ?? '')] ?? null;
+            if ($pid === null || $assetId === null) {
+                continue;
+            }
+
+            DB::table('product_assets')->insertOrIgnore([
+                'product_id' => $pid,
+                'asset_id' => $assetId,
+                'sort_order' => (int) ($row->position ?? 0),
+            ]);
+        }
+    }
+
+    /**
+     * @param  array<string, int>  $collectionMap
+     * @param  array<string, int>  $variantMap
+     */
+    private function migrateCollectionsPivot(ConnectionInterface $source, string $conn, array $collectionMap, array $variantMap): void
+    {
+        if (! Schema::connection($conn)->hasTable('collection_product_variants_product_variant')) {
+            return;
+        }
+
+        $variantToProduct = ProductVariant::withTrashed()->pluck('product_id', 'id')->all();
+        $position = 0;
+
+        foreach ($source->table('collection_product_variants_product_variant')->get() as $pivot) {
+            $cid = $collectionMap[(string) ($pivot->collectionId ?? '')] ?? null;
+            $variantId = $variantMap[(string) ($pivot->productVariantId ?? '')] ?? null;
+            $pid = $variantId !== null ? ($variantToProduct[$variantId] ?? null) : null;
+
+            if ($cid !== null && $pid !== null) {
+                DB::table('collection_product')->insertOrIgnore([
+                    'collection_id' => $cid,
+                    'product_id' => $pid,
+                    'sort_order' => $position++,
+                ]);
+            }
+        }
+    }
+
+    /**
+     * Migrate Vendure customers & users, preserving original bcrypt password hashes.
+     *
+     * @return array<string, int> Map of vendure customer ID -> Laravel User ID
+     */
+    private function migrateCustomersAndUsers(ConnectionInterface $source, string $conn): array
+    {
+        $schema = Schema::connection($conn);
+        if (! $schema->hasTable('customer')) {
+            return [];
+        }
+
+        $authHashes = [];
+        if ($schema->hasTable('authentication_method')) {
+            foreach ($source->table('authentication_method')->get() as $auth) {
+                if (isset($auth->userId, $auth->passwordHash) && (string) $auth->passwordHash !== '') {
+                    $authHashes[(string) $auth->userId] = (string) $auth->passwordHash;
+                }
+            }
+        }
+
+        $verifiedUsers = [];
+        if ($schema->hasTable('user')) {
+            foreach ($source->table('user')->get() as $u) {
+                $verifiedUsers[(string) $u->id] = (bool) ($u->verified ?? false);
+            }
+        }
+
+        $map = [];
+        $skipEmails = [];
+
+        foreach ($source->table('customer')->orderBy('id')->get() as $row) {
+            $cid = (string) $row->id;
+            $email = strtolower(trim((string) ($row->emailAddress ?? '')));
+            if ($email === '') {
+                continue;
+            }
+
+            // Soft-deleted legacy customers cannot own rows (orders/addresses); skip them entirely.
+            if (($row->deletedAt ?? null) !== null) {
+                $skipEmails[$email] = true;
+
+                continue;
+            }
+
+            $firstName = trim((string) ($row->firstName ?? ''));
+            $lastName = trim((string) ($row->lastName ?? ''));
+            $fullName = trim("{$firstName} {$lastName}") ?: $email;
+            $vendureUserId = isset($row->userId) ? (string) $row->userId : null;
+            $bcryptHash = $vendureUserId !== null ? ($authHashes[$vendureUserId] ?? null) : null;
+
+            $user = User::query()->where('vendure_customer_id', $cid)
+                ->orWhere('email', $email)
+                ->first();
+
+            if ($user === null) {
+                $user = new User;
+                $user->email = $email;
+                $user->role = UserRole::Customer;
+            }
+
+            $user->name = $fullName;
+            $user->first_name = $firstName !== '' ? $firstName : null;
+            $user->last_name = $lastName !== '' ? $lastName : null;
+            $user->phone = isset($row->phoneNumber) && (string) $row->phoneNumber !== '' ? (string) $row->phoneNumber : null;
+            $user->rajaongkir_destination_id = isset($row->customFieldsRajaongkirdestinationid) && (string) $row->customFieldsRajaongkirdestinationid !== ''
+                ? (string) $row->customFieldsRajaongkirdestinationid
+                : null;
+            $user->vendure_customer_id = $cid;
+            $user->vendure_user_id = $vendureUserId;
+            $user->has_password = $bcryptHash !== null;
+            $user->email_verified_at = ($vendureUserId !== null && ($verifiedUsers[$vendureUserId] ?? false))
+                ? ($user->email_verified_at ?? now())
+                : null;
+
+            if (! $user->exists) {
+                $user->password = Str::password(32);
+            }
+
+            $user->save();
+
+            if ($bcryptHash !== null) {
+                // Normalize Node.js bcryptjs prefixes ($2a$, $2b$) to PHP $2y$ without regex backreference expansion
+                $normalizedHash = (str_starts_with($bcryptHash, '$2a$') || str_starts_with($bcryptHash, '$2b$'))
+                    ? '$2y$'.substr($bcryptHash, 4)
+                    : $bcryptHash;
+                DB::table('users')->where('id', $user->id)->update(['password' => $normalizedHash]);
+            }
+
+            $map[$cid] = $user->id;
+        }
+
+        if ($skipEmails !== []) {
+            Log::info('Vendure ETL: soft-deleted customers skipped.', ['emails' => array_keys($skipEmails)]);
+        }
+
+        return $map;
+    }
+
+    /**
+     * @param  array<string, int>  $customerToUserMap
+     */
+    private function migrateAddresses(ConnectionInterface $source, string $conn, array $customerToUserMap): int
+    {
+        if (! Schema::connection($conn)->hasTable('address')) {
+            return 0;
+        }
+
+        $count = 0;
+        foreach ($source->table('address')->get() as $row) {
+            $userId = $customerToUserMap[(string) ($row->customerId ?? '')] ?? null;
+            if ($userId === null) {
+                continue;
+            }
+
+            Address::query()->updateOrCreate(
+                [
+                    'user_id' => $userId,
+                    'street_line1' => (string) ($row->streetLine1 ?? ''),
+                    'postal_code' => isset($row->postalCode) ? (string) $row->postalCode : null,
+                ],
+                [
+                    'full_name' => (string) ($row->fullName ?? 'Pelanggan'),
+                    'phone' => isset($row->phoneNumber) ? (string) $row->phoneNumber : null,
+                    'street_line2' => isset($row->streetLine2) ? (string) $row->streetLine2 : null,
+                    'city' => (string) ($row->city ?? ''),
+                    'province' => isset($row->province) ? (string) $row->province : null,
+                    'country_code' => 'ID',
+                    'rajaongkir_destination_id' => isset($row->customFieldsRajaongkirdestinationid)
+                        ? (string) $row->customFieldsRajaongkirdestinationid
+                        : null,
+                    'is_default_shipping' => (bool) ($row->defaultShippingAddress ?? false),
+                    'is_default_billing' => (bool) ($row->defaultBillingAddress ?? false),
+                ],
+            );
+            $count++;
+        }
+
+        return $count;
+    }
+
+    /**
+     * @param  array<string, int>  $customerToUserMap
+     * @param  array<string, int>  $variantMap
+     * @param  array<string, int>  $assetMap
+     */
+    private function migrateOrders(
+        ConnectionInterface $source,
+        string $conn,
+        array $customerToUserMap,
+        array $variantMap,
+        array $assetMap,
+        bool $divideMinorUnits,
+    ): int {
+        $schema = Schema::connection($conn);
+        if (! $schema->hasTable('order')) {
+            return 0;
+        }
+
+        $count = 0;
+        $orders = $source->table('order')
+            ->where('state', '!=', 'AddingItems')
+            ->orderBy('id')
+            ->get();
+
+        $orderLines = [];
+        if ($schema->hasTable('order_line')) {
+            foreach ($source->table('order_line')->get() as $line) {
+                $orderLines[(string) $line->orderId][] = $line;
+            }
+        }
+
+        foreach ($orders as $row) {
+            $vid = (string) $row->id;
+            $code = (string) ($row->code ?? "KRM-LEGACY-{$vid}");
+            $userId = isset($row->customerId) ? ($customerToUserMap[(string) $row->customerId] ?? null) : null;
+            $user = $userId !== null ? User::query()->find($userId) : null;
+
+            $shippingAddr = is_string($row->shippingAddress ?? null)
+                ? (json_decode($row->shippingAddress, true) ?: [])
+                : (is_array($row->shippingAddress ?? null) ? $row->shippingAddress : []);
+
+            $subtotal = $this->toIdr((int) ($row->subTotalWithTax ?? 0), $divideMinorUnits);
+            $shipping = $this->toIdr((int) ($row->shippingWithTax ?? 0), $divideMinorUnits);
+            $grandTotal = $subtotal + $shipping;
+            $state = $this->mapOrderState((string) ($row->state ?? 'ArrangingPayment'));
+            $placedAt = $row->orderPlacedAt ?? $row->createdAt ?? now();
+
+            $receiptPath = null;
+            if (isset($row->customFieldsPaymentreceiptid)) {
+                $assetId = $assetMap[(string) $row->customFieldsPaymentreceiptid] ?? null;
+                $receiptPath = $assetId !== null ? Asset::query()->whereKey($assetId)->value('source_path') : null;
+            }
+
+            $resolvedName = $user !== null
+                ? $user->name
+                : (string) ($shippingAddr['fullName'] ?? 'Pelanggan');
+            $resolvedPhone = $user !== null && $user->phone !== null
+                ? $user->phone
+                : ($shippingAddr['phoneNumber'] ?? null);
+
+            $order = Order::query()->updateOrCreate(
+                ['vendure_id' => $vid],
+                [
+                    'code' => $code,
+                    'user_id' => $userId,
+                    'customer_email' => $user !== null ? $user->email : 'legacy@karimasyari.com',
+                    'customer_name' => $resolvedName !== '' ? $resolvedName : 'Pelanggan',
+                    'customer_phone' => is_string($resolvedPhone) && $resolvedPhone !== '' ? $resolvedPhone : null,
+                    'state' => $state,
+                    'shipping_address' => $shippingAddr,
+                    'shipping_courier' => $this->firstShippingLineCourier($row, $source, $schema),
+                    'subtotal' => $subtotal,
+                    'discount_total' => 0,
+                    'shipping_total' => $shipping,
+                    'grand_total' => $grandTotal,
+                    'payment_method' => 'bank_transfer',
+                    'payment_receipt_path' => is_string($receiptPath) ? $receiptPath : null,
+                    'payment_receipt_disk' => 'r2',
+                    'payment_receipt_uploaded_at' => $receiptPath !== null ? ($row->updatedAt ?? null) : null,
+                    'placed_at' => $placedAt,
+                    'created_at' => $row->createdAt ?? $placedAt,
+                    'updated_at' => $row->updatedAt ?? $placedAt,
+                ],
+            );
+
+            $this->stampLifecycleTimestamps($order, $state, $row);
+
+            // Rebuild items only when absent so reruns stay idempotent.
+            if ($order->items()->count() === 0) {
+                foreach ($orderLines[$vid] ?? [] as $line) {
+                    $laravelVariantId = isset($line->productVariantId) ? ($variantMap[(string) $line->productVariantId] ?? null) : null;
+                    $variant = $laravelVariantId !== null ? ProductVariant::withTrashed()->with('product')->find($laravelVariantId) : null;
+                    $qty = max(1, (int) ($line->quantity ?? 1));
+                    $unitPrice = $this->toIdr((int) ($line->listPrice ?? 0), $divideMinorUnits);
+
+                    OrderItem::query()->create([
+                        'order_id' => $order->id,
+                        'product_id' => $variant?->product_id,
+                        'product_variant_id' => $variant?->id,
+                        'product_name' => $variant?->product !== null ? (string) $variant->product->getTranslation('name', 'id') : 'Legacy Product',
+                        'variant_name' => $variant !== null ? (string) $variant->getTranslation('name', 'id') : 'Default',
+                        'sku' => $variant !== null ? $variant->sku : 'LEGACY',
+                        'unit_price' => $unitPrice,
+                        'discount_amount' => 0,
+                        'quantity' => $qty,
+                        'line_total' => $unitPrice * $qty,
+                        'weight' => $variant !== null ? $variant->effectiveWeight() : 0,
+                    ]);
+                }
+            }
+
+            $count++;
+        }
+
+        return $count;
+    }
+
+    private function stampLifecycleTimestamps(Order $order, OrderState $state, stdClass $row): void
+    {
+        $placed = $row->orderPlacedAt ?? $row->createdAt ?? now();
+        $paidAt = match ($state) {
+            OrderState::Paid, OrderState::Processing, OrderState::Shipped, OrderState::Delivered => $placed,
+            default => null,
+        };
+        $shippedAt = in_array($state, [OrderState::Shipped, OrderState::Delivered], true) ? $placed : null;
+        $deliveredAt = $state === OrderState::Delivered ? $placed : null;
+        $cancelledAt = $state === OrderState::Cancelled ? ($row->updatedAt ?? $placed) : null;
+
+        $order->forceFill([
+            'paid_at' => $order->paid_at ?? $paidAt,
+            'shipped_at' => $order->shipped_at ?? $shippedAt,
+            'delivered_at' => $order->delivered_at ?? $deliveredAt,
+            'cancelled_at' => $order->cancelled_at ?? $cancelledAt,
+        ])->saveQuietly();
+    }
+
+    /**
+     * Migrate Vendure draft carts (state = AddingItems) so visitors who were mid-checkout keep their basket.
+     *
+     * @param  array<string, int>  $variantMap
+     */
+    private function migrateDraftCarts(ConnectionInterface $source, string $conn, array $variantMap): int
+    {
+        $schema = Schema::connection($conn);
+        if (! $schema->hasTable('order') || ! $schema->hasTable('order_line')) {
+            return 0;
+        }
+
+        $carts = $source->table('order')
+            ->where('state', 'AddingItems')
+            ->where('updatedAt', '>=', now()->subDays(14))
+            ->get();
+
+        if ($carts->isEmpty()) {
+            return 0;
+        }
+
+        $count = 0;
+        foreach ($carts as $row) {
+            $lines = $source->table('order_line')->where('orderId', $row->id)->get();
+            $valid = 0;
+
+            $cart = Cart::query()->create([
+                'session_id' => 'vendure-'.$row->id,
+                'user_id' => null,
+                'coupon_code' => null,
+            ]);
+
+            foreach ($lines as $line) {
+                $variantId = $variantMap[(string) ($line->productVariantId ?? '')] ?? null;
+                if ($variantId === null || (int) ($line->quantity ?? 0) <= 0) {
+                    continue;
+                }
+                CartItem::query()->updateOrCreate(
+                    ['cart_id' => $cart->id, 'product_variant_id' => $variantId],
+                    ['quantity' => (int) $line->quantity],
+                );
+                $valid++;
+            }
+
+            if ($valid === 0) {
+                $cart->delete();
+
+                continue;
+            }
+
+            $count++;
+        }
+
+        return $count;
+    }
+
+    private function migrateArticles(ConnectionInterface $source, string $conn): int
+    {
+        if (! Schema::connection($conn)->hasTable('article')) {
+            return 0;
+        }
+
+        $count = 0;
+        foreach ($source->table('article')->get() as $row) {
+            $vid = (string) $row->id;
+            $slug = $this->uniqueSlug((string) ($row->slug ?? ''), $vid, 'article');
+            Article::query()->updateOrCreate(
+                ['vendure_id' => $vid],
+                [
+                    'slug' => $slug,
+                    'title' => (string) ($row->title ?? ''),
+                    'excerpt' => null,
+                    'body' => (string) ($row->body ?? ''),
+                    'is_published' => (bool) ($row->isPublished ?? false),
+                    'published_at' => $row->createdAt ?? now(),
+                    'created_at' => $row->createdAt ?? now(),
+                    'updated_at' => $row->updatedAt ?? now(),
+                ],
+            );
+            $count++;
+        }
+
+        return $count;
+    }
+
+    private function migratePages(ConnectionInterface $source, string $conn): int
+    {
+        if (! Schema::connection($conn)->hasTable('page')) {
+            return 0;
+        }
+
+        $count = 0;
+        foreach ($source->table('page')->get() as $row) {
+            $vid = (string) $row->id;
+            Page::query()->updateOrCreate(
+                ['vendure_id' => $vid],
+                [
+                    'slug' => $this->uniqueSlug((string) ($row->slug ?? ''), $vid, 'page'),
+                    'title' => (string) ($row->title ?? ''),
+                    'body' => (string) ($row->body ?? ''),
+                    'is_published' => (bool) ($row->isPublished ?? false),
+                ],
+            );
+            $count++;
+        }
+
+        return $count;
+    }
+
+    /**
+     * @param  array<string, int>  $collectionMap
+     */
+    private function migrateHomepageEntities(ConnectionInterface $source, string $conn, array $collectionMap): int
+    {
+        $schema = Schema::connection($conn);
+        $count = 0;
+
+        if ($schema->hasTable('hero_banner')) {
+            foreach ($source->table('hero_banner')->get() as $row) {
+                HeroBanner::query()->updateOrCreate(
+                    ['vendure_id' => (string) $row->id],
+                    [
+                        'image_url' => (string) ($row->imageUrl ?? ''),
+                        'mobile_image_url' => (string) ($row->mobileImageUrl ?? ''),
+                        'headline' => (string) ($row->headline ?? ''),
+                        'subtitle' => (string) ($row->subtitle ?? ''),
+                        'cta_text' => (string) ($row->ctaText ?? 'Shop Collection'),
+                        'cta_link' => (string) ($row->ctaLink ?? '/collections/all'),
+                        'is_active' => (bool) ($row->isActive ?? true),
+                        'sort_order' => (int) ($row->sortOrder ?? 0),
+                    ],
+                );
+                $count++;
+            }
+        }
+
+        if ($schema->hasTable('promo_banner')) {
+            foreach ($source->table('promo_banner')->get() as $row) {
+                PromoBanner::query()->updateOrCreate(
+                    ['vendure_id' => (string) $row->id],
+                    [
+                        'image_url' => (string) ($row->imageUrl ?? ''),
+                        'title' => (string) ($row->title ?? ''),
+                        'description' => isset($row->description) ? (string) $row->description : null,
+                        'link_url' => isset($row->linkUrl) ? (string) $row->linkUrl : null,
+                        'is_active' => (bool) ($row->isActive ?? true),
+                        'sort_order' => (int) ($row->sortOrder ?? 0),
+                        'start_date' => $row->startDate ?? null,
+                        'end_date' => $row->endDate ?? null,
+                    ],
+                );
+                $count++;
+            }
+        }
+
+        if ($schema->hasTable('popup_banner')) {
+            foreach ($source->table('popup_banner')->get() as $row) {
+                PopupBanner::query()->updateOrCreate(
+                    ['vendure_id' => (string) $row->id],
+                    [
+                        'image_url' => (string) ($row->imageUrl ?? ''),
+                        'title' => (string) ($row->title ?? ''),
+                        'description' => isset($row->description) ? (string) $row->description : null,
+                        'link_url' => isset($row->linkUrl) ? (string) $row->linkUrl : null,
+                        'is_active' => (bool) ($row->isActive ?? true),
+                        'start_date' => $row->startDate ?? null,
+                        'end_date' => $row->endDate ?? null,
+                        'frequency' => (string) ($row->frequency ?? 'once_per_session'),
+                        'delay' => (int) ($row->delay ?? 3),
+                    ],
+                );
+                $count++;
+            }
+        }
+
+        if ($schema->hasTable('featured_collection')) {
+            foreach ($source->table('featured_collection')->get() as $row) {
+                $cid = $collectionMap[(string) ($row->collectionId ?? '')] ?? null;
+                if ($cid === null) {
+                    continue;
+                }
+
+                FeaturedCollection::query()->updateOrCreate(
+                    ['vendure_id' => (string) $row->id],
+                    [
+                        'collection_id' => $cid,
+                        'sort_order' => (int) ($row->sortOrder ?? 0),
+                        'is_active' => (bool) ($row->isActive ?? true),
+                    ],
+                );
+                $count++;
+            }
+        }
+
+        if ($schema->hasTable('site_settings')) {
+            $legacySetting = $source->table('site_settings')->first();
+            if ($legacySetting !== null) {
+                $updates = array_filter([
+                    'under_construction' => (bool) ($legacySetting->underConstruction ?? false),
+                    'countdown_date' => $legacySetting->countdownDate ?? null,
+                ], fn ($v) => $v !== null);
+
+                SiteSetting::current()->update($updates);
+            }
+        }
+
+        return $count;
+    }
+
+    /**
+     * @param  array<string, int>  $productMap
+     * @param  array<string, int>  $customerToUserMap
+     */
+    private function migrateReviews(ConnectionInterface $source, string $conn, array $productMap, array $customerToUserMap): int
+    {
+        if (! Schema::connection($conn)->hasTable('product_review')) {
+            return 0;
+        }
+
+        $count = 0;
+        foreach ($source->table('product_review')->get() as $row) {
+            $productId = $productMap[(string) ($row->productId ?? '')] ?? null;
+            if ($productId === null) {
+                continue;
+            }
+
+            $state = match (strtolower((string) ($row->state ?? 'pending'))) {
+                'approved' => ReviewState::Approved,
+                'rejected' => ReviewState::Rejected,
+                default => ReviewState::Pending,
+            };
+
+            ProductReview::query()->updateOrCreate(
+                ['vendure_id' => (string) $row->id],
+                [
+                    'product_id' => $productId,
+                    'user_id' => isset($row->customerId) ? ($customerToUserMap[(string) $row->customerId] ?? null) : null,
+                    'author_name' => isset($row->authorName) ? (string) $row->authorName : null,
+                    'summary' => (string) ($row->summary ?? ''),
+                    'body' => (string) ($row->body ?? ''),
+                    'rating' => max(1, min(5, (int) ($row->rating ?? 5))),
+                    'state' => $state,
+                ],
+            );
+            $count++;
+        }
+
+        return $count;
+    }
+
+    /**
+     * @param  array<string, int>  $customerToUserMap
+     * @param  array<string, int>  $variantMap
+     */
+    private function migrateWishlist(ConnectionInterface $source, string $conn, array $customerToUserMap, array $variantMap): int
+    {
+        if (! Schema::connection($conn)->hasTable('wishlist_item')) {
+            return 0;
+        }
+
+        $count = 0;
+        $orphans = 0;
+        foreach ($source->table('wishlist_item')->get() as $row) {
+            $userId = $customerToUserMap[(string) ($row->customerId ?? '')] ?? null;
+            $variantId = $variantMap[(string) ($row->productVariantId ?? '')] ?? null;
+            if ($userId === null || $variantId === null) {
+                $orphans++;
+
+                continue;
+            }
+
+            WishlistItem::query()->firstOrCreate([
+                'user_id' => $userId,
+                'product_variant_id' => $variantId,
+            ]);
+            $count++;
+        }
+
+        if ($orphans > 0) {
+            Log::info("Vendure ETL: {$orphans} wishlist item(s) skipped (deleted customer or variant).");
+        }
+
+        return $count;
+    }
+
+    private function migrateNewsletter(ConnectionInterface $source, string $conn): int
+    {
+        if (! Schema::connection($conn)->hasTable('newsletter_subscription')) {
+            return 0;
+        }
+
+        $count = 0;
+        foreach ($source->table('newsletter_subscription')->get() as $row) {
+            $email = strtolower(trim((string) ($row->email ?? '')));
+            if ($email === '') {
+                continue;
+            }
+
+            NewsletterSubscription::query()->updateOrCreate(
+                ['email' => $email],
+                [
+                    'is_verified' => (bool) ($row->isVerified ?? false),
+                    'verified_at' => (bool) ($row->isVerified ?? false) ? now() : null,
+                ],
+            );
+            $count++;
+        }
+
+        return $count;
+    }
+
+    private function countMigratableCollections(ConnectionInterface $source, Builder $schema): int
+    {
+        if (! $schema->hasTable('collection')) {
+            return 0;
+        }
+
+        $rootIds = $schema->hasTable('collection_translation')
+            ? $source->table('collection_translation')->where('slug', '__root_collection__')->pluck('baseId')->map(fn ($id) => (string) $id)->all()
+            : [];
+
+        return $source->table('collection')
+            ->get()
+            ->filter(fn ($row) => ! in_array((string) $row->id, $rootIds, true))
+            ->count();
+    }
+
+    private function countMigratableAddresses(ConnectionInterface $source, Builder $schema): int
+    {
+        if (! $schema->hasTable('address') || ! $schema->hasTable('customer')) {
+            return 0;
+        }
+
+        $consumerIds = $source->table('customer')
+            ->whereNull('deletedAt')
+            ->pluck('id')
+            ->map(fn ($id) => (string) $id)
+            ->all();
+
+        $seen = [];
+        $count = 0;
+
+        foreach ($source->table('address')->get() as $row) {
+            if (! in_array((string) ($row->customerId ?? ''), $consumerIds, true)) {
+                continue;
+            }
+
+            $key = implode('|', [(string) $row->customerId, (string) ($row->streetLine1 ?? ''), (string) ($row->postalCode ?? '')]);
+            if (isset($seen[$key])) {
+                continue;
+            }
+
+            $seen[$key] = true;
+            $count++;
+        }
+
+        return $count;
+    }
+
+    private function firstShippingLineCourier(stdClass $order, ConnectionInterface $source, Builder $schema): ?string
+    {
+        if (! $schema->hasTable('shipping_line') || ! $schema->hasTable('shipping_method')) {
+            return null;
+        }
+
+        $line = $source->table('shipping_line')->where('orderId', $order->id)->first();
+        if ($line === null) {
+            return null;
+        }
+
+        return isset($line->shippingMethodId)
+            ? $source->table('shipping_method')->where('id', $line->shippingMethodId)->value('code')
+            : null;
+    }
+
+    /**
+     * Load Vendure *_translation table rows grouped by baseId and field -> locale.
+     *
+     * @return array<string, array<string, array<string, string>>>
+     */
+    private function loadTranslations(ConnectionInterface $source, string $conn, string $table): array
+    {
+        if (! Schema::connection($conn)->hasTable($table)) {
+            return [];
+        }
+
+        $rows = $source->table($table)->get();
+        $grouped = [];
+        foreach ($rows as $row) {
+            $baseId = (string) ($row->baseId ?? '');
+            $lang = (string) ($row->languageCode ?? 'id');
+            if ($baseId === '') {
+                continue;
+            }
+
+            foreach (['name', 'slug', 'description'] as $field) {
+                $value = trim((string) ($row->{$field} ?? ''));
+                if ($value !== '') {
+                    $grouped[$baseId][$field][$lang] = $value;
+                }
+            }
+        }
+
+        return $grouped;
+    }
+
+    /**
+     * Build a two-locale name array, copying the only available locale into the empty slot.
+     *
+     * @param  array<string, string>  $byLocale
+     * @return array<string, string>
+     */
+    private function localisedName(array $byLocale, string $fallback): array
+    {
+        return $this->localisedLabel($byLocale, $fallback);
+    }
+
+    /**
+     * @param  array<string, string>  $byLocale
+     * @return array<string, string>
+     */
+    private function localisedLabel(array $byLocale, string $fallback): array
+    {
+        $filled = $this->firstFilled($byLocale) ?? $fallback;
+
+        $out = [];
+        foreach (self::LOCALES as $locale) {
+            $out[$locale] = $byLocale[$locale] ?? $filled;
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  array<string, string>  $byLocale
+     * @return array<string, string>|null
+     */
+    private function localisedDescription(array $byLocale): ?array
+    {
+        $filled = $this->firstFilled($byLocale);
+        if ($filled === null) {
+            return null;
+        }
+
+        $out = [];
+        foreach (self::LOCALES as $locale) {
+            $out[$locale] = $byLocale[$locale] ?? $filled;
+        }
+
+        return $out;
+    }
+
+    /**
+     * Variant names in Vendure are single strings; the storefront shows variant.name[locale].
+     *
+     * @param  array<string, string>  $byLocale
+     * @return array<string, string>
+     */
+    private function localisedVariantName(array $byLocale, string $sku): array
+    {
+        return $this->localisedLabel($byLocale, $sku);
+    }
+
+    /**
+     * @param  array<string, string>  $byLocale
+     */
+    private function firstFilled(array $byLocale): ?string
+    {
+        foreach (['id', 'en'] as $locale) {
+            if (isset($byLocale[$locale]) && $byLocale[$locale] !== '') {
+                return $byLocale[$locale];
+            }
+        }
+
+        foreach ($byLocale as $value) {
+            if ($value !== '') {
+                return $value;
+            }
+        }
+
+        return null;
+    }
+
+    private function uniqueSlug(string $slug, string $vendureId, string $kind): string
+    {
+        $slug = trim($slug);
+        if ($slug === '') {
+            $slug = "{$kind}-{$vendureId}";
+        }
+
+        if (isset($this->usedSlugs[$slug])) {
+            if ($this->usedSlugs[$slug] !== $vendureId) {
+                $suffix = 2;
+                while (isset($this->usedSlugs[$slug.'-'.$suffix])) {
+                    $suffix++;
+                }
+                Log::info("Vendure ETL: {$kind} slug '{$slug}' was taken, using '{$slug}-{$suffix}'.");
+                $slug = $slug.'-'.$suffix;
+            }
+        }
+
+        $this->usedSlugs[$slug] = $vendureId;
+
+        return $slug;
+    }
+
+    /**
+     * Build variant SKUs the same way the Karima admin does: PRODUCT-SLUG followed by the option value
+     * codes (e.g. ABAYA-MEDINA-BLK-M). Colour codes in Vendure are usually hex, so their readable name is
+     * used instead of the raw hex value.
+     *
+     * @return array<string, list<string>> vendure variant id -> ordered SKU parts
+     */
+    private function variantSkuParts(ConnectionInterface $source, string $conn): array
+    {
+        $schema = Schema::connection($conn);
+        if (! $schema->hasTable('product_variant_options_product_option')
+            || ! $schema->hasTable('product_option')
+            || ! $schema->hasTable('product_option_group')) {
+            return [];
+        }
+
+        $translations = $this->loadTranslations($source, $conn, 'product_option_translation');
+
+        $options = [];
+        foreach ($source->table('product_option')->orderBy('id')->get() as $optionRow) {
+            $oid = (string) $optionRow->id;
+            $options[$oid] = [
+                'group' => (int) ($optionRow->groupId ?? 0),
+                'order' => (int) $optionRow->id,
+                'part' => $this->skuPartFromOption((string) ($optionRow->code ?? ''), $translations[$oid]['name'] ?? []),
+            ];
+        }
+
+        $pairs = [];
+        foreach ($source->table('product_variant_options_product_option')->get() as $pivot) {
+            $vid = (string) ($pivot->productVariantId ?? '');
+            $oid = (string) ($pivot->productOptionId ?? '');
+            if ($vid === '' || $oid === '' || ! isset($options[$oid])) {
+                continue;
+            }
+
+            $pairs[$vid][] = $options[$oid];
+        }
+
+        $parts = [];
+        foreach ($pairs as $vid => $items) {
+            usort($items, static fn (array $a, array $b): int => [$a['group'], $a['order']] <=> [$b['group'], $b['order']]);
+
+            $list = [];
+            foreach ($items as $item) {
+                if ($item['part'] !== '') {
+                    $list[] = $item['part'];
+                }
+            }
+            $parts[$vid] = $list;
+        }
+
+        return $parts;
+    }
+
+    /**
+     * @param  array<string, string>  $nameByLocale
+     */
+    private function skuPartFromOption(string $code, array $nameByLocale): string
+    {
+        if (str_starts_with($code, '#')) {
+            $name = $this->firstFilled($nameByLocale);
+
+            return $name !== null ? strtoupper(Str::slug($name)) : strtoupper(Str::slug($code));
+        }
+
+        return strtoupper(Str::slug($code));
+    }
+
+    /**
+     * @param  list<string>  $parts
+     */
+    private function buildVariantSku(string $productSlug, array $parts): string
+    {
+        $prefix = strtoupper(Str::slug($productSlug !== '' ? $productSlug : 'PRD'));
+        $parts = array_values(array_filter($parts, static fn (string $part): bool => $part !== ''));
+
+        return $parts === [] ? "{$prefix}-DEF" : $prefix.'-'.implode('-', $parts);
+    }
+
+    /**
+     * @param  array<string, bool>  $usedSkus
+     */
+    private function uniqueSku(string $sku, string $vendureId, array &$usedSkus): string
+    {
+        $sku = trim($sku);
+        if ($sku === '') {
+            $sku = 'SKU-LEGACY-'.$vendureId;
+        }
+
+        $candidate = $sku;
+        $suffix = 1;
+        while (isset($usedSkus[$candidate]) || $this->skuTakenByAnotherVariant($candidate, $vendureId)) {
+            $suffix++;
+            $candidate = $sku.'-'.$suffix;
+        }
+
+        $usedSkus[$candidate] = true;
+
+        return $candidate;
+    }
+
+    private function skuTakenByAnotherVariant(string $sku, string $vendureId): bool
+    {
+        return ProductVariant::withTrashed()
+            ->where('sku', $sku)
+            ->where(function ($q) use ($vendureId): void {
+                $q->whereNull('vendure_id')->orWhere('vendure_id', '!=', $vendureId);
+            })
+            ->exists();
+    }
+
+    private function optionGroupLabel(string $code): string
+    {
+        return match ($code) {
+            'color', 'colour' => 'Warna',
+            'size' => 'Ukuran',
+            default => Str::headline($code !== '' ? $code : 'Opsi'),
+        };
+    }
+
+    private function optionValueLabel(string $code): string
+    {
+        if (str_starts_with($code, '#')) {
+            return $code;
+        }
+
+        return Str::headline($code !== '' ? $code : 'Nilai');
+    }
+
+    private function hexFromCode(string $code): ?string
+    {
+        return preg_match('/^#[0-9a-fA-F]{3,8}$/', $code) === 1 ? $code : null;
+    }
+
+    private function toIdr(int $amount, bool $divideMinorUnits): int
+    {
+        return $divideMinorUnits ? (int) round($amount / 100) : $amount;
+    }
+
+    private function mapOrderState(string $vendureState): OrderState
+    {
+        return match ($vendureState) {
+            'PaymentAuthorized' => OrderState::PaymentSubmitted,
+            'PaymentSettled' => OrderState::Paid,
+            'PartiallyShipped', 'Shipped' => OrderState::Shipped,
+            'Delivered' => OrderState::Delivered,
+            'Cancelled' => OrderState::Cancelled,
+            default => OrderState::AwaitingPayment,
+        };
+    }
+
+    /**
+     * Run the full migration inside a single transaction so a failure leaves the target untouched.
+     *
+     * @return array<string, int>
+     */
+    public function migrateAtomically(string $sourceConnection = 'vendure_legacy', bool $divideMinorUnits = true): array
+    {
+        try {
+            return DB::transaction(fn () => $this->migrate($sourceConnection, $divideMinorUnits));
+        } catch (Throwable $e) {
+            Log::error('Vendure ETL transaction rolled back: '.$e->getMessage());
+
+            throw $e;
+        }
+    }
+}
