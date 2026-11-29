@@ -1,11 +1,131 @@
 <?php
 
+use App\Http\Controllers\CatalogTransferDownloadController;
+use App\Http\Controllers\PaymentReceiptDownloadController;
+use App\Http\Controllers\Storefront\AccountController;
+use App\Http\Controllers\Storefront\CartController;
+use App\Http\Controllers\Storefront\CatalogController;
+use App\Http\Controllers\Storefront\CheckoutController;
+use App\Http\Controllers\Storefront\ContentController;
+use App\Http\Controllers\Storefront\HomeController;
+use App\Http\Controllers\Storefront\RajaOngkirController;
+use App\Http\Controllers\Storefront\SitemapController;
+use App\Http\Middleware\SetStorefrontLocale;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Route;
 
-Route::inertia('/', 'welcome')->name('home');
+// Root redirects to default Indonesian storefront
+Route::get('/', static fn (): RedirectResponse => redirect()->route('storefront.home', ['lang' => 'id']))->name('home');
 
-Route::middleware(['auth', 'verified'])->group(function () {
+// Dynamic XML Sitemap
+Route::get('/sitemap.xml', SitemapController::class)->name('sitemap');
+
+// Expiring signed links for sensitive payment receipts
+Route::get('/payment-receipts/{order}', PaymentReceiptDownloadController::class)
+    ->whereNumber('order')
+    ->middleware('signed')
+    ->name('storefront.checkout.receipt.download');
+
+// Storefront AJAX / Form Endpoints
+Route::prefix('api')->middleware('throttle:api')->group(function (): void {
+    Route::post('/cart/items', [CartController::class, 'addItem'])->name('api.cart.add');
+    Route::patch('/cart/items/{cartItem}', [CartController::class, 'updateItem'])->name('api.cart.update');
+    Route::delete('/cart/items/{cartItem}', [CartController::class, 'removeItem'])->name('api.cart.remove');
+    Route::post('/cart/coupon', [CartController::class, 'applyCoupon'])
+        ->middleware('throttle:coupon')
+        ->name('api.cart.coupon.apply');
+    Route::delete('/cart/coupon', [CartController::class, 'removeCoupon'])->name('api.cart.coupon.remove');
+    Route::post('/cart/shipping', [CartController::class, 'setShipping'])->name('api.cart.shipping');
+
+    Route::get('/rajaongkir/destinations', [RajaOngkirController::class, 'destinations'])->name('api.rajaongkir.destinations');
+    Route::post('/rajaongkir/cost', [RajaOngkirController::class, 'cost'])
+        ->middleware('throttle:rajaongkir')
+        ->name('api.rajaongkir.cost');
+
+    Route::post('/newsletter', [ContentController::class, 'subscribeNewsletter'])->name('api.newsletter.subscribe');
+    Route::post('/reviews', [ContentController::class, 'submitReview'])
+        ->middleware(['auth', 'throttle:reviews'])
+        ->name('api.reviews.store');
+    Route::patch('/reviews/{productReview}', [ContentController::class, 'updateReview'])
+        ->middleware(['auth', 'throttle:reviews'])
+        ->name('api.reviews.update');
+    Route::post('/wishlist/toggle', [AccountController::class, 'toggleWishlist'])
+        ->middleware('auth')
+        ->name('api.wishlist.toggle');
+});
+
+// Localized Storefront Routes (/{lang}/...)
+Route::prefix('{lang}')
+    ->where(['lang' => 'id|en'])
+    ->middleware(SetStorefrontLocale::class)
+    ->group(function (): void {
+        Route::get('/', [HomeController::class, 'index'])->name('storefront.home');
+        Route::get('/flash-sale', [HomeController::class, 'flashSale'])->name('storefront.flash-sale');
+        Route::get('/highlights', [HomeController::class, 'highlights'])->name('storefront.highlights');
+        Route::get('/under-construction', [HomeController::class, 'underConstruction'])->name('storefront.under-construction');
+
+        Route::get('/collections/{slug}', [CatalogController::class, 'collection'])->name('storefront.collection');
+        Route::get('/products/{slug}', [CatalogController::class, 'product'])->name('storefront.product');
+        Route::get('/search', [CatalogController::class, 'search'])->name('storefront.search');
+        Route::get('/cart', [CartController::class, 'show'])->name('storefront.cart');
+
+        // Checkout & Bank Transfer
+        Route::get('/checkout', [CheckoutController::class, 'index'])->name('storefront.checkout');
+        Route::post('/checkout', [CheckoutController::class, 'store'])
+            ->middleware('throttle:checkout')
+            ->name('storefront.checkout.store');
+        Route::get('/checkout/confirmation/{orderCode}', [CheckoutController::class, 'confirmation'])->name('storefront.checkout.confirmation');
+        Route::post('/checkout/confirmation/{orderCode}/receipt', [CheckoutController::class, 'uploadReceipt'])
+            ->middleware('throttle:receipt')
+            ->name('storefront.checkout.receipt');
+        Route::post('/checkout/confirmation/{orderCode}/cancel', [CheckoutController::class, 'cancel'])->name('storefront.checkout.cancel');
+        Route::post('/checkout/confirmation/{orderCode}/confirm-delivery', [CheckoutController::class, 'confirmDelivery'])->name('storefront.checkout.confirm-delivery');
+        Route::get('/checkout/success/{orderCode}', [CheckoutController::class, 'success'])->name('storefront.checkout.success');
+
+        // Customer Account
+        Route::middleware('auth')->prefix('account')->group(function (): void {
+            Route::get('/', [AccountController::class, 'index'])->name('storefront.account');
+            Route::get('/history', [AccountController::class, 'history'])->name('storefront.account.history');
+            Route::get('/wishlist', [AccountController::class, 'wishlist'])->name('storefront.account.wishlist');
+        });
+
+        // Legacy auth URL aliases -> Fortify
+        Route::get('/sign-in', static fn (): RedirectResponse => redirect('/login'))->name('storefront.sign-in');
+        Route::get('/sign-up', static fn (): RedirectResponse => redirect('/register'))->name('storefront.sign-up');
+        Route::get('/forgot-password', static fn (): RedirectResponse => redirect('/forgot-password'))->name('storefront.forgot-password');
+        Route::get('/password-reset', static fn (): RedirectResponse => redirect('/forgot-password'))->name('storefront.password-reset');
+
+        // Blog & Content Pages
+        Route::get('/blog', [ContentController::class, 'blogIndex'])->name('storefront.blog');
+        Route::get('/blog/{slug}', [ContentController::class, 'blogShow'])->name('storefront.blog.show');
+        Route::get('/contact', [ContentController::class, 'contact'])->name('storefront.contact');
+        Route::post('/contact', [ContentController::class, 'submitContact'])->name('storefront.contact.submit');
+
+        foreach (['about', 'faq', 'returns', 'shipping', 'community', 'size-guide', 'terms', 'privacy', 'how-to-buy'] as $staticSlug) {
+            Route::get("/{$staticSlug}", [ContentController::class, 'page'])
+                ->defaults('slug', $staticSlug)
+                ->name("storefront.page.{$staticSlug}");
+        }
+    });
+
+// Legacy non-localized SEO redirects (301)
+Route::get('/flash-sale', static fn (): RedirectResponse => redirect('/id/flash-sale', 301));
+
+foreach (['products/{slug}', 'collections/{slug}', 'blog/{slug}'] as $legacyPattern) {
+    Route::get("/{$legacyPattern}", static fn (string $slug): RedirectResponse => redirect('/id/'.str_replace('{slug}', $slug, $legacyPattern), 301));
+}
+
+Route::middleware(['auth', 'verified'])->group(function (): void {
     Route::inertia('dashboard', 'dashboard')->name('dashboard');
+});
+
+Route::middleware(['auth'])->prefix('admin/catalog-transfers')->name('admin.catalog-transfers.')->group(function (): void {
+    Route::get('/template', [CatalogTransferDownloadController::class, 'template'])
+        ->name('template');
+    Route::get('/{transfer}/download/{kind?}', [CatalogTransferDownloadController::class, 'download'])
+        ->whereIn('kind', ['result', 'errors'])
+        ->middleware('signed')
+        ->name('download');
 });
 
 require __DIR__.'/settings.php';

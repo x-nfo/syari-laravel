@@ -1,0 +1,334 @@
+<?php
+
+namespace App\Http\Controllers\Storefront;
+
+use App\Http\Controllers\Controller;
+use App\Models\Order;
+use App\Models\OrderItem;
+use App\Models\OrderPromotion;
+use App\Services\BankTransferService;
+use App\Services\CancelOrderAction;
+use App\Services\CartService;
+use App\Services\CheckoutService;
+use App\Services\OrderTransitionService;
+use DomainException;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class CheckoutController extends Controller
+{
+    public function __construct(
+        private readonly CartService $cartService,
+        private readonly CheckoutService $checkoutService,
+        private readonly BankTransferService $bankTransferService,
+        private readonly CancelOrderAction $cancelOrderAction,
+        private readonly OrderTransitionService $orderTransitionService,
+    ) {}
+
+    public function index(Request $request, string $lang): Response|RedirectResponse
+    {
+        $cart = $this->cartService->resolveForRequest($request);
+        $cart->load('items.variant.product');
+
+        if ($cart->items->isEmpty()) {
+            return redirect()->route('storefront.cart', ['lang' => $lang]);
+        }
+
+        $user = $request->user();
+        $summary = $this->cartService->summarize($cart, $user?->email, $user?->id);
+        $promo = $summary['promotion'];
+        $itemDiscounts = $summary['item_discounts'];
+
+        return Inertia::render('storefront/checkout', [
+            'cart' => [
+                'coupon_code' => $cart->coupon_code,
+                'rajaongkir_destination_id' => $cart->rajaongkir_destination_id,
+                'shipping_courier' => $cart->shipping_courier,
+                'shipping_service' => $cart->shipping_service,
+                'shipping_cost' => $cart->shipping_cost,
+                'shipping_etd' => $cart->shipping_etd,
+                'items' => $cart->items->map(static function ($item) use ($lang, $itemDiscounts): array {
+                    $variant = $item->variant;
+                    $product = $variant?->product;
+                    $unitPrice = $variant !== null ? $variant->price : 0;
+                    $compareAtPrice = ($variant !== null && $variant->compare_at_price !== null && $variant->compare_at_price > $unitPrice)
+                        ? $variant->compare_at_price
+                        : null;
+                    $lineTotal = $unitPrice * $item->quantity;
+                    $itemDiscount = $itemDiscounts[$item->id] ?? 0;
+
+                    return [
+                        'id' => $item->id,
+                        'quantity' => $item->quantity,
+                        'product_name' => $product !== null ? (string) $product->getTranslation('name', $lang) : '',
+                        'variant_name' => $variant !== null ? (string) $variant->getTranslation('name', $lang) : '',
+                        'unit_price' => $unitPrice,
+                        'compare_at_price' => $compareAtPrice,
+                        'line_total' => $lineTotal,
+                        'item_discount' => $itemDiscount,
+                        'final_line_total' => max(0, $lineTotal - $itemDiscount),
+                    ];
+                })->all(),
+            ],
+            'summary' => [
+                'subtotal' => $summary['subtotal'],
+                'product_discount' => $summary['product_discount'],
+                'order_discount' => $summary['order_discount'],
+                'discount_total' => $summary['discount_total'],
+                'shipping_discount' => $summary['shipping_discount'],
+                'shipping_total' => $summary['shipping_total'],
+                'tax_enabled' => $summary['tax_enabled'],
+                'tax_name' => $summary['tax_name'],
+                'tax_rate' => $summary['tax_rate'],
+                'tax_inclusive' => $summary['tax_inclusive'],
+                'tax_on_shipping' => $summary['tax_on_shipping'],
+                'taxable_amount' => $summary['taxable_amount'],
+                'tax_total' => $summary['tax_total'],
+                'grand_total' => $summary['grand_total'],
+                'total_weight' => $summary['total_weight'],
+                'applied_promotion' => $promo !== null ? [
+                    'name' => $promo->name,
+                    'code' => $promo->code,
+                    'is_automatic' => $summary['is_automatic_promotion'],
+                    'type' => $promo->type->value,
+                    'discount_value' => $promo->discount_value,
+                    'summary' => $promo->formattedValue(),
+                ] : null,
+                'applied_promotions' => array_map(static fn (array $entry): array => [
+                    'id' => $entry['promotion']->id,
+                    'name' => $entry['promotion']->name,
+                    'code' => $entry['promotion']->code,
+                    'bucket' => $entry['bucket'],
+                    'is_automatic' => $entry['is_automatic'],
+                    'type' => $entry['promotion']->type->value,
+                    'discount_value' => $entry['promotion']->discount_value,
+                    'discount_amount' => $entry['discount_amount'],
+                    'summary' => $entry['promotion']->formattedValue(),
+                ], $summary['applied_promotions']),
+            ],
+        ]);
+    }
+
+    public function store(Request $request, string $lang): RedirectResponse
+    {
+        $validated = $request->validate([
+            'customer_name' => ['required', 'string', 'max:120'],
+            'customer_email' => ['required', 'email', 'max:150'],
+            'customer_phone' => ['required', 'string', 'max:32'],
+            'street_line1' => ['required', 'string', 'max:255'],
+            'street_line2' => ['nullable', 'string', 'max:255'],
+            'city' => ['required', 'string', 'max:120'],
+            'province' => ['nullable', 'string', 'max:120'],
+            'postal_code' => ['required', 'string', 'max:20'],
+            'rajaongkir_destination_id' => ['nullable', 'string', 'max:32'],
+            'shipping_courier' => ['nullable', 'string', 'max:32'],
+            'shipping_service' => ['nullable', 'string', 'max:64'],
+            'notes' => ['nullable', 'string', 'max:500'],
+            'idempotency_key' => ['nullable', 'string', 'max:64'],
+        ]);
+
+        $cart = $this->cartService->resolveForRequest($request);
+
+        if (($validated['shipping_courier'] ?? null) !== null && ($validated['shipping_service'] ?? null) !== null) {
+            try {
+                $this->cartService->setShippingResolved(
+                    $cart,
+                    (string) ($validated['rajaongkir_destination_id'] ?? $cart->rajaongkir_destination_id ?? ''),
+                    (string) $validated['shipping_courier'],
+                    (string) $validated['shipping_service'],
+                );
+            } catch (DomainException $e) {
+                return back()->with('error', $e->getMessage());
+            }
+        }
+
+        try {
+            $order = $this->checkoutService->placeOrder($cart, [
+                'customer_name' => (string) $validated['customer_name'],
+                'customer_email' => (string) $validated['customer_email'],
+                'customer_phone' => (string) $validated['customer_phone'],
+                'shipping_address' => [
+                    'full_name' => $validated['customer_name'],
+                    'phone' => $validated['customer_phone'],
+                    'street_line1' => $validated['street_line1'],
+                    'street_line2' => $validated['street_line2'] ?? null,
+                    'city' => $validated['city'],
+                    'province' => $validated['province'] ?? null,
+                    'postal_code' => $validated['postal_code'],
+                    'country_code' => 'ID',
+                    'rajaongkir_destination_id' => $validated['rajaongkir_destination_id'] ?? null,
+                ],
+                'locale' => $lang,
+                'notes' => isset($validated['notes']) ? (string) $validated['notes'] : null,
+                'session_id' => $request->session()->getId(),
+                'idempotency_key' => $validated['idempotency_key'] ?? null,
+            ], $request->user());
+        } catch (DomainException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return redirect()->route('storefront.checkout.confirmation', [
+            'lang' => $lang,
+            'orderCode' => $order->code,
+        ]);
+    }
+
+    public function confirmation(Request $request, string $lang, string $orderCode): Response
+    {
+        $order = Order::query()->with('items', 'appliedPromotions')->where('code', $orderCode)->firstOrFail();
+        $this->authorizeOrderOwnership($request, $order);
+
+        return Inertia::render('storefront/checkout-confirmation', [
+            'order' => $this->formatOrder($order, $request, $lang),
+        ]);
+    }
+
+    public function uploadReceipt(Request $request, string $lang, string $orderCode): RedirectResponse
+    {
+        $request->validate([
+            'receipt' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
+        ]);
+
+        $order = Order::query()->where('code', $orderCode)->firstOrFail();
+        $this->authorizeOrderOwnership($request, $order);
+        $file = $request->file('receipt');
+
+        if (! $file instanceof UploadedFile) {
+            return back()->with('error', 'File bukti transfer tidak valid.');
+        }
+
+        try {
+            $this->bankTransferService->uploadReceipt($order, $file, actor: $request->user());
+        } catch (DomainException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return redirect()->route('storefront.checkout.success', [
+            'lang' => $lang,
+            'orderCode' => $order->code,
+        ])->with('success', $lang === 'en'
+            ? 'Payment proof uploaded successfully. Our team will verify your payment shortly.'
+            : 'Bukti transfer berhasil diunggah. Tim kami akan segera memverifikasi pembayaran Anda.');
+    }
+
+    public function cancel(Request $request, string $lang, string $orderCode): RedirectResponse
+    {
+        $order = Order::query()->where('code', $orderCode)->firstOrFail();
+
+        try {
+            $this->cancelOrderAction->execute($order, $request->user(), $request->session()->getId());
+        } catch (DomainException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return back()->with('success', $lang === 'en' ? 'Order cancelled successfully.' : 'Pesanan berhasil dibatalkan.');
+    }
+
+    public function confirmDelivery(Request $request, string $lang, string $orderCode): RedirectResponse
+    {
+        $order = Order::query()->where('code', $orderCode)->firstOrFail();
+
+        try {
+            $this->orderTransitionService->markDelivered(
+                order: $order,
+                actor: $request->user(),
+                sessionId: $request->session()->getId(),
+                byAdmin: false,
+            );
+        } catch (DomainException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return back()->with('success', $lang === 'en'
+            ? 'Thank you! Your order has been marked as delivered.'
+            : 'Terima kasih! Pesanan Anda telah dikonfirmasi diterima.');
+    }
+
+    public function success(Request $request, string $lang, string $orderCode): Response
+    {
+        $order = Order::query()->with('items', 'appliedPromotions')->where('code', $orderCode)->firstOrFail();
+        $this->authorizeOrderOwnership($request, $order);
+
+        return Inertia::render('storefront/checkout-confirmation', [
+            'order' => $this->formatOrder($order, $request, $lang),
+            'isSuccessView' => true,
+        ]);
+    }
+
+    private function authorizeOrderOwnership(Request $request, Order $order): void
+    {
+        abort_unless(
+            $order->isOwnedBy($request->user(), $request->session()->getId()) || $request->hasValidSignature(),
+            403,
+            'Anda tidak berhak mengakses pesanan ini.',
+        );
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function formatOrder(Order $order, Request $request, string $lang): array
+    {
+        $isOwner = $order->isOwnedBy($request->user(), $request->session()->getId());
+
+        return [
+            'code' => $order->code,
+            'state' => $order->state->value,
+            'state_label' => $order->state->label($lang),
+            'can_cancel' => $isOwner && $order->state->canBeCancelledByCustomer(),
+            'can_confirm_delivery' => $isOwner && $order->state->canMarkDelivered(),
+            'needs_refund' => $order->needsRefund(),
+            'payment_rejection_reason' => $order->payment_rejection_reason,
+            'cancel_reason' => $order->cancel_reason,
+            'customer_name' => $isOwner ? $order->customer_name : null,
+            'customer_email' => $isOwner ? $order->customer_email : null,
+            'customer_phone' => $isOwner ? $order->customer_phone : null,
+            'shipping_address' => $isOwner ? $order->shipping_address : null,
+            'shipping_courier' => $order->shipping_courier,
+            'shipping_service' => $order->shipping_service,
+            'shipping_tracking_number' => $order->shipping_tracking_number,
+            'subtotal' => $order->subtotal,
+            'discount_total' => $order->discount_total,
+            'shipping_total' => $order->shipping_total,
+            'tax_enabled' => $order->tax_enabled,
+            'tax_name' => $order->tax_name ?? 'PPN',
+            'tax_rate' => $order->tax_rate,
+            'tax_inclusive' => $order->tax_inclusive,
+            'taxable_amount' => $order->taxable_amount,
+            'tax_total' => $order->tax_total,
+            'grand_total' => $order->grand_total,
+            'payment_receipt_url' => $isOwner ? $order->paymentReceiptUrl() : null,
+            'placed_at' => $order->placed_at?->setTimezone('Asia/Jakarta')->format('d M Y, H:i').' WIB',
+            'payment_expires_at' => $order->formattedPaymentExpiresAt(),
+            'payment_expires_at_iso' => $order->effectivePaymentExpiresAt()?->toIso8601String(),
+            'is_payment_expired' => $order->isPaymentExpired(),
+            'paid_at' => $order->paid_at !== null ? $order->paid_at->setTimezone('Asia/Jakarta')->format('d M Y, H:i').' WIB' : null,
+            'processing_at' => $order->processing_at !== null ? $order->processing_at->setTimezone('Asia/Jakarta')->format('d M Y, H:i').' WIB' : null,
+            'shipped_at' => $order->shipped_at !== null ? $order->shipped_at->setTimezone('Asia/Jakarta')->format('d M Y, H:i').' WIB' : null,
+            'delivered_at' => $order->delivered_at !== null ? $order->delivered_at->setTimezone('Asia/Jakarta')->format('d M Y, H:i').' WIB' : null,
+            'cancelled_at' => $order->cancelled_at !== null ? $order->cancelled_at->setTimezone('Asia/Jakarta')->format('d M Y, H:i').' WIB' : null,
+            'refunded_at' => $order->refunded_at !== null ? $order->refunded_at->setTimezone('Asia/Jakarta')->format('d M Y, H:i').' WIB' : null,
+            'applied_promotions' => $order->appliedPromotions->map(static fn (OrderPromotion $ap): array => [
+                'id' => $ap->id,
+                'name' => $ap->name,
+                'code' => $ap->code,
+                'bucket' => $ap->bucket,
+                'is_automatic' => $ap->is_automatic,
+                'discount_amount' => $ap->discount_amount,
+            ])->all(),
+            'items' => $order->items->map(static fn (OrderItem $item): array => [
+                'id' => $item->id,
+                'product_name' => $item->product_name,
+                'variant_name' => $item->variant_name,
+                'sku' => $item->sku,
+                'quantity' => $item->quantity,
+                'unit_price' => $item->unit_price,
+                'line_total' => $item->line_total,
+                'image_url' => $item->image_url,
+            ])->all(),
+        ];
+    }
+}

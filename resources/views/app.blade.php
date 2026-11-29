@@ -1,8 +1,38 @@
+@php
+    $siteSetting = null;
+    try {
+        if (\Illuminate\Support\Facades\Schema::hasTable('site_settings')) {
+            $siteSetting = \App\Models\SiteSetting::current();
+        }
+    } catch (\Throwable) {
+        $siteSetting = null;
+    }
+
+    $defaultTitle = $siteSetting?->seo_meta_title ?: ($siteSetting?->store_name ?: config('app.name', 'Karima Syari'));
+    $defaultDescription = $siteSetting?->seo_meta_description;
+    $ogImageUrl = $siteSetting?->seoOgImageUrl();
+    $customFaviconUrl = $siteSetting?->faviconUrl();
+    $gaId = $siteSetting?->google_analytics_id;
+    $pixelId = $siteSetting?->meta_pixel_id;
+    $validGaId = is_string($gaId) && preg_match('/^G-[A-Z0-9]+$/i', $gaId) === 1 ? $gaId : null;
+    $validPixelId = is_string($pixelId) && preg_match('/^\d{5,20}$/', $pixelId) === 1 ? $pixelId : null;
+@endphp
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" @class(['dark' => ($appearance ?? 'system') == 'dark'])>
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="csrf-token" content="{{ csrf_token() }}">
+
+        @if ($defaultDescription)
+            <meta name="description" content="{{ $defaultDescription }}">
+            <meta property="og:description" content="{{ $defaultDescription }}">
+        @endif
+        <meta property="og:title" content="{{ $defaultTitle }}">
+        <meta property="og:type" content="website">
+        @if ($ogImageUrl)
+            <meta property="og:image" content="{{ $ogImageUrl }}">
+        @endif
 
         {{-- Inline script to detect system dark mode preference and apply it immediately --}}
         <script>
@@ -30,16 +60,42 @@
             }
         </style>
 
-        <link rel="icon" href="/favicon.ico" sizes="any">
-        <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-        <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+        @if ($customFaviconUrl)
+            <link rel="icon" href="{{ $customFaviconUrl }}">
+        @else
+            <link rel="icon" href="/favicon.ico" sizes="any">
+            <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+            <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+        @endif
 
         @fonts
+
+        @if ($validGaId)
+            <script async src="https://www.googletagmanager.com/gtag/js?id={{ urlencode($validGaId) }}"></script>
+            <script>
+                window.dataLayer = window.dataLayer || [];
+                function gtag(){dataLayer.push(arguments);}
+                gtag('js', new Date());
+                gtag('config', @js($validGaId));
+            </script>
+        @endif
+
+        @if ($validPixelId)
+            <script>
+                !function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?
+                n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;
+                n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;
+                t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,
+                document,'script','https://connect.facebook.net/en_US/fbevents.js');
+                fbq('init', @js($validPixelId));
+                fbq('track', 'PageView');
+            </script>
+        @endif
 
         @viteReactRefresh
         @vite(['resources/css/app.css', 'resources/js/app.tsx', "resources/js/pages/{$page['component']}.tsx"])
         <x-inertia::head>
-            <title>{{ config('app.name', 'Laravel') }}</title>
+            <title>{{ $defaultTitle }}</title>
         </x-inertia::head>
     </head>
     <body class="font-sans antialiased">
