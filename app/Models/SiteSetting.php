@@ -39,6 +39,8 @@ use Spatie\Activitylog\Support\LogOptions;
  * @property bool $tax_on_shipping
  * @property string|null $tax_id_number
  * @property string $admin_email
+ * @property string|null $admin_whatsapp
+ * @property bool $whatsapp_notifications_enabled
  * @property string|null $contact_whatsapp
  * @property string|null $cs_hours
  * @property string|null $store_address
@@ -80,6 +82,8 @@ use Spatie\Activitylog\Support\LogOptions;
     'tax_on_shipping',
     'tax_id_number',
     'admin_email',
+    'admin_whatsapp',
+    'whatsapp_notifications_enabled',
     'contact_whatsapp',
     'cs_hours',
     'store_address',
@@ -108,6 +112,10 @@ class SiteSetting extends Model
         static::saving(static function (self $setting): void {
             if ($setting->contact_whatsapp !== null) {
                 $setting->contact_whatsapp = self::normalizeWhatsappNumber($setting->contact_whatsapp);
+            }
+
+            if ($setting->admin_whatsapp !== null) {
+                $setting->admin_whatsapp = self::normalizeWhatsappNumber($setting->admin_whatsapp);
             }
 
             if ($setting->payment_expiry_hours < 1) {
@@ -152,6 +160,8 @@ class SiteSetting extends Model
                 'tax_inclusive' => true,
                 'tax_on_shipping' => false,
                 'admin_email' => (string) config('services.karima.admin_email', 'info@karimasyari.com'),
+                'admin_whatsapp' => config('services.whatsapp.admin_phone'),
+                'whatsapp_notifications_enabled' => (bool) config('services.whatsapp.enabled', false),
             ]);
 
             $cached = $fresh->getAttributes();
@@ -313,6 +323,7 @@ class SiteSetting extends Model
     {
         return [
             'announcement_enabled' => 'boolean',
+            'whatsapp_notifications_enabled' => 'boolean',
             'under_construction' => 'boolean',
             'countdown_date' => 'datetime',
             'payment_expiry_hours' => 'integer',

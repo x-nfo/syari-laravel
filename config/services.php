@@ -45,6 +45,13 @@ return [
         'couriers' => explode(',', (string) env('RAJAONGKIR_COURIERS', 'jne,jnt,sicepat,pos,tiki,anteraja,ninja,lion,idexpress')),
     ],
 
+    'whatsapp' => [
+        'enabled' => (bool) env('WHATSAPP_NOTIFICATIONS_ENABLED', false),
+        'endpoint' => env('WHATSAPP_API_URL', 'https://api.fonnte.com/send'),
+        'token' => env('WHATSAPP_API_TOKEN'),
+        'admin_phone' => env('ADMIN_WHATSAPP_NUMBER'),
+    ],
+
     'karima' => [
         'admin_email' => env('ADMIN_EMAIL', 'info@karimasyari.com'),
         'bank_name' => env('BANK_TRANSFER_NAME', 'Bank Syariah Indonesia (BSI)'),

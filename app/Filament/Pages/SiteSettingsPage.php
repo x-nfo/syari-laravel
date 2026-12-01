@@ -344,6 +344,17 @@ class SiteSettingsPage extends Page
                                             ->helperText('Menerima notifikasi bukti transfer baru & pesan dari halaman Kontak.')
                                             ->email()
                                             ->required(),
+                                        TextInput::make('admin_whatsapp')
+                                            ->label('WhatsApp Notifikasi Admin')
+                                            ->tel()
+                                            ->maxLength(32)
+                                            ->placeholder('6281234567890')
+                                            ->helperText('Nomor tujuan notifikasi WhatsApp. Format otomatis dinormalisasi ke 628... (contoh: 0812... menjadi 62812...).')
+                                            ->live(onBlur: true),
+                                        Toggle::make('whatsapp_notifications_enabled')
+                                            ->label('Aktifkan Notifikasi WhatsApp Admin')
+                                            ->helperText('Kirim pesan WhatsApp otomatis ke admin setiap pelanggan mengunggah bukti transfer, berisi detail pesanan dan instruksi verifikasi.')
+                                            ->default(false),
                                         TextInput::make('contact_whatsapp')
                                             ->label('Nomor WhatsApp CS')
                                             ->placeholder('081234567890 atau 6281234567890')
