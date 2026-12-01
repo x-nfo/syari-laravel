@@ -960,45 +960,26 @@ export default function StorefrontLayout({
                                     )}
                                 </div>
 
-                                {(siteSettings.whatsapp_url ||
-                                    socialLinks.length > 0) && (
+                                {socialLinks.length > 0 && (
                                     <div className="space-y-3">
                                         <h3 className="text-xs font-medium tracking-[0.2em] text-karima-gold uppercase">
                                             {locale === 'en'
                                                 ? 'Connect With Us'
                                                 : 'Terhubung Dengan Kami'}
                                         </h3>
-                                        {siteSettings.whatsapp_url && (
-                                            <div>
+                                        <div className="flex flex-wrap gap-4 pt-1 text-xs font-light tracking-widest text-karima-base/80 uppercase">
+                                            {socialLinks.map((social) => (
                                                 <a
-                                                    href={
-                                                        siteSettings.whatsapp_url
-                                                    }
+                                                    key={social.label}
+                                                    href={social.href}
                                                     target="_blank"
                                                     rel="noopener noreferrer"
-                                                    className="inline-flex items-center border border-karima-gold/60 px-4 py-2 text-[11px] font-semibold tracking-[0.2em] text-karima-base uppercase transition hover:bg-karima-gold hover:text-karima-brand"
+                                                    className="transition-colors hover:text-white"
                                                 >
-                                                    {locale === 'en'
-                                                        ? 'Chat via WhatsApp'
-                                                        : 'Chat WhatsApp CS'}
+                                                    {social.label}
                                                 </a>
-                                            </div>
-                                        )}
-                                        {socialLinks.length > 0 && (
-                                            <div className="flex flex-wrap gap-4 pt-1 text-xs font-light tracking-widest text-karima-base/80 uppercase">
-                                                {socialLinks.map((social) => (
-                                                    <a
-                                                        key={social.label}
-                                                        href={social.href}
-                                                        target="_blank"
-                                                        rel="noopener noreferrer"
-                                                        className="transition-colors hover:text-white"
-                                                    >
-                                                        {social.label}
-                                                    </a>
-                                                ))}
-                                            </div>
-                                        )}
+                                            ))}
+                                        </div>
                                     </div>
                                 )}
                             </div>

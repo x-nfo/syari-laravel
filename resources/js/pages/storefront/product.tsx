@@ -3,7 +3,6 @@ import {
     Check,
     ChevronDown,
     Copy,
-    MessageCircle,
     Minus,
     Plus,
     Ruler,
@@ -483,20 +482,6 @@ export default function ProductPage({
         setSharedLink(true);
         window.setTimeout(() => setSharedLink(false), 2000);
     }
-
-    const whatsappConsultUrl = (() => {
-        if (!siteSettings.whatsapp_url) {
-            return null;
-        }
-        const variantNote = activeVariant ? ` (${activeVariant.name})` : '';
-        const text =
-            locale === 'en'
-                ? `Assalamualaikum Karima, I would like to ask about ${product.name}${variantNote}.`
-                : `Assalamualaikum Karima, saya ingin bertanya tentang ${product.name}${variantNote}.`;
-        const sep = siteSettings.whatsapp_url.includes('?') ? '&' : '?';
-
-        return `${siteSettings.whatsapp_url}${sep}text=${encodeURIComponent(text)}`;
-    })();
 
     // Schema.org Product JSON-LD for Google Rich Snippets
     const productJsonLd = {
@@ -1437,25 +1422,6 @@ export default function ProductPage({
                                             )}
                                         </button>
                                     </div>
-
-                                    {whatsappConsultUrl && (
-                                        <a
-                                            href={whatsappConsultUrl}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            className="inline-flex items-center gap-2 text-[11px] font-light tracking-wide text-karima-ink/60 transition-colors hover:text-karima-brand lg:text-xs"
-                                        >
-                                            <MessageCircle
-                                                className="h-3.5 w-3.5 lg:h-4 lg:w-4"
-                                                strokeWidth={1.5}
-                                            />
-                                            <span className="underline decoration-karima-brand/20 underline-offset-4">
-                                                {locale === 'en'
-                                                    ? 'Consult sizing or colour via WhatsApp'
-                                                    : 'Konsultasi ukuran atau warna via WhatsApp'}
-                                            </span>
-                                        </a>
-                                    )}
                                 </div>
                             </div>
 
