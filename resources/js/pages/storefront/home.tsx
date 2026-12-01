@@ -88,9 +88,9 @@ export default function Home({
     const primaryHero = heroBanners[0];
     const hasHeroMedia = Boolean(
         primaryHero?.video_url ||
-            primaryHero?.image_url ||
-            primaryHero?.mobile_video_url ||
-            primaryHero?.mobile_image_url,
+        primaryHero?.image_url ||
+        primaryHero?.mobile_video_url ||
+        primaryHero?.mobile_image_url,
     );
     const heroSubtitle = primaryHero?.subtitle || undefined;
     const heroTitle =

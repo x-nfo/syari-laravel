@@ -70,7 +70,9 @@ export function Hero({
                 ? 'min-h-[82vh] h-[90vh] md:h-screen'
                 : 'h-[60vh]');
         const isExternal = Boolean(ctaLink && /^https?:\/\//i.test(ctaLink));
-        const hasContent = Boolean(subtitle || title || description || (ctaText && ctaLink));
+        const hasContent = Boolean(
+            subtitle || title || description || (ctaText && ctaLink),
+        );
 
         return (
             <section
@@ -134,7 +136,9 @@ export function Hero({
                                           <span
                                               key={`${word}-${idx}`}
                                               className={
-                                                  idx === 1 ? 'opacity-80' : undefined
+                                                  idx === 1
+                                                      ? 'opacity-80'
+                                                      : undefined
                                               }
                                           >
                                               {word}{' '}

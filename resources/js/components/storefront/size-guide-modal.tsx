@@ -33,7 +33,11 @@ const DEFAULT_SIZE_ROWS = [
 
 const NUMERIC_PATTERN = /^-?\d+(?:\.\d+)?$/;
 
-function convertValue(raw: string | null, unitDefault: Unit, unit: Unit): string {
+function convertValue(
+    raw: string | null,
+    unitDefault: Unit,
+    unit: Unit,
+): string {
     if (raw === null || raw.trim() === '') {
         return '–';
     }
@@ -123,11 +127,15 @@ export function SizeGuideModal({
     }
 
     const columns =
-        sizeGuide !== null && sizeGuide !== undefined && sizeGuide.columns.length > 0
+        sizeGuide !== null &&
+        sizeGuide !== undefined &&
+        sizeGuide.columns.length > 0
             ? sizeGuide.columns
             : ['Size', 'Lingkar Dada', 'Panjang Badan', 'Panjang Lengan'];
     const rows: Array<Record<string, string | null>> =
-        sizeGuide !== null && sizeGuide !== undefined && sizeGuide.rows.length > 0
+        sizeGuide !== null &&
+        sizeGuide !== undefined &&
+        sizeGuide.rows.length > 0
             ? sizeGuide.rows
             : DEFAULT_SIZE_ROWS.map((row) => ({
                   Size: row.size,
@@ -159,7 +167,9 @@ export function SizeGuideModal({
                             className="mt-1 font-serif text-2xl text-karima-brand"
                         >
                             {sizeGuide?.name ||
-                                (locale === 'en' ? 'Size Guide' : 'Panduan Ukuran')}
+                                (locale === 'en'
+                                    ? 'Size Guide'
+                                    : 'Panduan Ukuran')}
                         </h2>
                     </div>
                     <button
@@ -239,24 +249,30 @@ export function SizeGuideModal({
                                                 key={`row-${rowIndex}`}
                                                 className="hover:bg-karima-base/30"
                                             >
-                                                {columns.map((column, colIndex) => (
-                                                    <td
-                                                        key={`${rowIndex}-${column}`}
-                                                        className={`px-3 py-2.5 whitespace-nowrap ${
-                                                            colIndex === 0
-                                                                ? 'sticky left-0 z-10 bg-white font-semibold text-karima-brand shadow-[1px_0_0_0_rgba(74,32,30,0.1)]'
-                                                                : 'text-karima-ink/80'
-                                                        }`}
-                                                    >
-                                                        {colIndex === 0
-                                                            ? (row[column] ?? '–')
-                                                            : convertValue(
-                                                                  row[column] ?? null,
-                                                                  unitDefault,
-                                                                  unit,
-                                                              )}
-                                                    </td>
-                                                ))}
+                                                {columns.map(
+                                                    (column, colIndex) => (
+                                                        <td
+                                                            key={`${rowIndex}-${column}`}
+                                                            className={`px-3 py-2.5 whitespace-nowrap ${
+                                                                colIndex === 0
+                                                                    ? 'sticky left-0 z-10 bg-white font-semibold text-karima-brand shadow-[1px_0_0_0_rgba(74,32,30,0.1)]'
+                                                                    : 'text-karima-ink/80'
+                                                            }`}
+                                                        >
+                                                            {colIndex === 0
+                                                                ? (row[
+                                                                      column
+                                                                  ] ?? '–')
+                                                                : convertValue(
+                                                                      row[
+                                                                          column
+                                                                      ] ?? null,
+                                                                      unitDefault,
+                                                                      unit,
+                                                                  )}
+                                                        </td>
+                                                    ),
+                                                )}
                                             </tr>
                                         ))}
                                     </tbody>

@@ -8,37 +8,37 @@ PostgreSQL 18.6) dan implementasi ETL-nya di `app/Services/VendureMigrationServi
 
 ## 1. Profil Data Sumber (hasil restore & hitung)
 
-| Tabel Vendure                   | Baris | Catatan untuk migrasi                                                    |
-| :------------------------------ | ----: | :----------------------------------------------------------------------- |
-| `product`                       |    21 | 16 aktif, 5 soft-deleted                                                 |
-| `product_variant`               |   305 | 265 aktif, 40 soft-deleted; SKU sumber duplikat/kosong → **SKU dibuat ulang** dari slug produk + kode opsi |
-| `product_variant_price`         |   305 | harga minor-unit (Rupiah × 100)                                          |
-| `stock_level`                   |   305 | 1 baris per varian (belum dijumlah multi-lokasi)                          |
-| `product_translation`           |    42 | **21 baris `en` berisi, 21 baris `id` KOSONG**                            |
-| `product_variant_translation`   |   305 | hanya `en`                                                               |
-| `product_option_group` / `option` | 40 / 155 | warna (`#hex`), ukuran (`s/m/l/xl`)                                  |
-| `product_asset`                 |    74 | galeri produk                                                            |
-| `collection`                    |     8 | termasuk `__root_collection__` (harus dibuang)                            |
-| `collection_translation`        |    15 | hanya `en`                                                               |
-| `collection_product_variants_*` |   739 | pivot varian → produk per koleksi                                        |
-| `facet` / `facet_value`         | 8 / 36 | 4 facet promo internal (dipakai plugin, bukan katalog)                    |
-| `asset`                         |    99 | path R2 (`source/…`, `preview/…`)                                         |
-| `customer`                      |    96 | **46 aktif, 50 soft-deleted**                                             |
-| `user` / `authentication_method` | 46 / 46 | hash bcrypt `$2b$12$` (Node/bcryptjs)                                |
-| `address`                       |    64 | 49 milik customer soft-deleted                                            |
-| `order`                         |   152 | **26 bukan draft**, 126 `AddingItems` (keranjang)                         |
-| `order_line`                    |   158 | 131 baris milik draft cart                                               |
-| `payment` / `fulfillment`       | 13 / 17 | status bayar & kirim                                                    |
-| `promotion`                     |    23 | plugin promo; **di-skip** (tidak dimigrasi ke `promotions`)               |
-| `article`                       |     1 | `abaya-pavilion`                                                         |
-| `page`                          |     0 | kosong                                                                   |
-| `hero_banner` / `popup_banner`  | 1 / 2 | `hero_banner` memakai kolom `videoUrl`, `imageUrl` kosong                |
-| `promo_banner`                  |     0 | kosong                                                                   |
-| `featured_collection`           |     4 |                                                                          |
-| `product_review`                |     0 | kosong                                                                   |
-| `wishlist_item`                 |     3 | 2 milik customer soft-deleted                                            |
-| `newsletter_subscription`       |     0 | kosong                                                                   |
-| `site_settings`                 |     1 | `underConstruction = false`                                              |
+| Tabel Vendure                     |    Baris | Catatan untuk migrasi                                                                                      |
+| :-------------------------------- | -------: | :--------------------------------------------------------------------------------------------------------- |
+| `product`                         |       21 | 16 aktif, 5 soft-deleted                                                                                   |
+| `product_variant`                 |      305 | 265 aktif, 40 soft-deleted; SKU sumber duplikat/kosong → **SKU dibuat ulang** dari slug produk + kode opsi |
+| `product_variant_price`           |      305 | harga minor-unit (Rupiah × 100)                                                                            |
+| `stock_level`                     |      305 | 1 baris per varian (belum dijumlah multi-lokasi)                                                           |
+| `product_translation`             |       42 | **21 baris `en` berisi, 21 baris `id` KOSONG**                                                             |
+| `product_variant_translation`     |      305 | hanya `en`                                                                                                 |
+| `product_option_group` / `option` | 40 / 155 | warna (`#hex`), ukuran (`s/m/l/xl`)                                                                        |
+| `product_asset`                   |       74 | galeri produk                                                                                              |
+| `collection`                      |        8 | termasuk `__root_collection__` (harus dibuang)                                                             |
+| `collection_translation`          |       15 | hanya `en`                                                                                                 |
+| `collection_product_variants_*`   |      739 | pivot varian → produk per koleksi                                                                          |
+| `facet` / `facet_value`           |   8 / 36 | 4 facet promo internal (dipakai plugin, bukan katalog)                                                     |
+| `asset`                           |       99 | path R2 (`source/…`, `preview/…`)                                                                          |
+| `customer`                        |       96 | **46 aktif, 50 soft-deleted**                                                                              |
+| `user` / `authentication_method`  |  46 / 46 | hash bcrypt `$2b$12$` (Node/bcryptjs)                                                                      |
+| `address`                         |       64 | 49 milik customer soft-deleted                                                                             |
+| `order`                           |      152 | **26 bukan draft**, 126 `AddingItems` (keranjang)                                                          |
+| `order_line`                      |      158 | 131 baris milik draft cart                                                                                 |
+| `payment` / `fulfillment`         |  13 / 17 | status bayar & kirim                                                                                       |
+| `promotion`                       |       23 | plugin promo; **di-skip** (tidak dimigrasi ke `promotions`)                                                |
+| `article`                         |        1 | `abaya-pavilion`                                                                                           |
+| `page`                            |        0 | kosong                                                                                                     |
+| `hero_banner` / `popup_banner`    |    1 / 2 | `hero_banner` memakai kolom `videoUrl`, `imageUrl` kosong                                                  |
+| `promo_banner`                    |        0 | kosong                                                                                                     |
+| `featured_collection`             |        4 |                                                                                                            |
+| `product_review`                  |        0 | kosong                                                                                                     |
+| `wishlist_item`                   |        3 | 2 milik customer soft-deleted                                                                              |
+| `newsletter_subscription`         |        0 | kosong                                                                                                     |
+| `site_settings`                   |        1 | `underConstruction = false`                                                                                |
 
 Nilai uang: `order.subTotalWithTax` = `89900000` untuk pesanan ~Rp 899.000 → **dibagi 100**.
 
@@ -46,30 +46,30 @@ Nilai uang: `order.subTotalWithTax` = `89900000` untuk pesanan ~Rp 899.000 → *
 
 ## 2. Pemetaan Tabel
 
-| Vendure                                            | Laravel (Karima)                                                       |
-| :------------------------------------------------- | :--------------------------------------------------------------------- |
-| `asset`                                            | `assets` (`vendure_id`, `source_path`, `preview_path`, `disk=r2`)       |
-| `product` + `product_translation`                  | `products` (`name`/`description` JSON id+en, soft-delete dipetakan)     |
-| `product_variant` + `_price` + `stock_level`        | `product_variants` (`price`, `stock_on_hand`, `track_inventory`)        |
-| `product_variant_translation`                      | `product_variants.name` (JSON)                                          |
-| `product_option_group` / `product_option`          | `option_groups` / `option_values` (+ `color_hex` dari kode `#hex`)      |
-| `product_variant_options_product_option`           | `option_value_product_variant`                                          |
-| `product_asset`                                    | `product_assets` (`sort_order` dari `position`)                         |
-| `collection` + `_translation`                      | `collections` (+ `parent_id` dari `parentId`)                           |
-| `collection_product_variants_product_variant`      | `collection_product`                                                    |
-| `facet` / `facet_value` (+ pivot product)          | `facets` / `facet_values` / `facet_value_product`                       |
-| `customer` + `user` + `authentication_method`      | `users` (hash `$2b$`→`$2y$`, `has_password`, `vendure_customer_id`)     |
-| `address`                                          | `addresses`                                                            |
-| `order` (state ≠ AddingItems)                      | `orders` + `order_items` (state → `OrderState`, timestamp lifecycle)     |
-| `order` (state = AddingItems)                      | `carts` + `cart_items` (keranjang draft 14 hari terakhir)               |
-| `promotion`                                        | **Tidak dimigrasi** (promosi plugin lama di-skip; didefinisikan ulang di Filament) |
-| `article` / `page`                                 | `articles` / `pages`                                                   |
-| `hero_banner` / `promo_banner` / `popup_banner`    | tabel banner senama                                                   |
-| `featured_collection`                              | `featured_collections`                                                 |
-| `product_review`                                   | `product_reviews`                                                      |
-| `wishlist_item`                                    | `wishlist_items`                                                       |
-| `newsletter_subscription`                          | `newsletter_subscriptions`                                             |
-| `site_settings`                                    | `site_settings`                                                        |
+| Vendure                                         | Laravel (Karima)                                                                   |
+| :---------------------------------------------- | :--------------------------------------------------------------------------------- |
+| `asset`                                         | `assets` (`vendure_id`, `source_path`, `preview_path`, `disk=r2`)                  |
+| `product` + `product_translation`               | `products` (`name`/`description` JSON id+en, soft-delete dipetakan)                |
+| `product_variant` + `_price` + `stock_level`    | `product_variants` (`price`, `stock_on_hand`, `track_inventory`)                   |
+| `product_variant_translation`                   | `product_variants.name` (JSON)                                                     |
+| `product_option_group` / `product_option`       | `option_groups` / `option_values` (+ `color_hex` dari kode `#hex`)                 |
+| `product_variant_options_product_option`        | `option_value_product_variant`                                                     |
+| `product_asset`                                 | `product_assets` (`sort_order` dari `position`)                                    |
+| `collection` + `_translation`                   | `collections` (+ `parent_id` dari `parentId`)                                      |
+| `collection_product_variants_product_variant`   | `collection_product`                                                               |
+| `facet` / `facet_value` (+ pivot product)       | `facets` / `facet_values` / `facet_value_product`                                  |
+| `customer` + `user` + `authentication_method`   | `users` (hash `$2b$`→`$2y$`, `has_password`, `vendure_customer_id`)                |
+| `address`                                       | `addresses`                                                                        |
+| `order` (state ≠ AddingItems)                   | `orders` + `order_items` (state → `OrderState`, timestamp lifecycle)               |
+| `order` (state = AddingItems)                   | `carts` + `cart_items` (keranjang draft 14 hari terakhir)                          |
+| `promotion`                                     | **Tidak dimigrasi** (promosi plugin lama di-skip; didefinisikan ulang di Filament) |
+| `article` / `page`                              | `articles` / `pages`                                                               |
+| `hero_banner` / `promo_banner` / `popup_banner` | tabel banner senama                                                                |
+| `featured_collection`                           | `featured_collections`                                                             |
+| `product_review`                                | `product_reviews`                                                                  |
+| `wishlist_item`                                 | `wishlist_items`                                                                   |
+| `newsletter_subscription`                       | `newsletter_subscriptions`                                                         |
+| `site_settings`                                 | `site_settings`                                                                    |
 
 ---
 
@@ -145,7 +145,7 @@ sebelum cutover.
 
 ### 4.3 Alternatif Seeder
 
-Jika ingin menjadikan data production sebagai *seed* environment baru, gunakan connection
+Jika ingin menjadikan data production sebagai _seed_ environment baru, gunakan connection
 `vendure_legacy` yang menunjuk ke hasil restore dump lalu jalankan:
 
 ```bash
@@ -188,15 +188,15 @@ Smoke test staging setelah migrasi:
 
 ## 6. Tindak Lanjut Manual (setelah migrasi)
 
-| Item                              | Tindakan                                                                       |
-| :-------------------------------- | :----------------------------------------------------------------------------- |
-| SKU otomatis                      | SKU dibuat ulang (`SLUG-KODE-OPSI`). Tinjau varian dengan kombinasi opsi yang tidak lazim (mis. varian 131 yang opsi ukurannya tidak cocok dengan nama SKU lama). |
-| 50 customer soft-deleted          | Tidak dimigrasi. Data order historis tetap utuh karena customer-nya aktif.      |
-| Facet promo internal              | 4 facet (`promo-*`) tidak dipakai storefront; boleh dibiarkan atau dibersihkan. |
-| `imageUrl` hero kosong            | **Perbaikan lanjutan:** hero banner harus mendukung video *dan* image (field video asset + fallback gambar), bukan hanya salah satu. |
-| Bukti transfer                    | File `source/…` sudah tersedia di bucket R2 production (dikonfirmasi).          |
-| Promosi                           | 23 promosi plugin **tidak dimigrasi**; definisikan ulang aturan diskon di Filament. |
-| Admin user                        | Disetujui: buat/verifikasi akun admin sesuai `DEPLOYMENT_AND_CUTOVER.md` §2 langkah 5. |
+| Item                     | Tindakan                                                                                                                                                          |
+| :----------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SKU otomatis             | SKU dibuat ulang (`SLUG-KODE-OPSI`). Tinjau varian dengan kombinasi opsi yang tidak lazim (mis. varian 131 yang opsi ukurannya tidak cocok dengan nama SKU lama). |
+| 50 customer soft-deleted | Tidak dimigrasi. Data order historis tetap utuh karena customer-nya aktif.                                                                                        |
+| Facet promo internal     | 4 facet (`promo-*`) tidak dipakai storefront; boleh dibiarkan atau dibersihkan.                                                                                   |
+| `imageUrl` hero kosong   | **Perbaikan lanjutan:** hero banner harus mendukung video _dan_ image (field video asset + fallback gambar), bukan hanya salah satu.                              |
+| Bukti transfer           | File `source/…` sudah tersedia di bucket R2 production (dikonfirmasi).                                                                                            |
+| Promosi                  | 23 promosi plugin **tidak dimigrasi**; definisikan ulang aturan diskon di Filament.                                                                               |
+| Admin user               | Disetujui: buat/verifikasi akun admin sesuai `DEPLOYMENT_AND_CUTOVER.md` §2 langkah 5.                                                                            |
 
 ---
 

@@ -28,7 +28,10 @@ import {
     type ProductReviewSummary,
 } from '@/components/storefront/product-reviews';
 import { RelatedProducts } from '@/components/storefront/related-products';
-import { SizeGuideModal, type SizeGuideData } from '@/components/storefront/size-guide-modal';
+import {
+    SizeGuideModal,
+    type SizeGuideData,
+} from '@/components/storefront/size-guide-modal';
 import {
     formatIdr,
     type StorefrontSharedProps,
@@ -864,30 +867,31 @@ export default function ProductPage({
                                                             )}
                                                         </div>
 
-                                                        {isSizeGroup && hasSizeGuide && (
-                                                            <button
-                                                                type="button"
-                                                                onClick={() =>
-                                                                    setSizeGuideOpen(
-                                                                        true,
-                                                                    )
-                                                                }
-                                                                className="inline-flex items-center gap-1.5 text-karima-brand/65 transition-colors hover:text-karima-brand"
-                                                            >
-                                                                <Ruler
-                                                                    className="h-3.5 w-3.5 lg:h-4 lg:w-4"
-                                                                    strokeWidth={
-                                                                        1.25
+                                                        {isSizeGroup &&
+                                                            hasSizeGuide && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() =>
+                                                                        setSizeGuideOpen(
+                                                                            true,
+                                                                        )
                                                                     }
-                                                                />
-                                                                <span className="text-[11px] font-light tracking-wide lg:text-xs">
-                                                                    {locale ===
-                                                                    'en'
-                                                                        ? 'Size Guide'
-                                                                        : 'Panduan Ukuran'}
-                                                                </span>
-                                                            </button>
-                                                        )}
+                                                                    className="inline-flex items-center gap-1.5 text-karima-brand/65 transition-colors hover:text-karima-brand"
+                                                                >
+                                                                    <Ruler
+                                                                        className="h-3.5 w-3.5 lg:h-4 lg:w-4"
+                                                                        strokeWidth={
+                                                                            1.25
+                                                                        }
+                                                                    />
+                                                                    <span className="text-[11px] font-light tracking-wide lg:text-xs">
+                                                                        {locale ===
+                                                                        'en'
+                                                                            ? 'Size Guide'
+                                                                            : 'Panduan Ukuran'}
+                                                                    </span>
+                                                                </button>
+                                                            )}
                                                     </div>
 
                                                     {/* Mode 1: Karima Delicate Circular Color Swatch */}
