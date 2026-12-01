@@ -220,6 +220,8 @@ class HandleInertiaRequests extends Middleware
                 'store_name' => $settings->store_name ?: 'Karima Syari',
                 'store_tagline' => $settings->storeTagline($locale),
                 'logo_url' => $settings->logoUrl(),
+                'logo_white_url' => $settings->logoWhiteUrl(),
+                'footer_logo_url' => $settings->footerLogoUrl(),
                 'favicon_url' => $settings->faviconUrl(),
                 'announcement_enabled' => $settings->announcement_enabled,
                 'announcement_text' => $settings->announcementText($locale),

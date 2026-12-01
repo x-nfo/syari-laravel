@@ -17,6 +17,8 @@ use Spatie\Activitylog\Support\LogOptions;
  * @property string|null $store_tagline_id
  * @property string|null $store_tagline_en
  * @property string|null $logo_path
+ * @property string|null $logo_white_path
+ * @property string|null $footer_logo_path
  * @property string|null $favicon_path
  * @property bool $announcement_enabled
  * @property string|null $announcement_text_id
@@ -60,6 +62,8 @@ use Spatie\Activitylog\Support\LogOptions;
     'store_tagline_id',
     'store_tagline_en',
     'logo_path',
+    'logo_white_path',
+    'footer_logo_path',
     'favicon_path',
     'announcement_enabled',
     'announcement_text_id',
@@ -103,7 +107,7 @@ class SiteSetting extends Model
 {
     use LogsActivity;
 
-    public const string CACHE_KEY = 'site_settings:current:v3';
+    public const string CACHE_KEY = 'site_settings:current:v5';
 
     private const int CACHE_TTL_SECONDS = 3600;
 
@@ -183,6 +187,8 @@ class SiteSetting extends Model
     public static function clearCache(): void
     {
         Cache::forget(self::CACHE_KEY);
+        Cache::forget('site_settings:current:v4');
+        Cache::forget('site_settings:current:v3');
         Cache::forget('site_settings:current:v2');
         Cache::forget('site_settings:current');
     }
@@ -232,6 +238,23 @@ class SiteSetting extends Model
     public function logoUrl(): ?string
     {
         return MediaHelper::url($this->logo_path);
+    }
+
+    /**
+     * Light/white header logo shown while the header is transparent over the hero.
+     * Falls back to the colored header logo when no dedicated variant is set.
+     */
+    public function logoWhiteUrl(): ?string
+    {
+        return MediaHelper::url($this->logo_white_path) ?? $this->logoUrl();
+    }
+
+    /**
+     * Logo used in the storefront footer. Falls back to the header logo when no dedicated footer logo is set.
+     */
+    public function footerLogoUrl(): ?string
+    {
+        return MediaHelper::url($this->footer_logo_path) ?? $this->logoUrl();
     }
 
     public function faviconUrl(): ?string

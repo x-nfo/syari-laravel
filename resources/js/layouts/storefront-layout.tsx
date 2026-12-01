@@ -41,6 +41,8 @@ export interface StorefrontSharedProps {
         store_name: string;
         store_tagline: string;
         logo_url: string | null;
+        logo_white_url: string | null;
+        footer_logo_url: string | null;
         favicon_url: string | null;
         announcement_enabled: boolean;
         announcement_text: string;
@@ -288,6 +290,14 @@ export default function StorefrontLayout({
     const useTransparentHeroHeader = isHome && !isScrolled && !mobileMenuOpen;
     const useTransparentHeader =
         (isHome || isProductDetailPage) && !isScrolled && !mobileMenuOpen;
+    const hasCustomHeaderLogo = Boolean(
+        siteSettings.logo_white_url || siteSettings.logo_url,
+    );
+    const headerLogoSrc = useTransparentHeroHeader
+        ? siteSettings.logo_white_url ||
+          siteSettings.logo_url ||
+          '/images/logo/logo_karima_white.svg'
+        : siteSettings.logo_url || '/images/logo/logo_karima_brown.svg';
     const headerTextClass = useTransparentHeroHeader
         ? 'text-karima-base'
         : 'text-karima-ink';
@@ -412,23 +422,19 @@ export default function StorefrontLayout({
                             className="flex shrink-0 items-center focus-visible:ring-2 focus-visible:ring-karima-brand focus-visible:outline-none"
                             aria-label={storeName}
                         >
-                            {siteSettings.logo_url ? (
+                            {hasCustomHeaderLogo ? (
                                 <img
-                                    src={siteSettings.logo_url}
+                                    src={headerLogoSrc}
                                     alt={storeName}
-                                    className="h-7 w-auto object-contain sm:h-8"
+                                    className="h-10 w-auto object-contain sm:h-8"
                                 />
                             ) : (
                                 <img
-                                    src={
-                                        useTransparentHeroHeader
-                                            ? '/images/logo/logo_karima_white.svg'
-                                            : '/images/logo/logo_karima_brown.svg'
-                                    }
+                                    src={headerLogoSrc}
                                     alt={storeName}
                                     width={128}
                                     height={32}
-                                    className="h-6 w-auto sm:h-7"
+                                    className="h-10 w-auto sm:h-7"
                                 />
                             )}
                         </Link>
@@ -921,13 +927,14 @@ export default function StorefrontLayout({
                             <div className="space-y-8 lg:col-span-4">
                                 <img
                                     src={
+                                        siteSettings.footer_logo_url ||
                                         siteSettings.logo_url ||
                                         '/images/logo/logo_karima_white.svg'
                                     }
                                     alt={storeName}
                                     width={128}
                                     height={32}
-                                    className="h-7 w-auto"
+                                    className="h-10 w-auto"
                                 />
                                 <p className="max-w-xs text-sm leading-relaxed font-light text-karima-base/80">
                                     {siteSettings.store_tagline}

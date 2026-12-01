@@ -109,7 +109,7 @@ class SiteSettingsPage extends Page
                             ->icon('heroicon-o-building-storefront')
                             ->schema([
                                 Section::make('Identitas Toko')
-                                    ->description('Nama toko, tagline, serta logo & favicon yang tampil di header, footer, dan tab browser.')
+                                    ->description('Nama toko, tagline, serta logo header (versi putih & berwarna), logo footer & favicon yang tampil di storefront dan tab browser.')
                                     ->columns(2)
                                     ->schema([
                                         TextInput::make('store_name')
@@ -127,13 +127,30 @@ class SiteSettingsPage extends Page
                                             ->placeholder('Refined syari essentials crafted with grace and comfort.')
                                             ->maxLength(255),
                                         FileUpload::make('logo_path')
-                                            ->label('Logo Toko (Opsional)')
-                                            ->helperText('Kosongkan untuk menampilkan tipografi nama toko di header.')
+                                            ->label('Logo Header — Versi Berwarna (Opsional)')
+                                            ->helperText('Tampil saat header sudah solid setelah digulir, serta di menu mobile. Kosongkan untuk memakai logo default.')
                                             ->image()
                                             ->disk($disk)
                                             ->directory('branding')
                                             ->visibility('public')
                                             ->maxSize(2048),
+                                        FileUpload::make('logo_white_path')
+                                            ->label('Logo Header — Versi Putih (Opsional)')
+                                            ->helperText('Tampil saat header transparan di atas hero beranda sebelum digulir. Kosongkan untuk memakai logo header berwarna.')
+                                            ->image()
+                                            ->disk($disk)
+                                            ->directory('branding')
+                                            ->visibility('public')
+                                            ->maxSize(2048),
+                                        FileUpload::make('footer_logo_path')
+                                            ->label('Logo Footer (Opsional)')
+                                            ->helperText('Gunakan versi terang/putih jika footer berwarna gelap. Kosongkan untuk memakai logo header berwarna.')
+                                            ->image()
+                                            ->disk($disk)
+                                            ->directory('branding')
+                                            ->visibility('public')
+                                            ->maxSize(2048)
+                                            ->columnSpanFull(),
                                         FileUpload::make('favicon_path')
                                             ->label('Favicon (Opsional)')
                                             ->helperText('Rekomendasi PNG persegi 64×64 atau 128×128 px.')

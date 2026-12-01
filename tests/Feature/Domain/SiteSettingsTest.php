@@ -85,7 +85,43 @@ test('single site settings page saves store settings, normalizes whatsapp, inval
             ->where('siteSettings.announcement_text', 'Ramadhan Sale — Diskon Hingga 30%')
             ->where('siteSettings.payment_expiry_hours', 12)
             ->where('siteSettings.whatsapp_url', 'https://wa.me/6281234567890')
+            ->where('siteSettings.footer_logo_url', null)
+            ->where('siteSettings.logo_white_url', null)
             ->where('siteSettings.instagram_url', 'https://instagram.com/karimasyari'));
+});
+
+test('white header logo prefers its own upload and falls back to the colored header logo', function (): void {
+    $settings = SiteSetting::current();
+
+    $settings->update([
+        'logo_path' => 'branding/header-logo.svg',
+        'logo_white_path' => null,
+    ]);
+
+    expect($settings->fresh()->logoWhiteUrl())->toEndWith('branding/header-logo.svg');
+
+    $settings->update([
+        'logo_white_path' => 'branding/header-logo-white.svg',
+    ]);
+
+    expect($settings->fresh()->logoWhiteUrl())->toEndWith('branding/header-logo-white.svg');
+});
+
+test('footer logo prefers its own upload and falls back to the header logo', function (): void {
+    $settings = SiteSetting::current();
+
+    $settings->update([
+        'logo_path' => 'branding/header-logo.svg',
+        'footer_logo_path' => null,
+    ]);
+
+    expect($settings->fresh()->footerLogoUrl())->toEndWith('branding/header-logo.svg');
+
+    $settings->update([
+        'footer_logo_path' => 'branding/footer-logo-white.svg',
+    ]);
+
+    expect($settings->fresh()->footerLogoUrl())->toEndWith('branding/footer-logo-white.svg');
 });
 
 test('site settings cache stores plain array and hydrates cleanly with serializable_classes disabled', function (): void {
