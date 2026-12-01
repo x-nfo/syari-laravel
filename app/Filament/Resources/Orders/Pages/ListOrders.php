@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Orders\Pages;
 
+use App\Filament\Pages\SalesReportPage;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Models\Order;
 use Filament\Actions\Action;
@@ -16,6 +17,11 @@ class ListOrders extends ListRecords
     protected function getHeaderActions(): array
     {
         return [
+            Action::make('salesReport')
+                ->label('Laporan Penjualan')
+                ->icon('heroicon-o-chart-bar')
+                ->visible(static fn (): bool => SalesReportPage::canAccess())
+                ->url(static fn (): string => SalesReportPage::getUrl()),
             Action::make('exportCsv')
                 ->label('Export CSV')
                 ->icon('heroicon-o-arrow-down-tray')
