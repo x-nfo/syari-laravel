@@ -12,6 +12,7 @@ use App\Models\Page;
 use App\Models\ProductReview;
 use App\Models\SiteSetting;
 use App\Services\ProductReviewService;
+use App\Support\ContentBlocks;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Mail;
@@ -61,6 +62,7 @@ class ContentController extends Controller
                 'slug' => $article->slug,
                 'title' => $article->title,
                 'body' => $article->body,
+                'blocks' => ContentBlocks::present($article->contentBlocks()),
                 'featured_image' => $article->featuredImageUrl(),
                 'published_at' => $article->published_at?->format('d M Y'),
             ],

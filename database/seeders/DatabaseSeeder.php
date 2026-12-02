@@ -30,6 +30,7 @@ class DatabaseSeeder extends Seeder
         // explicitly if you need them in another environment.
         if (! app()->environment('production')) {
             $this->call(DemoUserSeeder::class);
+            $this->call(DemoArticleSeeder::class);
         }
 
         // User::factory(10)->create();

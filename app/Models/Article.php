@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $title
  * @property string|null $excerpt
  * @property string $body
+ * @property array<int, array<string, mixed>>|null $content
  * @property string|null $featured_image
  * @property bool $is_published
  * @property CarbonImmutable|null $published_at
@@ -26,6 +27,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'title',
     'excerpt',
     'body',
+    'content',
     'featured_image',
     'featured_image_asset_id',
     'is_published',
@@ -58,8 +60,33 @@ class Article extends Model
     protected function casts(): array
     {
         return [
+            'content' => 'array',
             'is_published' => 'boolean',
             'published_at' => 'datetime',
         ];
+    }
+
+    /**
+     * Builder blocks, falling back to the legacy HTML body wrapped as a single
+     * paragraph block so old articles keep rendering through the new renderer.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function contentBlocks(): array
+    {
+        $blocks = $this->content;
+
+        if (is_array($blocks) && $blocks !== []) {
+            return array_values(array_filter($blocks, static fn (mixed $block): bool => is_array($block) && isset($block['type'])));
+        }
+
+        if (trim($this->body) === '') {
+            return [];
+        }
+
+        return [[
+            'type' => 'paragraph',
+            'data' => ['content' => $this->body],
+        ]];
     }
 }
