@@ -37,7 +37,7 @@ interface UpcomingFlashSaleData {
 interface PromoBannerItem {
     id: number;
     image_url: string;
-    title: string;
+    title: string | null;
     description: string | null;
     link_url: string | null;
 }
@@ -395,31 +395,33 @@ export default function Home({
 
                             const inner = (
                                 <div className="group overflow-hidden border border-karima-brand/10 bg-karima-base/30 transition-all duration-500 hover:shadow-xl">
-                                    <div className="aspect-[16/7] w-full overflow-hidden bg-karima-base">
+                                    <div className="w-full overflow-hidden bg-karima-base">
                                         {banner.image_url ? (
                                             <img
                                                 src={banner.image_url}
-                                                alt={banner.title}
+                                                alt={banner.title ?? ''}
                                                 loading="lazy"
                                                 decoding="async"
-                                                className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
+                                                className="block h-auto w-full transition-transform duration-700 group-hover:scale-105"
                                             />
                                         ) : (
-                                            <div className="flex h-full items-center justify-center font-serif text-xl text-karima-brand/40">
+                                            <div className="flex items-center justify-center py-16 font-serif text-xl text-karima-brand/40">
                                                 {banner.title}
                                             </div>
                                         )}
                                     </div>
-                                    <div className="p-6">
-                                        <h2 className="font-serif text-2xl text-karima-brand transition-colors group-hover:text-karima-gold">
-                                            {banner.title}
-                                        </h2>
-                                        {banner.description && (
-                                            <p className="mt-1.5 text-sm font-light text-karima-ink/75">
-                                                {banner.description}
-                                            </p>
-                                        )}
-                                    </div>
+                                    {banner.title && (
+                                        <div className="p-6">
+                                            <h2 className="font-serif text-2xl text-karima-brand transition-colors group-hover:text-karima-gold">
+                                                {banner.title}
+                                            </h2>
+                                            {banner.description && (
+                                                <p className="mt-1.5 text-sm font-light text-karima-ink/75">
+                                                    {banner.description}
+                                                </p>
+                                            )}
+                                        </div>
+                                    )}
                                 </div>
                             );
 

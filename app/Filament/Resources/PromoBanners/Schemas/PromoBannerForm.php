@@ -14,7 +14,7 @@ class PromoBannerForm
     public static function configure(Schema $schema): Schema
     {
         return $schema->components([
-            TextInput::make('title')->label('Judul')->required(),
+            TextInput::make('title')->label('Judul'),
             ...MediaSource::make('image_url', 'image_asset_id', 'Gambar Banner Promo', 'banners/promo'),
             Textarea::make('description')->label('Deskripsi')->columnSpanFull(),
             TextInput::make('link_url')->label('Link Tujuan'),

@@ -13,7 +13,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $id
  * @property string|null $vendure_id
  * @property string $image_url
- * @property string $title
+ * @property string|null $title
  * @property string|null $description
  * @property string|null $link_url
  * @property bool $is_active
