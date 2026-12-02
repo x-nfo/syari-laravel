@@ -12,7 +12,11 @@ class VerifyHarnessCommand extends Command
         {--only= : Comma-separated gate names (invariants,pint,phpstan,pest,frontend-lint,typescript,build-ssr,live-smoke)}
         {--fix : Auto-fix mechanical formatting issues (Pint & vp check --fix) before verifying}
         {--url=http://127.0.0.1:8000 : Base URL for live-smoke HTTP checks}
+        {--db-connection= : Run the Pest gate against this database driver instead of sqlite}
+        {--db-database= : Database name for --db-connection (required for mysql/pgsql)}
         {--json : Output machine-readable JSON report to stdout}';
+
+    protected $aliases = ['karima:verify-harness'];
 
     protected $description = 'Run the Autonomous Agent Verification Harness (tiered static, test, SSR build, and live smoke gates)';
 
@@ -26,6 +30,13 @@ class VerifyHarnessCommand extends Command
         $only = $onlyRaw !== ''
             ? array_values(array_filter(array_map('trim', explode(',', $onlyRaw))))
             : [];
+        try {
+            $testDatabase = $this->resolveTestDatabase();
+        } catch (\InvalidArgumentException $e) {
+            $this->error($e->getMessage());
+
+            return self::FAILURE;
+        }
 
         if (! $asJson) {
             $this->info('Karima Autonomous Agent Verification Harness');
@@ -38,6 +49,7 @@ class VerifyHarnessCommand extends Command
             fix: $fix,
             only: $only,
             liveUrl: $url,
+            testDatabase: $testDatabase,
         );
 
         if ($asJson) {
@@ -83,5 +95,29 @@ class VerifyHarnessCommand extends Command
         $this->error("VERIFICATION FAILED ({$report['summary']['failed']} failed / {$report['summary']['total']} gates in {$totalSec}s)");
 
         return self::FAILURE;
+    }
+
+    /**
+     * @return array{connection: string, database: string|null}|null
+     */
+    private function resolveTestDatabase(): ?array
+    {
+        $connection = trim((string) ($this->option('db-connection') ?? ''));
+        $database = trim((string) ($this->option('db-database') ?? ''));
+
+        if ($connection === '') {
+            return null;
+        }
+
+        if ($connection !== 'sqlite' && $database === '') {
+            throw new \InvalidArgumentException(
+                'The --db-database option is required when --db-connection is not sqlite.',
+            );
+        }
+
+        return [
+            'connection' => $connection,
+            'database' => $database !== '' ? $database : null,
+        ];
     }
 }

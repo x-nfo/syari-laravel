@@ -19,7 +19,7 @@ class LegacyVendureSeeder extends Seeder
 {
     public function run(VendureMigrationService $service): void
     {
-        $connection = (string) config('database.vendure_seed_connection', 'vendure_legacy');
+        $connection = (string) config('database.vendure_seed_connection', 'vendure');
         $divideMinorUnits = (bool) config('database.vendure_seed_divide_minor_units', true);
 
         $this->command?->info("Seeding Karima from legacy Vendure [{$connection}]...");

@@ -10,6 +10,8 @@
 
     $defaultTitle = $siteSetting?->seo_meta_title ?: ($siteSetting?->store_name ?: config('app.name', 'Karima Syari'));
     $defaultDescription = $siteSetting?->seo_meta_description;
+    $siteName = $siteSetting?->store_name ?: config('app.name', 'Karima Syari');
+    $canonicalUrl = url()->current();
     $ogImageUrl = $siteSetting?->seoOgImageUrl();
     $customFaviconUrl = $siteSetting?->faviconUrl();
     $gaId = $siteSetting?->google_analytics_id;
@@ -27,11 +29,18 @@
         @if ($defaultDescription)
             <meta name="description" content="{{ $defaultDescription }}">
             <meta property="og:description" content="{{ $defaultDescription }}">
+            <meta name="twitter:description" content="{{ $defaultDescription }}">
         @endif
+        <link rel="canonical" href="{{ $canonicalUrl }}">
         <meta property="og:title" content="{{ $defaultTitle }}">
         <meta property="og:type" content="website">
+        <meta property="og:site_name" content="{{ $siteName }}">
+        <meta property="og:url" content="{{ $canonicalUrl }}">
+        <meta name="twitter:card" content="{{ $ogImageUrl ? 'summary_large_image' : 'summary' }}">
+        <meta name="twitter:title" content="{{ $defaultTitle }}">
         @if ($ogImageUrl)
             <meta property="og:image" content="{{ $ogImageUrl }}">
+            <meta name="twitter:image" content="{{ $ogImageUrl }}">
         @endif
 
         {{-- Inline script to detect system dark mode preference and apply it immediately --}}

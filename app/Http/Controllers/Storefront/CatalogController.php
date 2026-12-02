@@ -341,7 +341,7 @@ class CatalogController extends Controller
                 ->where('is_enabled', true)
                 ->where(static function ($q) use ($like): void {
                     $q->whereRaw('LOWER(slug) LIKE ?', [$like])
-                        ->orWhereRaw('LOWER(CAST(name AS TEXT)) LIKE ?', [$like])
+                        ->orWhereRaw('LOWER(CAST(name AS CHAR)) LIKE ?', [$like])
                         ->orWhereHas('variants', static fn ($vq) => $vq->whereRaw('LOWER(sku) LIKE ?', [$like]));
                 })
                 ->limit(36)

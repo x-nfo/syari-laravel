@@ -6,18 +6,18 @@ Dokumen ini memuat daftar fitur lengkap beserta detail teknis, arsitektur, alur 
 
 ## 1. Ringkasan Tech Stack
 
-| Layer                      | Teknologi                                          | Keterangan                                                                             |
-| :------------------------- | :------------------------------------------------- | :------------------------------------------------------------------------------------- |
-| **Backend Framework**      | Laravel 13.44 (PHP 8.3–8.5)                        | Monolith full-stack, PHPStan/Larastan Level 7, Pint                                    |
-| **Storefront UI**          | Inertia.js v3 + React 19 + Tailwind CSS v4         | **Inertia SSR aktif** (`bootstrap/ssr/app.js`), Font `Marcellus` & `Plus Jakarta Sans` |
-| **Admin Panel**            | Filament v5.12 (Livewire v4)                       | Akses di `/admin`, khusus `UserRole::Admin`                                            |
-| **Database**               | PostgreSQL 16 (Prod) / SQLite (Dev & Test)         | Multi-bahasa (`id`/`en`) via `spatie/laravel-translatable`                             |
-| **Cache, Session & Queue** | Redis 7 + Laravel Horizon v5.52 (Gratis/MIT)       | Predis (lokal) / phpredis (Docker)                                                     |
-| **Email Transaksional**    | Brevo API (`symfony/brevo-mailer`) + fallback SMTP | Seluruh email berjalan asynchronous (`ShouldQueue`)                                    |
-| **Media & Bukti Transfer** | Cloudflare R2 (`https://media.karimasyari.com`)    | Driver `s3` via `league/flysystem-aws-s3-v3`                                           |
-| **Pengiriman**             | RajaOngkir Komerce API v1                          | 9 kurir domestik, caching 5 menit, auto-berat varian                                   |
-| **Deployment**             | Docker Multi-Stage + Dokploy + Cloudflare Tunnel   | Service: `app`, `ssr`, `horizon`, `scheduler`, `postgres_db`, `redis`, `cloudflared`   |
-| **Testing**                | Pest v5.3                                          | 57 automated tests (288 assertions)                                                    |
+| Layer                      | Teknologi                                          | Keterangan                                                                              |
+| :------------------------- | :------------------------------------------------- | :-------------------------------------------------------------------------------------- |
+| **Backend Framework**      | Laravel 13.44 (PHP 8.3–8.5)                        | Monolith full-stack, PHPStan/Larastan Level 7, Pint                                     |
+| **Storefront UI**          | Inertia.js v3 + React 19 + Tailwind CSS v4         | **CSR di cPanel** (`INERTIA_SSR_ENABLED=false`), font `Marcellus` & `Plus Jakarta Sans` |
+| **Admin Panel**            | Filament v5.12 (Livewire v4)                       | Akses di `/admin`, khusus `UserRole::Admin`                                             |
+| **Database**               | MySQL 8 / MariaDB 10.4+ (Prod), SQLite (Test)      | Multi-bahasa (`id`/`en`) via `spatie/laravel-translatable`                              |
+| **Cache, Session & Queue** | Redis (LiteSpeed Cache Manager) + Database Queue   | Queue dijalankan cron cPanel, tanpa daemon Horizon/Supervisor                           |
+| **Email Transaksional**    | Brevo API (`symfony/brevo-mailer`) + fallback SMTP | Seluruh email berjalan asynchronous (`ShouldQueue`)                                     |
+| **Media & Bukti Transfer** | Cloudflare R2 (`https://media.karimasyari.com`)    | Driver `s3` via `league/flysystem-aws-s3-v3`                                            |
+| **Pengiriman**             | RajaOngkir Komerce API v1                          | 9 kurir domestik, caching 5 menit, auto-berat varian                                    |
+| **Deployment**             | cPanel Jagoan Hosting (LiteSpeed) + Cloudflare R2  | PHP 8.3/8.4, MySQL, Redis, cron `schedule:run` + `queue:work`, tanpa Docker/SSR daemon  |
+| **Testing**                | Pest v5.3                                          | 57 automated tests (288 assertions)                                                     |
 
 ---
 
@@ -72,7 +72,7 @@ Dokumen ini memuat daftar fitur lengkap beserta detail teknis, arsitektur, alur 
 
 ---
 
-### B. Email Transaksional Terpusat (Brevo + Horizon Queue)
+### B. Email Transaksional Terpusat (Brevo + Database Queue)
 
 Seluruh email menggunakan layout responsif bergaya brand Karima (`#f5f0eb`, `#7B4A2F`, `#faf6f2`), bilingual `id`/`en`, format mata uang Rupiah dan waktu WIB, serta seluruhnya `implements ShouldQueue`:
 
@@ -94,7 +94,7 @@ Hanya dapat diakses oleh user dengan `role = admin` (`User implements FilamentUs
 4. **Manajemen Promosi (`PromotionResource`)** — Kelola kupon persentase, flat order, maupun flat diskon per item untuk produk/facet spesifik.
 5. **CMS & Homepage (`ArticleResource`, `PageResource`, `HeroBannerResource`, `PromoBannerResource`, `PopupBannerResource`, `SiteSettingResource`)** — Kelola artikel blog, halaman statis, seluruh banner homepage terjadwal, mode _Under Construction_, dan info rekening bank transfer.
 6. **Moderasi & Pelanggan (`ProductReviewResource`, `NewsletterSubscriptionResource`)** — Moderasi ulasan (aksi 1 klik **Setujui**) dan manajemen daftar subscriber newsletter.
-7. **Audit Log & Queue Monitoring** — Tabel `activity_log` (`spatie/laravel-activitylog`) + Dashboard Laravel Horizon (`/horizon`) khusus admin. Halaman **`ActivityLogResource` (grup "Akses & Keamanan", izin `activity_log.view`)** menampilkan riwayat audit read-only: kategori log berwarna, deskripsi berbahasa manusia, objek terdampak, pelaku, peristiwa (termasuk transisi status pesanan), filter kategori/peristiwa/objek/rentang waktu, dan halaman detail berisi tabel _sebelum → sesudah_ per atribut (nilai translatable otomatis di-decode) serta metadata teknis (IP, user agent). Penulisan log dipusatkan lewat trait `App\Models\Concerns\Auditable` + `App\Support\AuditRegistry` pada model katalog, pesanan, promosi, konten, pelanggan, dan pengguna; transisi status pesanan dicatat oleh `OrderTransitionService` dengan event = state tujuan. Retensi log lama dipangkas otomatis oleh scheduler `activitylog:clean` (harian 04:30 WIB).
+7. **Audit Log & Queue Monitoring** — Tabel `activity_log` (`spatie/laravel-activitylog`) + pantauan antrean database (`jobs`, `failed_jobs`) yang dikuras oleh cron cPanel setiap menit. Halaman **`ActivityLogResource` (grup "Akses & Keamanan", izin `activity_log.view`)** menampilkan riwayat audit read-only: kategori log berwarna, deskripsi berbahasa manusia, objek terdampak, pelaku, peristiwa (termasuk transisi status pesanan), filter kategori/peristiwa/objek/rentang waktu, dan halaman detail berisi tabel _sebelum → sesudah_ per atribut (nilai translatable otomatis di-decode) serta metadata teknis (IP, user agent). Penulisan log dipusatkan lewat trait `App\Models\Concerns\Auditable` + `App\Support\AuditRegistry` pada model katalog, pesanan, promosi, konten, pelanggan, dan pengguna; transisi status pesanan dicatat oleh `OrderTransitionService` dengan event = state tujuan. Retensi log lama dipangkas otomatis oleh scheduler `activitylog:clean` (harian 04:30 WIB).
 
 8. **Media Library (`AssetResource`, grup "Pusat Media")** — Pustaka aset terpusat untuk gambar & dokumen: unggah ke disk `public`/`r2`, ekstraksi metadata otomatis (MIME, dimensi, ukuran), thumbnail preview (GD, ≤400px), alt text bilingual, pencarian/filter tipe file, salin URL publik, serta penggantian file dengan pembersihan file lama. Aset yang masih dipakai (produk/koleksi/varian/galeri/banner/artikel/SEO, termasuk produk soft-deleted) tidak dapat dihapus (guard `AssetObserver`, berlaku juga untuk bulk delete). Komponen `MediaSource` memungkinkan setiap form banner/artikel/OG/produk memilih aset dari pustaka **atau** unggah baru; `AssetSelect::gallery()` reorderable menyimpan urutan lewat `product_assets.sort_order`. Otomasi `karima:cleanup-orphan-assets --days=30` menghapus aset tak terpakai secara terjadwal.
 

@@ -6,15 +6,17 @@ Dokumen ini mendefinisikan **Autonomous Agent Verification Harness** di proyek `
 
 ## 1. Perintah Cepat
 
-| Perintah                                                           | Profil / Fungsi                                                                   | Kapan Dipakai                                              |
-| :----------------------------------------------------------------- | :-------------------------------------------------------------------------------- | :--------------------------------------------------------- |
-| `composer verify:quick`                                            | `invariants`, `pint`, `phpstan`, `pest`, `typescript`                             | Inner-loop cepat saat iterasi fitur                        |
-| `composer verify`                                                  | `full` (semua gate statis, test, lint frontend, TS, + build Client & Inertia SSR) | Sebelum menyatakan tugas selesai / sebelum commit          |
-| `composer verify:fix`                                              | Auto-fix formatting (`pint` & `vp check --fix`) lalu verifikasi `full`            | Memperbaiki formatting otomatis sekaligus memverifikasi    |
-| `composer verify:live`                                             | `invariants` + `live-smoke` ke server lokal (`http://127.0.0.1:8000`)             | Uji smoke HTTP nyata & deteksi error baru di `laravel.log` |
-| `composer verify:json`                                             | Output JSON terstruktur langsung ke `stdout`                                      | Konsumsi otomatis oleh autonomous agent / CI               |
-| `php artisan karima:verify --only=invariants,pest`                 | Jalankan gate spesifik saja                                                       | Debugging terarah pada gate tertentu                       |
-| `php artisan karima:verify --mode=all --url=http://127.0.0.1:8000` | Semua 8 gate termasuk live HTTP smoke                                             | Validasi menyeluruh pra-deploy                             |
+| Perintah                                                                                        | Profil / Fungsi                                                                                | Kapan Dipakai                                              |
+| :---------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------- | :--------------------------------------------------------- |
+| `composer verify:quick`                                                                         | `invariants`, `pint`, `phpstan`, `pest`, `typescript`                                          | Inner-loop cepat saat iterasi fitur                        |
+| `composer verify`                                                                               | `full` (semua gate statis, test, lint frontend, TS, + build client; SSR hanya bila diaktifkan) | Sebelum menyatakan tugas selesai / sebelum commit          |
+| `composer verify:fix`                                                                           | Auto-fix formatting (`pint` & `vp check --fix`) lalu verifikasi `full`                         | Memperbaiki formatting otomatis sekaligus memverifikasi    |
+| `composer verify:live`                                                                          | `invariants` + `live-smoke` ke server lokal (`http://127.0.0.1:8000`)                          | Uji smoke HTTP nyata & deteksi error baru di `laravel.log` |
+| `composer verify:json`                                                                          | Output JSON terstruktur langsung ke `stdout`                                                   | Konsumsi otomatis oleh autonomous agent / CI               |
+| `php artisan karima:verify --only=invariants,pest`                                              | Jalankan gate spesifik saja                                                                    | Debugging terarah pada gate tertentu                       |
+| `php artisan karima:verify --mode=all --url=http://127.0.0.1:8000`                              | Semua 8 gate termasuk live HTTP smoke                                                          | Validasi menyeluruh pra-deploy                             |
+| `php artisan karima:verify-harness --mode=quick`                                                | Alias resmi `karima:verify`                                                                    | Dokumentasi cPanel / CI                                    |
+| `php artisan karima:verify-harness --only=pest --db-connection=mysql --db-database=karima_test` | Jalankan Pest terhadap MySQL staging                                                           | Verifikasi kompatibilitas MySQL                            |
 
 ---
 
@@ -28,10 +30,10 @@ Dokumen ini mendefinisikan **Autonomous Agent Verification Harness** di proyek `
     - Route inti Filament Admin & Storefront terdaftar bersih.
 2. **`pint`** — Laravel Pint (`./vendor/bin/pint --test`).
 3. **`phpstan`** — Larastan / PHPStan **Level 7** (`0 errors`).
-4. **`pest`** — Seluruh automated test suite (Domain, Filament Admin, Mail, Storefront, Migration, Harness).
+4. **`pest`** — Seluruh automated test suite (Domain, Filament Admin, Mail, Storefront, Migration, Harness). Default SQLite in-memory; gunakan `--db-connection=mysql --db-database=<staging>` untuk menguji MySQL strict mode.
 5. **`frontend-lint`** — Vite+ lint & formatting (`npm run check`).
 6. **`typescript`** — TypeScript strict check (`tsc --noEmit`).
-7. **`build-ssr`** — Build produksi Client + Inertia SSR (`npm run build:ssr`) & cek keberadaan `public/build/manifest.json` + `bootstrap/ssr/app.js`.
+7. **`build-ssr`** — Build produksi client (`npm run build`). Jika `INERTIA_SSR_ENABLED=true`, gate juga menjalankan `npm run build:ssr` dan memeriksa `bootstrap/ssr/app.js`; pada cPanel (SSR nonaktif) hanya `public/build/manifest.json` yang diwajibkan.
 8. **`live-smoke`** — Probe HTTP nyata ke `/id`, `/en`, `/id/collections/all`, `/id/contact`, `/sitemap.xml`, dan `/admin/login` (memastikan HTTP 200, marker konten valid, bebas halaman exception, dan **0 baris `.ERROR:` baru** di `storage/logs/laravel.log`).
 
 ---

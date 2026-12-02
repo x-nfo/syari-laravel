@@ -36,7 +36,7 @@ class VerificationHarnessService
         'pest' => 'Automated Test Suite (Pest)',
         'frontend-lint' => 'Frontend Lint & Format (Vite+ Check)',
         'typescript' => 'TypeScript Type Check (tsc --noEmit)',
-        'build-ssr' => 'Production Client & Inertia SSR Build',
+        'build-ssr' => 'Production Client Build (& optional Inertia SSR)',
         'live-smoke' => 'Live HTTP Smoke & Log Integrity Probe',
     ];
 
@@ -44,6 +44,7 @@ class VerificationHarnessService
      * Execute the requested verification gates and persist a structured JSON report.
      *
      * @param  array<int, string>  $only
+     * @param  array{connection: string, database: string|null}|null  $testDatabase
      * @return array{
      *     passed: bool,
      *     mode: string,
@@ -69,6 +70,7 @@ class VerificationHarnessService
         array $only = [],
         ?string $liveUrl = null,
         bool $persistReport = true,
+        ?array $testDatabase = null,
     ): array {
         $startedAt = microtime(true);
         $resolvedMode = array_key_exists($mode, self::PROFILES) ? $mode : 'full';
@@ -79,7 +81,7 @@ class VerificationHarnessService
         $results = [];
 
         foreach ($gatesToRun as $gateName) {
-            $results[] = $this->runGate($gateName, $fix, $liveUrl ?? 'http://127.0.0.1:8000');
+            $results[] = $this->runGate($gateName, $fix, $liveUrl ?? 'http://127.0.0.1:8000', $testDatabase);
         }
 
         $passedCount = count(array_filter($results, static fn (array $r): bool => $r['status'] === 'passed'));
@@ -281,6 +283,7 @@ class VerificationHarnessService
     }
 
     /**
+     * @param  array{connection: string, database: string|null}|null  $testDatabase
      * @return array{
      *     name: string,
      *     label: string,
@@ -292,8 +295,11 @@ class VerificationHarnessService
      *     remediation_hint: string|null
      * }
      */
-    private function runGate(string $gateName, bool $fix, string $liveUrl): array
+    private function runGate(string $gateName, bool $fix, string $liveUrl, ?array $testDatabase = null): array
     {
+        $connection = $testDatabase['connection'] ?? 'sqlite';
+        $database = $testDatabase['database'] ?? ':memory:';
+
         return match ($gateName) {
             'invariants' => $this->checkInvariants(),
             'live-smoke' => $this->checkLiveSmoke($liveUrl),
@@ -317,10 +323,12 @@ class VerificationHarnessService
                     'BCRYPT_ROUNDS' => '4',
                     'BROADCAST_CONNECTION' => 'null',
                     'CACHE_STORE' => 'array',
-                    'DB_CONNECTION' => 'sqlite',
-                    'DB_DATABASE' => ':memory:',
+                    'DB_CONNECTION' => $connection,
+                    'DB_DATABASE' => $database,
                     'DB_URL' => '',
                     'MAIL_MAILER' => 'array',
+                    'RAJAONGKIR_API_KEY' => '',
+                    'RAJAONGKIR_ORIGIN_ID' => '6186',
                     'QUEUE_CONNECTION' => 'sync',
                     'SESSION_DRIVER' => 'array',
                     'INERTIA_SSR_ENABLED' => 'true',
@@ -367,10 +375,14 @@ class VerificationHarnessService
      */
     private function runBuildSsrGate(): array
     {
+        $ssrEnabled = (bool) config('inertia.ssr.enabled', false);
+
         $result = $this->runCommandGate(
             name: 'build-ssr',
-            command: 'npm run build:ssr',
-            remediationHint: 'Inspect Vite/Rolldown build errors and run `npm run build:ssr`.',
+            command: $ssrEnabled ? 'npm run build:ssr' : 'npm run build',
+            remediationHint: $ssrEnabled
+                ? 'Inspect Vite/Rolldown build errors and run `npm run build:ssr`.'
+                : 'Inspect Vite/Rolldown build errors and run `npm run build`.',
             timeoutSeconds: 180,
         );
 
@@ -385,7 +397,7 @@ class VerificationHarnessService
         if (! File::exists($manifest) || File::size($manifest) === 0) {
             $missing[] = 'Missing or empty public/build/manifest.json';
         }
-        if (! File::exists($ssrBundle) || File::size($ssrBundle) === 0) {
+        if ($ssrEnabled && (! File::exists($ssrBundle) || File::size($ssrBundle) === 0)) {
             $missing[] = 'Missing or empty bootstrap/ssr/app.js';
         }
 
@@ -394,9 +406,13 @@ class VerificationHarnessService
             $result['exit_code'] = 1;
             $result['summary'] = 'Build exited 0 but expected build artifacts are missing.';
             $result['diagnostics'] = $missing;
-            $result['remediation_hint'] = 'Verify vite.config.ts build/SSR entrypoints and re-run `npm run build:ssr`.';
+            $result['remediation_hint'] = $ssrEnabled
+                ? 'Verify vite.config.ts Client/SSR entrypoints and re-run `npm run build:ssr`.'
+                : 'Verify the Vite client entrypoint and re-run `npm run build`.';
         } else {
-            $result['summary'] = 'Client manifest and Inertia SSR bundle built cleanly.';
+            $result['summary'] = $ssrEnabled
+                ? 'Client manifest and Inertia SSR bundle built cleanly.'
+                : 'Client build manifest built cleanly (SSR disabled).';
         }
 
         return $result;
@@ -480,9 +496,10 @@ class VerificationHarnessService
 
         $decoded = json_decode(trim($rawOutput), true);
         if (is_array($decoded)) {
-            if (($decoded['tool'] ?? null) === 'pest' && is_array($decoded['failures'] ?? null)) {
+            if (($decoded['tool'] ?? null) === 'pest' && is_array($decoded['failures'] ?? $decoded['error_details'] ?? null)) {
                 $items = [];
-                foreach (array_slice($decoded['failures'], 0, 15) as $failure) {
+                $entries = $decoded['failures'] ?? $decoded['error_details'];
+                foreach (array_slice($entries, 0, 15) as $failure) {
                     if (! is_array($failure)) {
                         continue;
                     }

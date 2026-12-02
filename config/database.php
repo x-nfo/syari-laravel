@@ -3,6 +3,32 @@
 use Illuminate\Support\Str;
 use Pdo\Mysql;
 
+/*
+| LiteSpeed Redis Cache Manager can expose Redis over TCP or a Unix socket.
+| Normalise both REDIS_PATH and the common REDIS_HOST=unix:///... notation
+| so phpredis and predis receive a connectable host/path pair.
+*/
+$redisPath = trim((string) env('REDIS_PATH', ''));
+$redisHost = trim((string) env('REDIS_HOST', '127.0.0.1'));
+
+if ($redisPath === '' && str_starts_with($redisHost, 'unix://')) {
+    $redisPath = substr($redisHost, strlen('unix://'));
+}
+
+$redisConnection = [
+    'url' => env('REDIS_URL'),
+    'host' => $redisPath !== '' ? $redisPath : $redisHost,
+    'username' => env('REDIS_USERNAME'),
+    'password' => env('REDIS_PASSWORD'),
+    'port' => $redisPath !== '' ? 0 : env('REDIS_PORT', '6379'),
+    'path' => $redisPath !== '' ? $redisPath : null,
+    'scheme' => $redisPath !== '' ? 'unix' : null,
+    'max_retries' => env('REDIS_MAX_RETRIES', 3),
+    'backoff_algorithm' => env('REDIS_BACKOFF_ALGORITHM', 'decorrelated_jitter'),
+    'backoff_base' => env('REDIS_BACKOFF_BASE', 100),
+    'backoff_cap' => env('REDIS_BACKOFF_CAP', 1000),
+];
+
 return [
 
     /*
@@ -17,7 +43,7 @@ return [
     |
     */
 
-    'default' => env('DB_CONNECTION', 'sqlite'),
+    'default' => env('DB_CONNECTION', 'mysql'),
 
     /*
     |--------------------------------------------------------------------------
@@ -114,6 +140,28 @@ return [
             // 'trust_server_certificate' => env('DB_TRUST_SERVER_CERTIFICATE', 'false'),
         ],
 
+        /*
+         * Legacy Vendure PostgreSQL source. This connection is only used by
+         * the one-off `karima:migrate-vendure` / `karima:verify-migration`
+         * ETL commands and must be provisioned with a read-only database
+         * user on the Vendure side.
+         */
+        'vendure' => [
+            'driver' => 'pgsql',
+            'host' => env('VENDURE_DB_HOST', '127.0.0.1'),
+            'port' => env('VENDURE_DB_PORT', '5432'),
+            'database' => env('VENDURE_DB_DATABASE', 'backend_vendure'),
+            'username' => env('VENDURE_DB_USERNAME', 'postgres'),
+            'password' => env('VENDURE_DB_PASSWORD', ''),
+            'charset' => env('VENDURE_DB_CHARSET', 'utf8'),
+            'prefix' => '',
+            'prefix_indexes' => true,
+            'search_path' => env('VENDURE_DB_SCHEMA', 'public'),
+            'sslmode' => env('VENDURE_DB_SSLMODE', 'prefer'),
+        ],
+
+        // Backwards-compatible alias for deployments and tests created
+        // before the connection was renamed to `vendure`.
         'vendure_legacy' => [
             'driver' => 'pgsql',
             'host' => env('VENDURE_DB_HOST', '127.0.0.1'),
@@ -121,7 +169,7 @@ return [
             'database' => env('VENDURE_DB_DATABASE', 'backend_vendure'),
             'username' => env('VENDURE_DB_USERNAME', 'postgres'),
             'password' => env('VENDURE_DB_PASSWORD', ''),
-            'charset' => 'utf8',
+            'charset' => env('VENDURE_DB_CHARSET', 'utf8'),
             'prefix' => '',
             'prefix_indexes' => true,
             'search_path' => env('VENDURE_DB_SCHEMA', 'public'),
@@ -142,7 +190,7 @@ return [
     */
 
     'vendure_seed_enabled' => env('LEGACY_VENDURE_SEED', false),
-    'vendure_seed_connection' => 'vendure_legacy',
+    'vendure_seed_connection' => env('VENDURE_DB_CONNECTION', 'vendure'),
     'vendure_seed_divide_minor_units' => true,
 
     /*
@@ -163,6 +211,20 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Legacy MySQL Index Prefix
+    |--------------------------------------------------------------------------
+    |
+    | MySQL 8.0+ and MariaDB 10.4+ use InnoDB DYNAMIC row format and support
+    | a 3072-byte index prefix, so the utf8mb4 VARCHAR(255) indexes used by
+    | this application fit without truncation. Enable this only on legacy
+    | hosts that still limit index keys to 767 bytes.
+    |
+    */
+
+    'legacy_index_limit' => filter_var(env('DB_LEGACY_INDEX_LIMIT', false), FILTER_VALIDATE_BOOL),
+
+    /*
+    |--------------------------------------------------------------------------
     | Redis Databases
     |--------------------------------------------------------------------------
     |
@@ -174,7 +236,7 @@ return [
 
     'redis' => [
 
-        'client' => env('REDIS_CLIENT', 'phpredis'),
+        'client' => env('REDIS_CLIENT', 'predis'),
 
         'options' => [
             'cluster' => env('REDIS_CLUSTER', 'redis'),
@@ -182,30 +244,12 @@ return [
             'persistent' => env('REDIS_PERSISTENT', false),
         ],
 
-        'default' => [
-            'url' => env('REDIS_URL'),
-            'host' => env('REDIS_HOST', '127.0.0.1'),
-            'username' => env('REDIS_USERNAME'),
-            'password' => env('REDIS_PASSWORD'),
-            'port' => env('REDIS_PORT', '6379'),
+        'default' => $redisConnection + [
             'database' => env('REDIS_DB', '0'),
-            'max_retries' => env('REDIS_MAX_RETRIES', 3),
-            'backoff_algorithm' => env('REDIS_BACKOFF_ALGORITHM', 'decorrelated_jitter'),
-            'backoff_base' => env('REDIS_BACKOFF_BASE', 100),
-            'backoff_cap' => env('REDIS_BACKOFF_CAP', 1000),
         ],
 
-        'cache' => [
-            'url' => env('REDIS_URL'),
-            'host' => env('REDIS_HOST', '127.0.0.1'),
-            'username' => env('REDIS_USERNAME'),
-            'password' => env('REDIS_PASSWORD'),
-            'port' => env('REDIS_PORT', '6379'),
+        'cache' => $redisConnection + [
             'database' => env('REDIS_CACHE_DB', '1'),
-            'max_retries' => env('REDIS_MAX_RETRIES', 3),
-            'backoff_algorithm' => env('REDIS_BACKOFF_ALGORITHM', 'decorrelated_jitter'),
-            'backoff_base' => env('REDIS_BACKOFF_BASE', 100),
-            'backoff_cap' => env('REDIS_BACKOFF_CAP', 1000),
         ],
 
     ],

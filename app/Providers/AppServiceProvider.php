@@ -43,12 +43,14 @@ use App\Policies\StockMovementPolicy;
 use App\Policies\UserPolicy;
 use Carbon\CarbonImmutable;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
 use Symfony\Component\Mailer\Bridge\Brevo\Transport\BrevoTransportFactory;
@@ -72,6 +74,8 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->configureRateLimiting();
         $this->configureDefaults();
+        $this->configureDatabaseSchema();
+        $this->configureTrustedProxies();
         $this->configureAuthorization();
         $this->configureMediaLibrary();
         $this->configureBrevoMailer();
@@ -96,6 +100,38 @@ class AppServiceProvider extends ServiceProvider
 
         RateLimiter::for('reviews', static fn (Request $request) => Limit::perMinute(5)
             ->by($request->user()?->getAuthIdentifier() ?? $request->ip()));
+    }
+
+    /**
+     * Trust the cPanel/Cloudflare reverse proxy so HTTPS URLs, cookies and
+     * redirects are generated correctly. `TRUSTED_PROXIES=*` is supported;
+     * a comma-separated IP/CIDR list narrows the trust boundary.
+     */
+    protected function configureTrustedProxies(): void
+    {
+        $trustedProxies = trim((string) config('app.trusted_proxies', ''));
+
+        if ($trustedProxies === '') {
+            return;
+        }
+
+        TrustProxies::at(
+            in_array($trustedProxies, ['*', '**'], true)
+                ? $trustedProxies
+                : array_values(array_filter(array_map('trim', explode(',', $trustedProxies)))),
+        );
+    }
+
+    /**
+     * Apply the optional 191-character index prefix only on legacy MySQL
+     * hosts that still use the 767-byte InnoDB key limit. Modern cPanel
+     * MySQL 8 / MariaDB 10.4 servers support utf8mb4 VARCHAR(255) indexes.
+     */
+    protected function configureDatabaseSchema(): void
+    {
+        if ((bool) config('database.legacy_index_limit', false)) {
+            Schema::defaultStringLength(191);
+        }
     }
 
     /**

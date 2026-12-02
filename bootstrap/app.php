@@ -18,13 +18,6 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        $trustedProxies = (string) ($_ENV['TRUSTED_PROXIES'] ?? $_SERVER['TRUSTED_PROXIES'] ?? '');
-        if (trim($trustedProxies) !== '') {
-            $middleware->trustProxies(
-                at: array_values(array_filter(array_map('trim', explode(',', $trustedProxies)))),
-            );
-        }
-
         $middleware->encryptCookies(except: ['appearance', 'sidebar_state']);
 
         $middleware->alias([

@@ -10,7 +10,7 @@ use Throwable;
 class MigrateFromVendureCommand extends Command
 {
     protected $signature = 'karima:migrate-vendure
-        {--connection=vendure_legacy : Database connection name for legacy Vendure DB}
+        {--connection=vendure : Database connection name for legacy Vendure DB}
         {--no-minor-units : Do not divide Vendure currency values by 100}
         {--dry-run : Write into an outer transaction and roll back at the end}
         {--no-transaction : Skip the outer transaction (useful when the target is SQLite)}';

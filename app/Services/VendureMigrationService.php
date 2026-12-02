@@ -68,7 +68,7 @@ class VendureMigrationService
      *
      * @return array<string, int>
      */
-    public function migrate(string $sourceConnection = 'vendure_legacy', bool $divideMinorUnits = true): array
+    public function migrate(string $sourceConnection = 'vendure', bool $divideMinorUnits = true): array
     {
         $source = DB::connection($sourceConnection);
         $this->assertSourceIsReachable($source);
@@ -117,7 +117,7 @@ class VendureMigrationService
      *
      * @return array<string, array{source: int, target: int, match: bool}>
      */
-    public function verify(string $sourceConnection = 'vendure_legacy', bool $divideMinorUnits = true): array
+    public function verify(string $sourceConnection = 'vendure', bool $divideMinorUnits = true): array
     {
         $source = DB::connection($sourceConnection);
         $schema = Schema::connection($sourceConnection);
@@ -1596,7 +1596,7 @@ class VendureMigrationService
      *
      * @return array<string, int>
      */
-    public function migrateAtomically(string $sourceConnection = 'vendure_legacy', bool $divideMinorUnits = true): array
+    public function migrateAtomically(string $sourceConnection = 'vendure', bool $divideMinorUnits = true): array
     {
         try {
             return DB::transaction(fn () => $this->migrate($sourceConnection, $divideMinorUnits));

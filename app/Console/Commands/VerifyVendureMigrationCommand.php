@@ -8,7 +8,7 @@ use Illuminate\Console\Command;
 class VerifyVendureMigrationCommand extends Command
 {
     protected $signature = 'karima:verify-migration
-        {--connection=vendure_legacy : Database connection name for legacy Vendure DB}
+        {--connection=vendure : Database connection name for legacy Vendure DB}
         {--no-minor-units : Do not divide Vendure currency values by 100}';
 
     protected $description = 'Verify row count and revenue parity between legacy Vendure DB and migrated Laravel DB';

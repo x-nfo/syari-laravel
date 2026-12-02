@@ -14,6 +14,9 @@ class HorizonServiceProvider extends HorizonApplicationServiceProvider
      */
     public function boot(): void
     {
+        // Safe on cPanel with QUEUE_CONNECTION=database: booting this provider
+        // only registers the dashboard gate. It never starts a worker or opens
+        // a Redis connection, so no Horizon/Supervisor daemon is required.
         parent::boot();
 
         // Horizon::routeSmsNotificationsTo('15556667777');

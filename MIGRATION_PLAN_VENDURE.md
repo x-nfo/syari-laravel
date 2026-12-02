@@ -136,7 +136,7 @@ php artisan karima:migrate-vendure                # eksekusi (idempotent)
 php artisan karima:verify-migration               # parity 100%
 ```
 
-Opsi: `--connection=` (default `vendure_legacy`), `--no-minor-units` (jika harga sudah Rupiah
+Opsi: `--connection=` (default `vendure`), `--no-minor-units` (jika harga sudah Rupiah
 utuh), `--no-transaction` (untuk target SQLite).
 
 Migrasi **idempotent**: setiap entitas memakai `vendure_id` sebagai kunci `updateOrCreate`,
@@ -146,7 +146,7 @@ sebelum cutover.
 ### 4.3 Alternatif Seeder
 
 Jika ingin menjadikan data production sebagai _seed_ environment baru, gunakan connection
-`vendure_legacy` yang menunjuk ke hasil restore dump lalu jalankan:
+`vendure` yang menunjuk ke hasil restore dump lalu jalankan:
 
 ```bash
 php artisan db:seed --class="Database\\Seeders\\LegacyVendureSeeder"
