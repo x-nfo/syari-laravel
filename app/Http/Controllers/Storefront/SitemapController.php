@@ -18,7 +18,7 @@ class SitemapController extends Controller
         $baseUrl = rtrim((string) config('app.url', 'https://karimasyari.com'), '/');
 
         foreach (['id', 'en'] as $lang) {
-            foreach (['', '/about', '/contact', '/faq', '/shipping', '/returns', '/size-guide', '/how-to-buy', '/blog', '/highlights'] as $path) {
+            foreach (['', '/about', '/contact', '/faq', '/shipping', '/returns', '/size-guide', '/how-to-buy', '/blog', '/highlights', '/privacy'] as $path) {
                 $sitemap->add(Url::create("{$baseUrl}/{$lang}{$path}"));
             }
 
