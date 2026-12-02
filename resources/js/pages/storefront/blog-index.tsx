@@ -18,7 +18,7 @@ export default function BlogIndex({ articles }: BlogIndexProps) {
     return (
         <>
             <Head title="Journal" />
-            <div className="mx-auto max-w-7xl px-4 py-12 lg:px-8">
+            <div className="mx-auto max-w-[1200px] px-6 py-12 md:px-10">
                 <h1 className="font-serif text-3xl text-karima-brand">
                     Karima Journal
                 </h1>
@@ -27,7 +27,7 @@ export default function BlogIndex({ articles }: BlogIndexProps) {
                         <Link
                             key={article.id}
                             href={`/${locale}/blog/${article.slug}`}
-                            className="group block overflow-hidden rounded-lg border border-karima-base"
+                            className="group block overflow-hidden rounded-lg"
                         >
                             {article.featured_image && (
                                 <img

@@ -19,7 +19,7 @@ export default function BlogShow({ article }: BlogShowProps) {
     return (
         <>
             <Head title={article.title} />
-            <article className="mx-auto max-w-3xl px-4 py-12 lg:px-8">
+            <article className="mx-auto max-w-[1200px] px-6 py-12 md:px-10">
                 {article.published_at && (
                     <p className="text-xs text-karima-ink/50">
                         {article.published_at}
@@ -33,7 +33,7 @@ export default function BlogShow({ article }: BlogShowProps) {
                         src={article.featured_image}
                         alt={article.title}
                         loading="lazy"
-                        className="mt-6 w-full rounded-lg object-cover"
+                        className="mt-6 aspect-[16/9] w-full object-cover"
                     />
                 )}
                 <ContentBuilder blocks={article.blocks} className="mt-8" />
