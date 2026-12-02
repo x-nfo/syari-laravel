@@ -105,8 +105,9 @@ Route::prefix('{lang}')
         Route::get('/faq', [ContentController::class, 'faq'])->name('storefront.page.faq');
         Route::get('/how-to-buy', [ContentController::class, 'howToBuy'])->name('storefront.page.how-to-buy');
         Route::get('/privacy', [ContentController::class, 'privacy'])->name('storefront.page.privacy');
+        Route::get('/shipping', [ContentController::class, 'shipping'])->name('storefront.page.shipping');
 
-        foreach (['returns', 'shipping', 'community', 'size-guide', 'terms'] as $staticSlug) {
+        foreach (['returns', 'terms', 'community', 'size-guide'] as $staticSlug) {
             Route::get("/{$staticSlug}", [ContentController::class, 'page'])
                 ->defaults('slug', $staticSlug)
                 ->name("storefront.page.{$staticSlug}");

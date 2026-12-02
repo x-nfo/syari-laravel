@@ -89,6 +89,11 @@ class ContentController extends Controller
         return Inertia::render('storefront/privacy');
     }
 
+    public function shipping(): Response
+    {
+        return Inertia::render('storefront/shipping');
+    }
+
     public function page(string $lang, string $slug): Response
     {
         $page = Page::query()
