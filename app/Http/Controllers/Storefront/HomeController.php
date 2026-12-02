@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Storefront;
 
 use App\Http\Controllers\Controller;
+use App\Models\Article;
 use App\Models\FeaturedCollection;
 use App\Models\HeroBanner;
 use App\Models\PopupBanner;
@@ -107,6 +108,23 @@ class HomeController extends Controller
             ? $this->promotionService->upcomingFlashSales()->first()
             : null;
 
+        $latestArticles = Article::query()
+            ->with('featuredImageAsset')
+            ->where('is_published', true)
+            ->orderByDesc('published_at')
+            ->latest()
+            ->limit(3)
+            ->get()
+            ->map(static fn (Article $article): array => [
+                'id' => $article->id,
+                'slug' => $article->slug,
+                'title' => $article->title,
+                'excerpt' => $article->excerpt,
+                'featured_image' => $article->featuredImageUrl(),
+                'published_at' => $article->published_at?->format('d M Y'),
+            ])
+            ->all();
+
         return Inertia::render('storefront/home', [
             'heroBanners' => $heroBanners,
             'promoBanners' => $promoBanners,
@@ -123,6 +141,7 @@ class HomeController extends Controller
             ] : null,
             'featuredCollections' => $featuredCollections,
             'featuredProducts' => $featuredProducts,
+            'latestArticles' => $latestArticles,
         ]);
     }
 

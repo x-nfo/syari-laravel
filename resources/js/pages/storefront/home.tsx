@@ -42,6 +42,15 @@ interface PromoBannerItem {
     link_url: string | null;
 }
 
+interface LatestArticleItem {
+    id: number;
+    slug: string;
+    title: string;
+    excerpt: string | null;
+    featured_image: string | null;
+    published_at: string | null;
+}
+
 interface HomeProps {
     heroBanners: Array<{
         id: number;
@@ -59,6 +68,7 @@ interface HomeProps {
     upcomingFlashSale?: UpcomingFlashSaleData | null;
     featuredCollections: CollectionCardItem[];
     featuredProducts: ProductCardItem[];
+    latestArticles: LatestArticleItem[];
 }
 
 function resolveStorefrontUrl(
@@ -83,6 +93,7 @@ export default function Home({
     upcomingFlashSale = null,
     featuredCollections,
     featuredProducts,
+    latestArticles,
 }: HomeProps) {
     const { locale } = usePage<StorefrontSharedProps>().props;
     const primaryHero = heroBanners[0];
@@ -435,7 +446,82 @@ export default function Home({
                 </section>
             )}
 
-            {/* 6. The Inner Circle Newsletter */}
+           
+
+            {/* 6. Latest Journal Articles */}
+            {latestArticles.length > 0 && (
+                <section className="bg-white py-16 lg:py-24">
+                    <div className="mx-auto max-w-7xl px-4 lg:px-8">
+                        <div className="mb-10 flex flex-col items-center text-center lg:mb-14">
+                            <span className="mb-3 block text-[11px] font-medium tracking-[0.4em] text-karima-accent uppercase">
+                                {locale === 'en' ? 'Journal' : 'Jurnal'}
+                            </span>
+                            <h2 className="font-serif text-4xl font-normal text-karima-brand md:text-5xl">
+                                {locale === 'en'
+                                    ? 'Latest Articles'
+                                    : 'Artikel Terbaru'}
+                            </h2>
+                        </div>
+
+                        <div className="grid gap-8 md:grid-cols-3">
+                            {latestArticles.map((article) => (
+                                <Link
+                                    key={article.id}
+                                    href={`/${locale}/blog/${article.slug}`}
+                                    className="group block"
+                                >
+                                    <div className="aspect-[16/10] w-full overflow-hidden bg-karima-base">
+                                        {article.featured_image ? (
+                                            <img
+                                                src={article.featured_image}
+                                                alt={article.title}
+                                                loading="lazy"
+                                                decoding="async"
+                                                className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
+                                            />
+                                        ) : (
+                                            <div className="flex h-full items-center justify-center font-serif text-lg text-karima-brand/40">
+                                                {article.title}
+                                            </div>
+                                        )}
+                                    </div>
+                                    <div className="pt-5">
+                                        {article.published_at && (
+                                            <p className="text-[11px] font-medium tracking-[0.25em] text-karima-ink/50 uppercase">
+                                                {article.published_at}
+                                            </p>
+                                        )}
+                                        <h3 className="mt-2 font-serif text-xl text-karima-brand transition-colors group-hover:text-karima-gold">
+                                            {article.title}
+                                        </h3>
+                                        {article.excerpt && (
+                                            <p className="mt-2 line-clamp-3 text-sm font-light text-karima-ink/75">
+                                                {article.excerpt}
+                                            </p>
+                                        )}
+                                    </div>
+                                </Link>
+                            ))}
+                        </div>
+
+                        <div className="mt-12 text-center lg:mt-16">
+                            <Link
+                                href={`/${locale}/blog`}
+                                className="group inline-flex items-center gap-3 border-b border-karima-brand/30 pb-1.5 text-[11px] font-semibold tracking-[0.3em] text-karima-brand uppercase transition-colors hover:border-karima-gold hover:text-karima-gold"
+                            >
+                                <span>
+                                    {locale === 'en'
+                                        ? 'View All Articles'
+                                        : 'Lihat Semua Artikel'}
+                                </span>
+                                <ArrowUpRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+                            </Link>
+                        </div>
+                    </div>
+                </section>
+            )}
+
+             {/* 7. The Inner Circle Newsletter */}
             <section className="bg-white px-6 py-20 md:py-28">
                 <div className="mx-auto flex max-w-xl flex-col items-center text-center">
                     <div className="mb-6 text-karima-brand">
