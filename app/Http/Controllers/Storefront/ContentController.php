@@ -69,6 +69,11 @@ class ContentController extends Controller
         ]);
     }
 
+    public function about(): Response
+    {
+        return Inertia::render('storefront/about');
+    }
+
     public function page(string $lang, string $slug): Response
     {
         $page = Page::query()

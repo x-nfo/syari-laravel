@@ -101,7 +101,9 @@ Route::prefix('{lang}')
         Route::get('/contact', [ContentController::class, 'contact'])->name('storefront.contact');
         Route::post('/contact', [ContentController::class, 'submitContact'])->name('storefront.contact.submit');
 
-        foreach (['about', 'faq', 'returns', 'shipping', 'community', 'size-guide', 'terms', 'privacy', 'how-to-buy'] as $staticSlug) {
+        Route::get('/about', [ContentController::class, 'about'])->name('storefront.page.about');
+
+        foreach (['faq', 'returns', 'shipping', 'community', 'size-guide', 'terms', 'privacy', 'how-to-buy'] as $staticSlug) {
             Route::get("/{$staticSlug}", [ContentController::class, 'page'])
                 ->defaults('slug', $staticSlug)
                 ->name("storefront.page.{$staticSlug}");

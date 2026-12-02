@@ -18,6 +18,10 @@ export default defineConfig({
                 bunny('Marcellus', {
                     weights: [400],
                 }),
+                bunny('Cormorant Garamond', {
+                    weights: [300, 400, 500],
+                    styles: ['normal', 'italic'],
+                }),
             ],
         }),
         inertia(),
@@ -65,6 +69,10 @@ export default defineConfig({
         ignorePatterns: [
             '.github/**',
             'composer.json',
+            'design-system/build/plan.json',
+            'design-system/figcraft.connect.json',
+            'design-system/tokens.css',
+            'design-system/tokens.figcraft.css',
             'resources/js/components/ui/*',
             'resources/views/mail/*',
         ],
