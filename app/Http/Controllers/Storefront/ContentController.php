@@ -90,7 +90,9 @@ class ContentController extends Controller
 
     public function contact(): Response
     {
-        return Inertia::render('storefront/contact');
+        return Inertia::render('storefront/contact', [
+            'contactEmail' => SiteSetting::current()->admin_email,
+        ]);
     }
 
     public function submitContact(Request $request): RedirectResponse
