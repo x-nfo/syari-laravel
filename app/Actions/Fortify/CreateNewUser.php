@@ -20,12 +20,20 @@ class CreateNewUser implements CreatesNewUsers
     public function create(array $input): User
     {
         Validator::make($input, [
-            ...$this->profileRules(),
+            'first_name' => ['nullable', 'string', 'max:255'],
+            'last_name' => ['nullable', 'string', 'max:255'],
+            'email' => $this->emailRules(),
             'password' => $this->passwordRules(),
         ])->validate();
 
+        $firstName = trim((string) ($input['first_name'] ?? ''));
+        $lastName = trim((string) ($input['last_name'] ?? ''));
+        $name = trim("{$firstName} {$lastName}") ?: $input['email'];
+
         return User::create([
-            'name' => $input['name'],
+            'name' => $name,
+            'first_name' => $firstName !== '' ? $firstName : null,
+            'last_name' => $lastName !== '' ? $lastName : null,
             'email' => $input['email'],
             'password' => $input['password'],
         ]);

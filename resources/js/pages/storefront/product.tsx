@@ -529,7 +529,7 @@ export default function ProductPage({
                     {/* Left 60% — Full-Width 3:4 Gallery + Bottom Thumbnails */}
                     <div
                         data-product-gallery
-                        className="relative lg:col-span-3"
+                        className="relative -mx-4 -mt-4 lg:col-span-3 lg:mx-0 lg:mt-0"
                     >
                         <ProductGallery
                             images={product.images}
