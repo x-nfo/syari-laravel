@@ -216,10 +216,10 @@
     scrollbar-width: none;
 }
 
-/* Lock storefront max-w-7xl container width to 80% on screens xl (1280px) and larger */
+/* Lock storefront max-w-7xl container width to 85% on screens xl (1280px) and larger */
 @media (min-width: 1280px) {
     .storefront-layout .max-w-7xl {
-        max-width: 80%;
+        max-width: 85%;
     }
 }
 

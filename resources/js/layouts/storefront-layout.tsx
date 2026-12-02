@@ -415,7 +415,7 @@ export default function StorefrontLayout({
                         : 'bg-white'
                 }`}
             >
-                <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3.5 lg:px-8">
+                <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3.5 lg:px-6">
                     <div className="flex items-center gap-10">
                         <Link
                             href={`/${locale}`}
@@ -921,7 +921,7 @@ export default function StorefrontLayout({
                 <FeaturesBar locale={locale} />
 
                 <footer className="relative overflow-hidden bg-karima-brand pt-20 pb-12 text-karima-base lg:pt-24">
-                    <div className="mx-auto max-w-7xl px-4 lg:px-8">
+                    <div className="mx-auto max-w-7xl px-4 lg:px-6">
                         <div className="mb-12 grid grid-cols-1 gap-y-10 lg:mb-20 lg:grid-cols-12 lg:gap-x-16">
                             {/* Brand Column */}
                             <div className="space-y-8 lg:col-span-4">
