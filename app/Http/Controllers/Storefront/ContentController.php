@@ -16,6 +16,7 @@ use App\Support\ContentBlocks;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -61,7 +62,7 @@ class ContentController extends Controller
             'article' => [
                 'slug' => $article->slug,
                 'title' => $article->title,
-                'body' => $article->body,
+                'body' => $article->body !== '' ? Str::sanitizeHtml($article->body) : '',
                 'blocks' => ContentBlocks::present($article->contentBlocks()),
                 'featured_image' => $article->featuredImageUrl(),
                 'published_at' => $article->published_at?->format('d M Y'),
@@ -104,7 +105,7 @@ class ContentController extends Controller
         return Inertia::render('storefront/page', [
             'slug' => $slug,
             'title' => $page !== null ? $page->title : ucwords(str_replace('-', ' ', $slug)),
-            'body' => $page !== null ? $page->body : '',
+            'body' => $page !== null && $page->body !== '' ? Str::sanitizeHtml($page->body) : '',
         ]);
     }
 

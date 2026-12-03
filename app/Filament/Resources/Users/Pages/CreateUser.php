@@ -40,8 +40,7 @@ class CreateUser extends CreateRecord
             $this->shouldSyncRoles = true;
         }
 
-        $data['role'] = UserRole::Customer;
-        $data['has_password'] = true;
+        unset($data['role'], $data['has_password']);
 
         return $data;
     }
@@ -51,9 +50,11 @@ class CreateUser extends CreateRecord
         /** @var User $user */
         $user = $this->getRecord();
 
-        if ($user->email_verified_at === null) {
-            $user->forceFill(['email_verified_at' => now()])->save();
-        }
+        $user->forceFill([
+            'role' => UserRole::Customer,
+            'has_password' => true,
+            'email_verified_at' => $user->email_verified_at ?? now(),
+        ])->save();
 
         if ($this->shouldSyncRoles) {
             $actor = auth()->user();

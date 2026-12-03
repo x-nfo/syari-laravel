@@ -161,13 +161,16 @@ class DemoUserSeeder extends Seeder
             ['email' => $attributes['email']],
             [
                 ...$attributes,
-                'role' => $role,
                 'locale' => 'id',
                 'password' => self::PASSWORD,
-                'has_password' => true,
-                'email_verified_at' => now(),
             ],
         );
+
+        $user->forceFill([
+            'role' => $role,
+            'has_password' => true,
+            'email_verified_at' => $user->email_verified_at ?? now(),
+        ])->save();
 
         return $user->refresh();
     }

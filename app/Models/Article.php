@@ -16,7 +16,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $title
  * @property string|null $excerpt
  * @property string $body
- * @property array<int, array<string, mixed>>|null $content
+ * @property array<array-key, mixed>|null $content
  * @property string|null $featured_image
  * @property bool $is_published
  * @property CarbonImmutable|null $published_at

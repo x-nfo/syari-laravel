@@ -12,6 +12,7 @@ use App\Http\Controllers\Storefront\RajaOngkirController;
 use App\Http\Controllers\Storefront\SitemapController;
 use App\Http\Middleware\SetStorefrontLocale;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
 // Root redirects to default Indonesian storefront
@@ -23,7 +24,7 @@ Route::get('/sitemap.xml', SitemapController::class)->name('sitemap');
 // Expiring signed links for sensitive payment receipts
 Route::get('/payment-receipts/{order}', PaymentReceiptDownloadController::class)
     ->whereNumber('order')
-    ->middleware('signed')
+    ->middleware(['signed', 'throttle:receipt'])
     ->name('storefront.checkout.receipt.download');
 
 // Storefront AJAX / Form Endpoints
@@ -42,7 +43,9 @@ Route::prefix('api')->middleware('throttle:api')->group(function (): void {
         ->middleware('throttle:rajaongkir')
         ->name('api.rajaongkir.cost');
 
-    Route::post('/newsletter', [ContentController::class, 'subscribeNewsletter'])->name('api.newsletter.subscribe');
+    Route::post('/newsletter', [ContentController::class, 'subscribeNewsletter'])
+        ->middleware('throttle:newsletter')
+        ->name('api.newsletter.subscribe');
     Route::post('/reviews', [ContentController::class, 'submitReview'])
         ->middleware(['auth', 'throttle:reviews'])
         ->name('api.reviews.store');
@@ -78,8 +81,12 @@ Route::prefix('{lang}')
         Route::post('/checkout/confirmation/{orderCode}/receipt', [CheckoutController::class, 'uploadReceipt'])
             ->middleware('throttle:receipt')
             ->name('storefront.checkout.receipt');
-        Route::post('/checkout/confirmation/{orderCode}/cancel', [CheckoutController::class, 'cancel'])->name('storefront.checkout.cancel');
-        Route::post('/checkout/confirmation/{orderCode}/confirm-delivery', [CheckoutController::class, 'confirmDelivery'])->name('storefront.checkout.confirm-delivery');
+        Route::post('/checkout/confirmation/{orderCode}/cancel', [CheckoutController::class, 'cancel'])
+            ->middleware('throttle:checkout')
+            ->name('storefront.checkout.cancel');
+        Route::post('/checkout/confirmation/{orderCode}/confirm-delivery', [CheckoutController::class, 'confirmDelivery'])
+            ->middleware('throttle:checkout')
+            ->name('storefront.checkout.confirm-delivery');
         Route::get('/checkout/success/{orderCode}', [CheckoutController::class, 'success'])->name('storefront.checkout.success');
 
         // Customer Account
@@ -88,27 +95,43 @@ Route::prefix('{lang}')
             Route::get('/history', [AccountController::class, 'history'])->name('storefront.account.history');
             Route::get('/wishlist', [AccountController::class, 'wishlist'])->name('storefront.account.wishlist');
 
-            Route::patch('/profile', [AccountController::class, 'updateProfile'])->name('storefront.account.profile.update');
-            Route::patch('/email', [AccountController::class, 'updateEmail'])->name('storefront.account.email.update');
-            Route::put('/password', [AccountController::class, 'updatePassword'])->name('storefront.account.password.update');
+            Route::middleware('throttle:account-write')->group(function (): void {
+                Route::patch('/profile', [AccountController::class, 'updateProfile'])->name('storefront.account.profile.update');
+                Route::patch('/email', [AccountController::class, 'updateEmail'])->name('storefront.account.email.update');
+                Route::put('/password', [AccountController::class, 'updatePassword'])->name('storefront.account.password.update');
 
-            Route::post('/addresses', [AccountController::class, 'storeAddress'])->name('storefront.account.addresses.store');
-            Route::patch('/addresses/{address}', [AccountController::class, 'updateAddress'])->name('storefront.account.addresses.update');
-            Route::delete('/addresses/{address}', [AccountController::class, 'destroyAddress'])->name('storefront.account.addresses.destroy');
-            Route::patch('/addresses/{address}/default', [AccountController::class, 'setDefaultAddress'])->name('storefront.account.addresses.default');
+                Route::post('/addresses', [AccountController::class, 'storeAddress'])->name('storefront.account.addresses.store');
+                Route::patch('/addresses/{address}', [AccountController::class, 'updateAddress'])->name('storefront.account.addresses.update');
+                Route::delete('/addresses/{address}', [AccountController::class, 'destroyAddress'])->name('storefront.account.addresses.destroy');
+                Route::patch('/addresses/{address}/default', [AccountController::class, 'setDefaultAddress'])->name('storefront.account.addresses.default');
+            });
         });
 
         // Legacy auth URL aliases -> Fortify
         Route::get('/sign-in', static fn (): RedirectResponse => redirect('/login'))->name('storefront.sign-in');
         Route::get('/sign-up', static fn (): RedirectResponse => redirect('/register'))->name('storefront.sign-up');
         Route::get('/forgot-password', static fn (): RedirectResponse => redirect('/forgot-password'))->name('storefront.forgot-password');
-        Route::get('/password-reset', static fn (): RedirectResponse => redirect('/forgot-password'))->name('storefront.password-reset');
+        Route::get('/password-reset', static function (Request $request): RedirectResponse {
+            $token = trim((string) $request->query('token', ''));
+            if ($token !== '') {
+                $email = $request->query('email');
+
+                return redirect()->route('password.reset', array_filter([
+                    'token' => $token,
+                    'email' => is_string($email) && $email !== '' ? $email : null,
+                ]));
+            }
+
+            return redirect('/forgot-password');
+        })->name('storefront.password-reset');
 
         // Blog & Content Pages
         Route::get('/blog', [ContentController::class, 'blogIndex'])->name('storefront.blog');
         Route::get('/blog/{slug}', [ContentController::class, 'blogShow'])->name('storefront.blog.show');
         Route::get('/contact', [ContentController::class, 'contact'])->name('storefront.contact');
-        Route::post('/contact', [ContentController::class, 'submitContact'])->name('storefront.contact.submit');
+        Route::post('/contact', [ContentController::class, 'submitContact'])
+            ->middleware('throttle:contact')
+            ->name('storefront.contact.submit');
 
         Route::get('/about', [ContentController::class, 'about'])->name('storefront.page.about');
         Route::get('/faq', [ContentController::class, 'faq'])->name('storefront.page.faq');

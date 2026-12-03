@@ -5,6 +5,8 @@ namespace App\Filament\Resources\Roles\Pages;
 use App\Filament\Resources\Roles\RoleResource;
 use App\Filament\Resources\Roles\Schemas\RoleForm;
 use App\Models\Role;
+use App\Models\User;
+use App\Policies\RolePolicy;
 use App\Services\RbacService;
 use Filament\Resources\Pages\CreateRecord;
 use Spatie\Permission\PermissionRegistrar;
@@ -24,6 +26,10 @@ class CreateRole extends CreateRecord
     {
         $this->selectedPermissions = RoleForm::extractPermissionNames($data);
         unset($data['permission_groups']);
+
+        $actor = auth()->user();
+        abort_unless($actor instanceof User, 403);
+        RolePolicy::assertGrantablePermissions($actor, $this->selectedPermissions);
 
         $data['guard_name'] = RbacService::DEFAULT_GUARD;
         $data['is_system'] = false;

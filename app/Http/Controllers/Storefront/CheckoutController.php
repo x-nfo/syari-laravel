@@ -123,32 +123,31 @@ class CheckoutController extends Controller
             'city' => ['required', 'string', 'max:120'],
             'province' => ['nullable', 'string', 'max:120'],
             'postal_code' => ['required', 'string', 'max:20'],
-            'rajaongkir_destination_id' => ['nullable', 'string', 'max:32'],
-            'shipping_courier' => ['nullable', 'string', 'max:32'],
-            'shipping_service' => ['nullable', 'string', 'max:64'],
+            'rajaongkir_destination_id' => ['required', 'string', 'max:32'],
+            'shipping_courier' => ['required', 'string', 'max:32'],
+            'shipping_service' => ['required', 'string', 'max:64'],
             'notes' => ['nullable', 'string', 'max:500'],
             'idempotency_key' => ['nullable', 'string', 'max:64'],
         ]);
 
         $cart = $this->cartService->resolveForRequest($request);
+        $user = $request->user();
 
-        if (($validated['shipping_courier'] ?? null) !== null && ($validated['shipping_service'] ?? null) !== null) {
-            try {
-                $this->cartService->setShippingResolved(
-                    $cart,
-                    (string) ($validated['rajaongkir_destination_id'] ?? $cart->rajaongkir_destination_id ?? ''),
-                    (string) $validated['shipping_courier'],
-                    (string) $validated['shipping_service'],
-                );
-            } catch (DomainException $e) {
-                return back()->with('error', $e->getMessage());
-            }
+        try {
+            $this->cartService->setShippingResolved(
+                $cart,
+                (string) $validated['rajaongkir_destination_id'],
+                (string) $validated['shipping_courier'],
+                (string) $validated['shipping_service'],
+            );
+        } catch (DomainException $e) {
+            return back()->with('error', $e->getMessage());
         }
 
         try {
             $order = $this->checkoutService->placeOrder($cart, [
                 'customer_name' => (string) $validated['customer_name'],
-                'customer_email' => (string) $validated['customer_email'],
+                'customer_email' => $user !== null ? $user->email : (string) $validated['customer_email'],
                 'customer_phone' => (string) $validated['customer_phone'],
                 'shipping_address' => [
                     'full_name' => $validated['customer_name'],
@@ -159,13 +158,13 @@ class CheckoutController extends Controller
                     'province' => $validated['province'] ?? null,
                     'postal_code' => $validated['postal_code'],
                     'country_code' => 'ID',
-                    'rajaongkir_destination_id' => $validated['rajaongkir_destination_id'] ?? null,
+                    'rajaongkir_destination_id' => $validated['rajaongkir_destination_id'],
                 ],
                 'locale' => $lang,
                 'notes' => isset($validated['notes']) ? (string) $validated['notes'] : null,
                 'session_id' => $request->session()->getId(),
                 'idempotency_key' => $validated['idempotency_key'] ?? null,
-            ], $request->user());
+            ], $user);
         } catch (DomainException $e) {
             return back()->with('error', $e->getMessage());
         }
@@ -189,7 +188,7 @@ class CheckoutController extends Controller
     public function uploadReceipt(Request $request, string $lang, string $orderCode): RedirectResponse
     {
         $request->validate([
-            'receipt' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
+            'receipt' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'mimetypes:image/jpeg,image/png,image/webp,application/pdf', 'max:5120'],
         ]);
 
         $order = Order::query()->where('code', $orderCode)->firstOrFail();

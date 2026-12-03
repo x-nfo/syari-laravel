@@ -20,13 +20,15 @@ class Role extends SpatieRole
 {
     use LogsActivity;
 
-    protected static function booted(): void
+    public function delete()
     {
-        static::deleting(static function (self $role): void {
-            if ($role->isProtectedSystemRole()) {
-                throw new DomainException('Role sistem utama (Super Admin) tidak dapat dihapus.');
-            }
-        });
+        // Spatie detaches permissions in a `deleting` listener that runs before our guard,
+        // so a blocked delete would still strip the role. Guard before parent::delete().
+        if ($this->is_system || $this->isProtectedSystemRole()) {
+            throw new DomainException('Role sistem bawaan tidak dapat dihapus.');
+        }
+
+        return parent::delete();
     }
 
     public function isProtectedSystemRole(): bool

@@ -10,7 +10,9 @@ use App\Models\WishlistItem;
 use App\Services\PromotionService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -83,7 +85,11 @@ class AccountController extends Controller
         $user = $request->user();
         abort_if($user === null, 403);
 
-        $validated = $request->validate([
+        if (is_string($request->input('email'))) {
+            $request->merge(['email' => strtolower(trim((string) $request->input('email')))]);
+        }
+
+        $rules = [
             'email' => [
                 'required',
                 'string',
@@ -91,8 +97,13 @@ class AccountController extends Controller
                 'max:255',
                 Rule::unique('users', 'email')->ignore($user->id),
             ],
-            'current_password' => ['required', 'string', 'current_password'],
-        ]);
+        ];
+
+        if ($user->has_password) {
+            $rules['current_password'] = ['required', 'string', 'current_password'];
+        }
+
+        $validated = $request->validate($rules);
 
         if (strcasecmp($validated['email'], $user->email) !== 0) {
             $user->email = $validated['email'];
@@ -110,9 +121,15 @@ class AccountController extends Controller
         $user = $request->user();
         abort_if($user === null, 403);
 
-        $user->update([
-            'password' => $request->validated('password'),
-        ]);
+        $plainPassword = (string) $request->validated('password');
+
+        $user->forceFill([
+            'password' => $plainPassword,
+            'has_password' => true,
+            'remember_token' => Str::random(60),
+        ])->save();
+
+        Auth::logoutOtherDevices($plainPassword);
 
         return back()->with('success', $lang === 'en' ? 'Password updated.' : 'Password berhasil diperbarui.');
     }

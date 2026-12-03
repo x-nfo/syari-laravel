@@ -21,6 +21,7 @@ use App\Services\PromotionService;
 use App\Services\SizeGuideResolver;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -50,10 +51,14 @@ class CatalogController extends Controller
                 ->where('is_active', true)
                 ->firstOrFail();
 
+            $rawCollectionDesc = $collection->getTranslation('description', $lang);
+
             $collectionData = [
                 'slug' => $collection->slug,
                 'name' => (string) $collection->getTranslation('name', $lang),
-                'description' => $collection->getTranslation('description', $lang),
+                'description' => is_string($rawCollectionDesc) && $rawCollectionDesc !== ''
+                    ? Str::sanitizeHtml($rawCollectionDesc)
+                    : null,
             ];
             $query = Product::query()
                 ->where('is_enabled', true)
@@ -166,16 +171,20 @@ class CatalogController extends Controller
             }
         }
 
+        $rawProductDesc = (string) $product->getTranslation('description', $lang);
+
         return Inertia::render('storefront/product', [
             'product' => [
                 'id' => $product->id,
                 'slug' => $product->slug,
                 'name' => (string) $product->getTranslation('name', $lang),
-                'description' => (string) $product->getTranslation('description', $lang),
+                'description' => $rawProductDesc !== '' ? Str::sanitizeHtml($rawProductDesc) : '',
                 'weight' => $product->weight,
                 'material' => $materialFacet !== null ? (string) $materialFacet->getTranslation('name', $lang) : null,
                 'size_guide' => $sizeGuide,
-                'size_guide_html' => $sizeGuide === null ? $sizeGuidePage?->body : null,
+                'size_guide_html' => $sizeGuide === null && $sizeGuidePage?->body !== null && $sizeGuidePage->body !== ''
+                    ? Str::sanitizeHtml($sizeGuidePage->body)
+                    : null,
                 'wishlisted_variant_ids' => $wishlistedVariantIds,
                 'cart_items' => $cartItems,
                 'images' => $images,

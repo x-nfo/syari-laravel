@@ -25,6 +25,7 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
+use Livewire\Attributes\Locked;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\WithFileUploads;
 
@@ -52,13 +53,17 @@ class ImportProducts extends Page
 
     public bool $runAsync = false;
 
+    #[Locked]
     public ?string $stagedPath = null;
 
+    #[Locked]
     public ?string $stagedFormat = null;
 
+    #[Locked]
     public ?string $stagedOriginalFilename = null;
 
     /** @var array<string, mixed>|null */
+    #[Locked]
     public ?array $previewSummary = null;
 
     public static function canAccess(array $parameters = []): bool
@@ -203,6 +208,8 @@ class ImportProducts extends Page
             return;
         }
 
+        abort_unless($this->isValidStagedPath($this->stagedPath), 403);
+
         if (! (bool) ($this->previewSummary['can_import_any'] ?? false)) {
             Notification::make()
                 ->title('Tidak ada baris valid untuk diimpor')
@@ -320,10 +327,19 @@ class ImportProducts extends Page
         }
     }
 
+    private function isValidStagedPath(?string $path): bool
+    {
+        if ($path === null || $path === '' || str_contains($path, '..') || str_contains($path, "\0")) {
+            return false;
+        }
+
+        return preg_match('#^catalog-transfers/uploads/staged-[0-9A-Z]{26}\.(xlsx|csv)$#i', $path) === 1;
+    }
+
     private function cleanupStagedFile(): void
     {
-        if ($this->stagedPath !== null && Storage::disk('local')->exists($this->stagedPath)) {
-            Storage::disk('local')->delete($this->stagedPath);
+        if ($this->isValidStagedPath($this->stagedPath) && Storage::disk('local')->exists((string) $this->stagedPath)) {
+            Storage::disk('local')->delete((string) $this->stagedPath);
         }
 
         $this->stagedPath = null;

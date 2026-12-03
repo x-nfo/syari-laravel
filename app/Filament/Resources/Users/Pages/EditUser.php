@@ -19,6 +19,8 @@ class EditUser extends EditRecord
 
     protected bool $shouldSyncRoles = false;
 
+    protected bool $passwordWasUpdated = false;
+
     protected function getHeaderActions(): array
     {
         return [
@@ -69,20 +71,27 @@ class EditUser extends EditRecord
         }
 
         if (isset($data['password']) && is_string($data['password']) && $data['password'] !== '') {
-            $data['has_password'] = true;
+            $this->passwordWasUpdated = true;
         }
+
+        unset($data['role'], $data['has_password']);
 
         return $data;
     }
 
     protected function afterSave(): void
     {
+        /** @var User $user */
+        $user = $this->getRecord();
+
+        if ($this->passwordWasUpdated && ! $user->has_password) {
+            $user->forceFill(['has_password' => true])->save();
+        }
+
         if (! $this->shouldSyncRoles) {
             return;
         }
 
-        /** @var User $user */
-        $user = $this->getRecord();
         $actor = auth()->user();
 
         app(RbacService::class)->syncUserRoles(

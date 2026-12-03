@@ -28,12 +28,7 @@ class UserPolicy
             return false;
         }
 
-        // Prevent privilege escalation: non-super-admins cannot modify a Super Admin account
-        if ($target->isSuperAdmin() && ! $user->isSuperAdmin()) {
-            return false;
-        }
-
-        return true;
+        return self::actorOutranksOrMatches($user, $target);
     }
 
     public function delete(User $user, User $target): bool
@@ -46,16 +41,12 @@ class UserPolicy
             return false;
         }
 
-        if ($target->isSuperAdmin() && ! $user->isSuperAdmin()) {
-            return false;
-        }
-
-        return true;
+        return self::actorOutranksOrMatches($user, $target);
     }
 
     public function deleteAny(User $user): bool
     {
-        return $user->hasPermission(PermissionName::UsersDelete);
+        return $user->isSuperAdmin();
     }
 
     public function assignRoles(User $user, ?User $target = null): bool
@@ -64,10 +55,34 @@ class UserPolicy
             return false;
         }
 
-        if ($target !== null && $target->isSuperAdmin() && ! $user->isSuperAdmin()) {
-            return false;
+        if ($target !== null && ! $user->isSuperAdmin()) {
+            if ($user->is($target)) {
+                return false;
+            }
+
+            return self::actorOutranksOrMatches($user, $target);
         }
 
         return true;
+    }
+
+    public static function actorOutranksOrMatches(User $actor, User $target): bool
+    {
+        if ($actor->isSuperAdmin()) {
+            return true;
+        }
+
+        if ($target->isSuperAdmin()) {
+            return false;
+        }
+
+        $targetPermissions = array_values(
+            $target->getAllPermissions()
+                ->pluck('name')
+                ->map(static fn (mixed $value): string => (string) $value)
+                ->all(),
+        );
+
+        return RolePolicy::actorHoldsAllPermissions($actor, $targetPermissions);
     }
 }

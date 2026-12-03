@@ -100,12 +100,21 @@ class AppServiceProvider extends ServiceProvider
 
         RateLimiter::for('reviews', static fn (Request $request) => Limit::perMinute(5)
             ->by($request->user()?->getAuthIdentifier() ?? $request->ip()));
+
+        RateLimiter::for('contact', static fn (Request $request) => Limit::perMinute(5)
+            ->by((string) $request->ip()));
+
+        RateLimiter::for('newsletter', static fn (Request $request) => Limit::perMinute(5)
+            ->by((string) $request->ip()));
+
+        RateLimiter::for('account-write', static fn (Request $request) => Limit::perMinute(15)
+            ->by($request->user()?->getAuthIdentifier() ?? $request->ip()));
     }
 
     /**
      * Trust the cPanel/Cloudflare reverse proxy so HTTPS URLs, cookies and
-     * redirects are generated correctly. `TRUSTED_PROXIES=*` is supported;
-     * a comma-separated IP/CIDR list narrows the trust boundary.
+     * redirects are generated correctly. Wildcard `*` is rejected in production
+     * to prevent IP/host spoofing if the origin IP is ever reached directly.
      */
     protected function configureTrustedProxies(): void
     {
@@ -115,10 +124,36 @@ class AppServiceProvider extends ServiceProvider
             return;
         }
 
+        if (in_array($trustedProxies, ['*', '**'], true)) {
+            TrustProxies::at(
+                $this->app->environment('production')
+                    ? [
+                        '127.0.0.1',
+                        '::1',
+                        '173.245.48.0/20',
+                        '103.21.244.0/22',
+                        '103.22.200.0/22',
+                        '103.31.4.0/22',
+                        '141.101.64.0/18',
+                        '108.162.192.0/18',
+                        '190.93.240.0/20',
+                        '188.114.96.0/20',
+                        '197.234.240.0/22',
+                        '198.41.128.0/17',
+                        '162.158.0.0/15',
+                        '104.16.0.0/13',
+                        '104.24.0.0/14',
+                        '172.64.0.0/13',
+                        '131.0.72.0/22',
+                    ]
+                    : $trustedProxies,
+            );
+
+            return;
+        }
+
         TrustProxies::at(
-            in_array($trustedProxies, ['*', '**'], true)
-                ? $trustedProxies
-                : array_values(array_filter(array_map('trim', explode(',', $trustedProxies)))),
+            array_values(array_filter(array_map('trim', explode(',', $trustedProxies)))),
         );
     }
 
@@ -185,8 +220,8 @@ class AppServiceProvider extends ServiceProvider
                 return false;
             }
 
-            // Never allow deleting the protected Super Admin system role
-            if ($ability === 'delete' && $target instanceof Role && $target->isProtectedSystemRole()) {
+            // Never allow deleting system RBAC roles
+            if ($ability === 'delete' && $target instanceof Role && ($target->is_system || $target->isProtectedSystemRole())) {
                 return false;
             }
 

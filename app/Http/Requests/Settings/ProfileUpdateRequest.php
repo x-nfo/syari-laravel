@@ -28,6 +28,14 @@ class ProfileUpdateRequest extends FormRequest
      */
     public function rules(): array
     {
-        return $this->profileRules($this->user()->id);
+        $user = $this->user();
+        $rules = $this->profileRules($user->id);
+
+        $incomingEmail = is_string($this->input('email')) ? trim($this->input('email')) : '';
+        if ($user->has_password && $incomingEmail !== '' && strcasecmp($incomingEmail, $user->email) !== 0) {
+            $rules['current_password'] = ['required', 'string', 'current_password'];
+        }
+
+        return $rules;
     }
 }

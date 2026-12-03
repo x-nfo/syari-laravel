@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Users\Schemas;
 use App\Enums\SystemRole;
 use App\Models\Role;
 use App\Models\User;
+use App\Policies\RolePolicy;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -80,10 +81,28 @@ class UserForm
         $canAssignSuperAdmin = $actor instanceof User && $actor->isSuperAdmin();
 
         return Role::query()
+            ->with('permissions')
             ->orderByDesc('is_system')
             ->orderBy('name')
             ->get()
-            ->filter(static fn (Role $role): bool => $canAssignSuperAdmin || ! $role->isProtectedSystemRole())
+            ->filter(static function (Role $role) use ($actor, $canAssignSuperAdmin): bool {
+                if ($canAssignSuperAdmin) {
+                    return true;
+                }
+
+                if ($role->isProtectedSystemRole() || ! ($actor instanceof User)) {
+                    return false;
+                }
+
+                $permissions = array_values(
+                    $role->permissions
+                        ->pluck('name')
+                        ->map(static fn (mixed $value): string => (string) $value)
+                        ->all(),
+                );
+
+                return RolePolicy::actorHoldsAllPermissions($actor, $permissions);
+            })
             ->mapWithKeys(static fn (Role $role): array => [$role->name => $role->displayLabel()])
             ->all();
     }
@@ -97,10 +116,28 @@ class UserForm
         $canAssignSuperAdmin = $actor instanceof User && $actor->isSuperAdmin();
 
         return Role::query()
+            ->with('permissions')
             ->orderByDesc('is_system')
             ->orderBy('name')
             ->get()
-            ->filter(static fn (Role $role): bool => $canAssignSuperAdmin || ! $role->isProtectedSystemRole())
+            ->filter(static function (Role $role) use ($actor, $canAssignSuperAdmin): bool {
+                if ($canAssignSuperAdmin) {
+                    return true;
+                }
+
+                if ($role->isProtectedSystemRole() || ! ($actor instanceof User)) {
+                    return false;
+                }
+
+                $permissions = array_values(
+                    $role->permissions
+                        ->pluck('name')
+                        ->map(static fn (mixed $value): string => (string) $value)
+                        ->all(),
+                );
+
+                return RolePolicy::actorHoldsAllPermissions($actor, $permissions);
+            })
             ->mapWithKeys(static fn (Role $role): array => [
                 $role->name => (string) ($role->description ?: (SystemRole::tryFrom($role->name)?->description() ?? '')),
             ])

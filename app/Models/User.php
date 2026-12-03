@@ -46,7 +46,6 @@ use Spatie\Permission\Traits\HasRoles;
  */
 #[Fillable([
     'name',
-    'role',
     'first_name',
     'last_name',
     'email',
@@ -54,17 +53,28 @@ use Spatie\Permission\Traits\HasRoles;
     'rajaongkir_destination_id',
     'locale',
     'password',
-    'has_password',
+])]
+#[Hidden([
+    'password',
+    'two_factor_secret',
+    'two_factor_recovery_codes',
+    'remember_token',
     'vendure_user_id',
     'vendure_customer_id',
 ])]
-#[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
 class User extends Authenticatable implements FilamentUser, MustVerifyEmail, PasskeyUser
 {
     /** @use HasFactory<UserFactory> */
     use Auditable, HasFactory, HasRoles, Notifiable, PasskeyAuthenticatable, TwoFactorAuthenticatable;
 
     protected string $guard_name = 'web';
+
+    /** @var array<string, mixed> */
+    protected $attributes = [
+        'role' => 'customer',
+        'has_password' => true,
+        'locale' => 'id',
+    ];
 
     public function canAccessPanel(Panel $panel): bool
     {

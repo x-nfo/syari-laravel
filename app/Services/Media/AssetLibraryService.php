@@ -25,6 +25,21 @@ class AssetLibraryService
 {
     public const string DEFAULT_DIRECTORY = 'assets';
 
+    /** @var list<string> */
+    private const array ALLOWED_DISKS = ['public', 'r2'];
+
+    /** @var array<string, string> */
+    private const array ALLOWED_ASSET_MIMES = [
+        'image/jpeg' => 'jpg',
+        'image/png' => 'png',
+        'image/webp' => 'webp',
+        'image/gif' => 'gif',
+        'image/avif' => 'avif',
+        'video/mp4' => 'mp4',
+        'video/webm' => 'webm',
+        'application/pdf' => 'pdf',
+    ];
+
     public function __construct(private readonly AssetPreviewGenerator $previews) {}
 
     /**
@@ -168,9 +183,19 @@ class AssetLibraryService
 
     private function storeFile(UploadedFile $file, string $disk, string $directory): string
     {
-        $extension = strtolower($file->getClientOriginalExtension());
-        if ($extension === '') {
-            $extension = strtolower((string) ($file->guessExtension() ?? 'bin'));
+        if (! in_array($disk, self::ALLOWED_DISKS, true)) {
+            throw new RuntimeException("Disk media [{$disk}] tidak diizinkan.");
+        }
+
+        $cleanDir = trim($directory, '/');
+        if ($cleanDir === '' || str_contains($cleanDir, '..') || str_contains($cleanDir, "\0") || preg_match('/^[a-zA-Z0-9\/_-]+$/', $cleanDir) !== 1) {
+            throw new RuntimeException('Direktori penyimpanan aset tidak valid.');
+        }
+
+        $mime = strtolower((string) $file->getMimeType());
+        $extension = self::ALLOWED_ASSET_MIMES[$mime] ?? null;
+        if ($extension === null) {
+            throw new RuntimeException("Tipe file [{$mime}] tidak diizinkan di Media Library.");
         }
 
         $base = Str::slug(pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME));
@@ -179,7 +204,7 @@ class AssetLibraryService
         }
 
         $filename = $base.'-'.Str::lower(Str::random(8)).'.'.$extension;
-        $path = $file->storeAs(trim($directory, '/'), $filename, $disk);
+        $path = $file->storeAs($cleanDir, $filename, $disk);
 
         if (! is_string($path) || $path === '') {
             throw new RuntimeException("Gagal menyimpan file aset ke disk [{$disk}].");

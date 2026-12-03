@@ -7,6 +7,7 @@ use App\Actions\Fortify\ResetUserPassword;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
@@ -32,6 +33,7 @@ class FortifyServiceProvider extends ServiceProvider
         $this->configureActions();
         $this->configureViews();
         $this->configureRateLimiting();
+        $this->configureRouteThrottling();
     }
 
     /**
@@ -81,20 +83,53 @@ class FortifyServiceProvider extends ServiceProvider
      */
     private function configureRateLimiting(): void
     {
-        RateLimiter::for('two-factor', function (Request $request) {
-            return Limit::perMinute(5)->by($request->session()->get('login.id'));
+        RateLimiter::for('two-factor', function (Request $request): Limit {
+            $loginId = (string) ($request->session()->get('login.id') ?? '');
+            $key = $loginId !== '' ? "2fa:{$loginId}" : '2fa-ip:'.(string) $request->ip();
+
+            return Limit::perMinute(5)->by($key);
         });
 
-        RateLimiter::for('login', function (Request $request) {
-            $throttleKey = Str::transliterate(Str::lower($request->input(Fortify::username())).'|'.$request->ip());
+        RateLimiter::for('login', function (Request $request): array {
+            $throttleKey = Str::transliterate(Str::lower((string) $request->input(Fortify::username())).'|'.(string) $request->ip());
 
-            return Limit::perMinute(5)->by($throttleKey);
+            return [
+                Limit::perMinute(5)->by($throttleKey),
+                Limit::perMinute(30)->by('login-ip:'.(string) $request->ip()),
+            ];
         });
 
-        RateLimiter::for('passkeys', function (Request $request) {
+        RateLimiter::for('register', function (Request $request): Limit {
+            return Limit::perMinute(5)->by((string) $request->ip());
+        });
+
+        RateLimiter::for('password-reset', function (Request $request): array {
+            $email = Str::lower(trim((string) $request->input('email', '')));
+
+            return [
+                Limit::perMinute(3)->by($email.'|'.(string) $request->ip()),
+                Limit::perMinute(10)->by('pwreset-ip:'.(string) $request->ip()),
+            ];
+        });
+
+        RateLimiter::for('password-confirm', function (Request $request): Limit {
+            return Limit::perMinute(5)->by((string) ($request->user()?->getAuthIdentifier() ?? $request->ip()).'|confirm');
+        });
+
+        RateLimiter::for('passkeys', function (Request $request): Limit {
             return Limit::perMinute(10)->by(
-                ($request->input('credential.id') ?: $request->session()->getId()).'|'.$request->ip(),
+                ($request->input('credential.id') ?: $request->session()->getId()).'|'.(string) $request->ip(),
             );
+        });
+    }
+
+    private function configureRouteThrottling(): void
+    {
+        $this->app->booted(static function (): void {
+            Route::getRoutes()->getByName('register.store')?->middleware('throttle:register');
+            Route::getRoutes()->getByName('password.email')?->middleware('throttle:password-reset');
+            Route::getRoutes()->getByName('password.update')?->middleware('throttle:password-reset');
+            Route::getRoutes()->getByName('password.confirm.store')?->middleware('throttle:password-confirm');
         });
     }
 }

@@ -129,6 +129,11 @@ class Order extends Model
         'locale' => 'id',
     ];
 
+    public function paymentReceiptSignatureHash(): string
+    {
+        return substr(hash('sha256', (string) $this->payment_receipt_path), 0, 16);
+    }
+
     public function paymentReceiptUrl(): ?string
     {
         if (! $this->payment_receipt_path) {
@@ -152,7 +157,10 @@ class Order extends Model
         return URL::temporarySignedRoute(
             'storefront.checkout.receipt.download',
             now()->addHours(24),
-            ['order' => $this->id],
+            [
+                'order' => $this->id,
+                'hash' => $this->paymentReceiptSignatureHash(),
+            ],
         );
     }
 

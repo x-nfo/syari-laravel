@@ -8,6 +8,8 @@ use App\Enums\UserRole;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\User;
+use App\Policies\RolePolicy;
+use App\Policies\UserPolicy;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Spatie\Permission\PermissionRegistrar;
@@ -125,12 +127,40 @@ class RbacService
             static fn (string $name): bool => trim($name) !== '',
         )));
 
-        if (
-            $actor !== null
-            && ! $actor->isSuperAdmin()
-            && in_array(SystemRole::SuperAdmin->value, $normalizedRoles, true)
-        ) {
-            throw new AuthorizationException('Hanya Super Admin yang dapat menetapkan role Super Admin.');
+        if ($actor !== null && ! $actor->isSuperAdmin()) {
+            if ($actor->is($target)) {
+                throw new AuthorizationException('Anda tidak dapat mengubah role akun sendiri.');
+            }
+
+            if (! UserPolicy::actorOutranksOrMatches($actor, $target)) {
+                throw new AuthorizationException('Anda tidak memiliki izin untuk mengubah role pengguna ini.');
+            }
+
+            if (in_array(SystemRole::SuperAdmin->value, $normalizedRoles, true)) {
+                throw new AuthorizationException('Hanya Super Admin yang dapat menetapkan role Super Admin.');
+            }
+
+            $roles = Role::query()
+                ->with('permissions')
+                ->whereIn('name', $normalizedRoles)
+                ->get();
+
+            if ($roles->count() !== count($normalizedRoles)) {
+                throw new AuthorizationException('Sebagian role yang dipilih tidak ditemukan.');
+            }
+
+            foreach ($roles as $role) {
+                $rolePermissions = array_values(
+                    $role->permissions
+                        ->pluck('name')
+                        ->map(static fn (mixed $value): string => (string) $value)
+                        ->all(),
+                );
+
+                if (! RolePolicy::actorHoldsAllPermissions($actor, $rolePermissions)) {
+                    throw new AuthorizationException('Anda tidak dapat menetapkan role dengan hak akses melebihi milik Anda.');
+                }
+            }
         }
 
         DB::transaction(static function () use ($target, $normalizedRoles): void {

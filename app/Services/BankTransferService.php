@@ -12,10 +12,19 @@ use DomainException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Throwable;
 
 class BankTransferService
 {
+    /** @var array<string, string> */
+    private const array ALLOWED_RECEIPT_MIMES = [
+        'image/jpeg' => 'jpg',
+        'image/png' => 'png',
+        'image/webp' => 'webp',
+        'application/pdf' => 'pdf',
+    ];
+
     public function __construct(
         private readonly OrderTransitionService $transitionService,
     ) {}
@@ -37,9 +46,19 @@ class BankTransferService
             );
         }
 
+        $mime = strtolower((string) $file->getMimeType());
+        $extension = self::ALLOWED_RECEIPT_MIMES[$mime] ?? null;
+
+        if ($extension === null) {
+            throw new DomainException(
+                $order->locale === 'en'
+                    ? 'Invalid payment receipt file format.'
+                    : 'Format file bukti pembayaran tidak diizinkan.',
+            );
+        }
+
         $targetDisk = $disk ?? MediaHelper::receiptDisk();
-        $extension = $file->getClientOriginalExtension() ?: 'jpg';
-        $filename = "{$order->code}-".now()->format('YmdHis').".{$extension}";
+        $filename = "{$order->code}-".now()->format('YmdHis').'-'.Str::lower(Str::random(12)).".{$extension}";
         $storedPath = $file->storeAs('payment-receipts', $filename, $targetDisk);
 
         if ($storedPath === false) {

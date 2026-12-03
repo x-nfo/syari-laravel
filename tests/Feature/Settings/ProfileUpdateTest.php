@@ -30,6 +30,7 @@ class ProfileUpdateTest extends TestCase
             ->patch(route('profile.update'), [
                 'name' => 'Test User',
                 'email' => 'test@example.com',
+                'current_password' => 'password',
             ]);
 
         $response
@@ -52,6 +53,7 @@ class ProfileUpdateTest extends TestCase
             ->patch(route('profile.update'), [
                 'name' => 'Test User',
                 'email' => 'Test@Example.com',
+                'current_password' => 'password',
             ])
             ->assertSessionHasNoErrors();
 
@@ -79,11 +81,32 @@ class ProfileUpdateTest extends TestCase
             ->patch(route('profile.update'), [
                 'name' => 'Test User',
                 'email' => 'Taken@Example.com',
+                'current_password' => 'password',
             ]);
 
         $response
             ->assertSessionHasErrors('email')
             ->assertRedirect(route('profile.edit'));
+    }
+
+    public function test_current_password_is_required_when_changing_email()
+    {
+        $user = User::factory()->create();
+        $originalEmail = $user->email;
+
+        $response = $this
+            ->actingAs($user)
+            ->from(route('profile.edit'))
+            ->patch(route('profile.update'), [
+                'name' => 'Test User',
+                'email' => 'changed@example.com',
+            ]);
+
+        $response
+            ->assertSessionHasErrors('current_password')
+            ->assertRedirect(route('profile.edit'));
+
+        $this->assertSame($originalEmail, $user->refresh()->email);
     }
 
     public function test_email_verification_status_is_unchanged_when_the_email_address_is_unchanged()

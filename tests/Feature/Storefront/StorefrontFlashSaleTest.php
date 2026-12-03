@@ -42,11 +42,11 @@ test('active and upcoming flash sales render on homepage, dedicated flash-sale p
         'starts_at' => now()->subHour(),
         'ends_at' => now()->addHours(4),
         'usage_limit' => 20,
-        'usage_count' => 3,
         'is_active' => true,
         'is_flash_sale' => true,
         'flash_sale_badge' => 'Payday Flash',
     ]);
+    $activeFlash->forceFill(['usage_count' => 3])->save();
 
     // Upcoming flash sale (starts tomorrow)
     Promotion::query()->create([

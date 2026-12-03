@@ -21,7 +21,13 @@ class MediaHelper
      */
     public static function receiptDisk(): string
     {
-        return (string) config('filesystems.receipt_disk', 'local');
+        $configured = (string) config('filesystems.receipt_disk', 'local');
+
+        if (app()->environment('production') && in_array($configured, ['public', 'r2'], true)) {
+            return 'local';
+        }
+
+        return $configured !== '' ? $configured : 'local';
     }
 
     public static function url(?string $path, ?string $disk = null): ?string

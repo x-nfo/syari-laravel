@@ -8,6 +8,7 @@ use App\Models\Concerns\Auditable;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
 
 /**
  * @property int $id
@@ -52,7 +53,6 @@ use Illuminate\Database\Eloquent\Model;
     'ends_at',
     'usage_limit',
     'per_customer_limit',
-    'usage_count',
     'is_active',
     'is_flash_sale',
     'flash_sale_badge',
@@ -223,36 +223,103 @@ class Promotion extends Model
         return true;
     }
 
-    public function hasCustomerReachedLimit(?string $customerEmail, ?int $userId = null): bool
+    public static function canonicalizeEmail(?string $email): string
+    {
+        $clean = strtolower(trim((string) $email));
+        if ($clean === '' || ! str_contains($clean, '@')) {
+            return $clean;
+        }
+
+        [$local, $domain] = explode('@', $clean, 2);
+        if ($domain === 'googlemail.com') {
+            $domain = 'gmail.com';
+        }
+
+        if (in_array($domain, ['gmail.com', 'outlook.com', 'hotmail.com', 'live.com', 'icloud.com', 'yahoo.com', 'proton.me', 'protonmail.com'], true)) {
+            $local = explode('+', $local, 2)[0];
+        }
+
+        if ($domain === 'gmail.com') {
+            $local = str_replace('.', '', $local);
+        }
+
+        return "{$local}@{$domain}";
+    }
+
+    public function hasCustomerReachedLimit(?string $customerEmail, ?int $userId = null, bool $forUpdate = false): bool
     {
         if ($this->per_customer_limit === null || $this->per_customer_limit <= 0) {
             return false;
         }
 
-        $normalizedEmail = $customerEmail !== null ? strtolower(trim($customerEmail)) : '';
-        if ($normalizedEmail === '' && $userId === null) {
+        $rawEmail = strtolower(trim((string) $customerEmail));
+        $canonicalEmail = self::canonicalizeEmail($customerEmail);
+
+        if ($canonicalEmail === '' && $userId === null) {
             return false;
         }
 
-        $usedCount = Order::query()
-            ->whereNotIn('state', [OrderState::Cancelled, OrderState::Refunded])
-            ->where(function ($query): void {
-                $query->where('promotion_id', $this->id)
-                    ->orWhereHas('appliedPromotions', fn ($sub) => $sub->where('promotion_id', $this->id));
-            })
-            ->where(static function ($query) use ($normalizedEmail, $userId): void {
-                if ($userId !== null && $normalizedEmail !== '') {
-                    $query->where('user_id', $userId)
-                        ->orWhereRaw('LOWER(customer_email) = ?', [$normalizedEmail]);
-                } elseif ($userId !== null) {
-                    $query->where('user_id', $userId);
-                } else {
-                    $query->whereRaw('LOWER(customer_email) = ?', [$normalizedEmail]);
-                }
-            })
-            ->count();
+        $promotionId = $this->id;
+        $excludedStates = [OrderState::Cancelled->value, OrderState::Refunded->value];
+        $emailsToMatch = array_values(array_unique(array_filter([$canonicalEmail, $rawEmail])));
 
-        return $usedCount >= $this->per_customer_limit;
+        $ledgerQuery = DB::table('promotion_usages')
+            ->join('orders', 'orders.id', '=', 'promotion_usages.order_id')
+            ->where('promotion_usages.promotion_id', $promotionId)
+            ->whereNotIn('orders.state', $excludedStates)
+            ->where(static function ($query) use ($emailsToMatch, $userId): void {
+                if ($userId !== null && $emailsToMatch !== []) {
+                    $query->where('promotion_usages.user_id', $userId)
+                        ->orWhere('orders.user_id', $userId)
+                        ->orWhereIn('promotion_usages.customer_email', $emailsToMatch);
+                } elseif ($userId !== null) {
+                    $query->where('promotion_usages.user_id', $userId)
+                        ->orWhere('orders.user_id', $userId);
+                } else {
+                    $query->whereIn('promotion_usages.customer_email', $emailsToMatch);
+                }
+            });
+
+        if ($forUpdate) {
+            $ledgerQuery->lockForUpdate();
+        }
+
+        $ledgerOrderIds = $ledgerQuery
+            ->pluck('promotion_usages.order_id')
+            ->map(static fn (mixed $id): int => (int) $id);
+
+        $directQuery = Order::query()
+            ->whereNotIn('state', [OrderState::Cancelled, OrderState::Refunded])
+            ->where(static function ($query) use ($promotionId): void {
+                $query->where('promotion_id', $promotionId)
+                    ->orWhereHas('appliedPromotions', static fn ($sub) => $sub->where('promotion_id', $promotionId));
+            })
+            ->where(static function ($query) use ($emailsToMatch, $userId): void {
+                if ($userId !== null) {
+                    $query->where('user_id', $userId);
+                    foreach ($emailsToMatch as $email) {
+                        $query->orWhereRaw('LOWER(customer_email) = ?', [$email]);
+                    }
+                } else {
+                    foreach ($emailsToMatch as $index => $email) {
+                        if ($index === 0) {
+                            $query->whereRaw('LOWER(customer_email) = ?', [$email]);
+                        } else {
+                            $query->orWhereRaw('LOWER(customer_email) = ?', [$email]);
+                        }
+                    }
+                }
+            });
+
+        if ($forUpdate) {
+            $directQuery->lockForUpdate();
+        }
+
+        $directOrderIds = $directQuery
+            ->pluck('id')
+            ->map(static fn (mixed $id): int => (int) $id);
+
+        return $ledgerOrderIds->merge($directOrderIds)->unique()->count() >= $this->per_customer_limit;
     }
 
     public function formattedValue(): string

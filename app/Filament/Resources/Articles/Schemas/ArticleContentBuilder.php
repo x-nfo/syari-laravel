@@ -13,6 +13,7 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Components\Section;
 
 /**
  * Gutenberg-style block builder for article content.
@@ -174,9 +175,9 @@ final class ArticleContentBuilder
      * One column holds either rich text or an image, chosen by a toggle so the
      * irrelevant field is never submitted.
      */
-    private static function columnSchema(string $key, string $label): \Filament\Schemas\Components\Section
+    private static function columnSchema(string $key, string $label): Section
     {
-        return \Filament\Schemas\Components\Section::make($label)
+        return Section::make($label)
             ->compact()
             ->schema([
                 Select::make("{$key}_type")

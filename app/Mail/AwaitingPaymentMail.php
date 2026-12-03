@@ -34,11 +34,13 @@ class AwaitingPaymentMail extends Mailable implements ShouldQueue
     {
         $this->order->loadMissing('items');
         $settings = SiteSetting::current();
-        $baseUrl = rtrim((string) config('app.url', 'https://karimasyari.com'), '/');
         $locale = $this->order->locale ?: 'id';
 
         $activationUrl = $this->activationToken !== null
-            ? "{$baseUrl}/{$locale}/password-reset?token=".urlencode($this->activationToken).'&email='.urlencode($this->order->customer_email)
+            ? route('password.reset', [
+                'token' => $this->activationToken,
+                'email' => $this->order->customer_email,
+            ])
             : null;
 
         return new Content(
@@ -52,7 +54,7 @@ class AwaitingPaymentMail extends Mailable implements ShouldQueue
                 'paymentExpiryHours' => $settings->payment_expiry_hours ?: 24,
                 'paymentExpiresAt' => $this->order->formattedPaymentExpiresAt(),
                 'paymentInstructions' => $settings->paymentInstructions($locale),
-                'confirmUrl' => URL::signedRoute('storefront.checkout.confirmation', ['lang' => $locale, 'orderCode' => $this->order->code]),
+                'confirmUrl' => URL::temporarySignedRoute('storefront.checkout.confirmation', now()->addDays(7), ['lang' => $locale, 'orderCode' => $this->order->code]),
                 'activationUrl' => $activationUrl,
             ],
         );

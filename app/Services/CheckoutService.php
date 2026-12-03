@@ -21,6 +21,10 @@ use Illuminate\Support\Str;
 
 class CheckoutService
 {
+    public const int MAX_ACTIVE_UNPAID_ORDERS = 3;
+
+    public const int FLASH_SALE_EXPIRY_MINUTES = 30;
+
     public function __construct(
         private readonly CartService $cartService,
         private readonly OrderCodeService $orderCodeService,
@@ -33,12 +37,18 @@ class CheckoutService
 
     private function normalizeShippingCost(Cart $cart): void
     {
+        $apiKey = trim((string) config('services.rajaongkir.api_key', ''));
+
         if (
             $cart->shipping_courier === null
             || trim((string) $cart->shipping_courier) === ''
             || $cart->shipping_service === null
             || trim((string) $cart->shipping_service) === ''
         ) {
+            if (! app()->environment('testing') || $apiKey !== '') {
+                throw new DomainException('Silakan pilih kurir dan layanan pengiriman terlebih dahulu.');
+            }
+
             return;
         }
 
@@ -47,7 +57,6 @@ class CheckoutService
             throw new DomainException('Kota tujuan pengiriman tidak valid. Silakan pilih ulang alamat pengiriman.');
         }
 
-        $apiKey = trim((string) config('services.rajaongkir.api_key', ''));
         if ($apiKey === '') {
             if (! app()->environment('testing')) {
                 throw new DomainException('Layanan ongkir belum dikonfigurasi. Silakan hubungi admin toko.');
@@ -91,23 +100,31 @@ class CheckoutService
      */
     public function placeOrder(Cart $cart, array $input, ?User $authenticatedUser = null): Order
     {
-        $customerEmail = strtolower(trim($input['customer_email']));
+        $customerEmail = $authenticatedUser !== null
+            ? strtolower(trim($authenticatedUser->email))
+            : strtolower(trim($input['customer_email']));
         $locale = $input['locale'] ?? 'id';
-        $idempotencyKey = isset($input['idempotency_key']) && trim((string) $input['idempotency_key']) !== ''
+
+        $rawIdempotencyKey = isset($input['idempotency_key']) && trim((string) $input['idempotency_key']) !== ''
             ? trim((string) $input['idempotency_key'])
+            : null;
+        $sessionScope = isset($input['session_id']) && trim((string) $input['session_id']) !== ''
+            ? trim((string) $input['session_id'])
+            : ((string) ($cart->session_id ?: "cart:{$cart->id}"));
+        $actorScope = $authenticatedUser !== null ? "u:{$authenticatedUser->id}" : "s:{$sessionScope}";
+        $idempotencyKey = $rawIdempotencyKey !== null
+            ? hash('sha256', "{$actorScope}|{$rawIdempotencyKey}")
             : null;
 
         if ($idempotencyKey !== null) {
             $existingOrder = Order::query()->where('idempotency_key', $idempotencyKey)->first();
-            if ($existingOrder !== null) {
+            if ($existingOrder !== null && $existingOrder->isOwnedBy($authenticatedUser, $input['session_id'] ?? $cart->session_id)) {
                 return $existingOrder->load('items', 'appliedPromotions');
             }
         }
 
-        $this->normalizeShippingCost($cart);
-
         try {
-            $result = DB::transaction(function () use ($cart, $input, $authenticatedUser, $customerEmail, $locale, $idempotencyKey): array {
+            $result = DB::transaction(function () use ($cart, $input, $authenticatedUser, $customerEmail, $locale, $idempotencyKey, $sessionScope): array {
                 /** @var Cart $lockedCart */
                 $lockedCart = Cart::query()->whereKey($cart->id)->lockForUpdate()->firstOrFail();
                 $lockedCart->load('items.variant.product.featuredAsset', 'items.variant.featuredAsset');
@@ -118,7 +135,7 @@ class CheckoutService
 
                 if ($idempotencyKey !== null) {
                     $existingOrder = Order::query()->where('idempotency_key', $idempotencyKey)->first();
-                    if ($existingOrder !== null) {
+                    if ($existingOrder !== null && $existingOrder->isOwnedBy($authenticatedUser, $input['session_id'] ?? $lockedCart->session_id)) {
                         return [
                             'order' => $existingOrder->load('items', 'appliedPromotions'),
                             'activation_token' => null,
@@ -126,6 +143,28 @@ class CheckoutService
                         ];
                     }
                 }
+
+                $activeUnpaidCount = Order::query()
+                    ->where('state', OrderState::AwaitingPayment)
+                    ->where(static fn ($q) => $q->whereNull('payment_expires_at')->orWhere('payment_expires_at', '>', now()))
+                    ->where(static function ($query) use ($authenticatedUser, $sessionScope, $customerEmail): void {
+                        if ($authenticatedUser !== null) {
+                            $query->where('user_id', $authenticatedUser->id);
+                        } else {
+                            $query->where('session_id', $sessionScope)
+                                ->orWhere(static fn ($sub) => $sub
+                                    ->whereNull('user_id')
+                                    ->whereRaw('LOWER(customer_email) = ?', [$customerEmail]));
+                        }
+                    })
+                    ->count();
+
+                if ($activeUnpaidCount >= self::MAX_ACTIVE_UNPAID_ORDERS) {
+                    throw new DomainException('Anda masih memiliki beberapa pesanan yang menunggu pembayaran. Silakan selesaikan atau batalkan pesanan sebelumnya.');
+                }
+
+                $this->normalizeShippingCost($lockedCart);
+                $lockedCart->refresh();
 
                 $cart = $lockedCart;
 
@@ -154,28 +193,27 @@ class CheckoutService
                     }
                 }
 
-                // Resolve or auto-create customer user for guest checkout account activation
+                // Resolve or auto-create customer user for genuinely new guest accounts only
                 $activationToken = null;
                 $customerUser = $authenticatedUser;
 
                 if ($customerUser === null) {
-                    $existingUser = User::query()->where('email', $customerEmail)->first();
+                    $existingUser = User::query()->whereRaw('LOWER(email) = ?', [$customerEmail])->first();
 
                     if ($existingUser === null) {
-                        $customerUser = User::query()->create([
+                        $customerUser = new User([
                             'name' => $input['customer_name'],
                             'first_name' => $input['customer_name'],
-                            'role' => UserRole::Customer,
                             'email' => $customerEmail,
                             'phone' => $input['customer_phone'] ?? null,
                             'locale' => $locale,
                             'password' => Str::password(32),
-                            'has_password' => false,
                         ]);
+                        $customerUser->forceFill([
+                            'role' => UserRole::Customer,
+                            'has_password' => false,
+                        ])->save();
                         $activationToken = Password::broker()->createToken($customerUser);
-                    } elseif (! $existingUser->has_password) {
-                        $customerUser = $existingUser;
-                        $activationToken = Password::broker()->createToken($existingUser);
                     } else {
                         $customerUser = null;
                     }
@@ -195,7 +233,7 @@ class CheckoutService
                         throw new DomainException('Kode kupon sudah tidak berlaku atau kuota pemakaian telah habis.');
                     }
 
-                    if ($lockedExplicitCoupon->hasCustomerReachedLimit($customerEmail, $customerUser?->id)) {
+                    if ($lockedExplicitCoupon->hasCustomerReachedLimit($customerEmail, $customerUser?->id, forUpdate: true)) {
                         throw new DomainException('Anda sudah mencapai batas pemakaian untuk kode kupon ini.');
                     }
 
@@ -240,7 +278,7 @@ class CheckoutService
                     if (
                         $lockedPromo === null
                         || ! $lockedPromo->isCurrentlyValid()
-                        || $lockedPromo->hasCustomerReachedLimit($customerEmail, $customerUser?->id)
+                        || $lockedPromo->hasCustomerReachedLimit($customerEmail, $customerUser?->id, forUpdate: true)
                     ) {
                         continue;
                     }
@@ -279,10 +317,20 @@ class CheckoutService
                     shippingCost: $summary['shipping_total'],
                 );
 
+                if ($lockedExplicitCoupon !== null) {
+                    $explicitApplied = collect($finalPromoEval['applied_promotions'])->first(
+                        static fn (array $entry): bool => $entry['promotion']->id === $lockedExplicitCoupon->id
+                            && $entry['discount_amount'] > 0,
+                    );
+
+                    if ($explicitApplied === null) {
+                        throw new DomainException('Kode kupon tidak berlaku untuk item atau metode pengiriman pada pesanan ini.');
+                    }
+                }
+
                 $appliedEntries = array_values(array_filter(
                     $finalPromoEval['applied_promotions'],
-                    static fn (array $entry): bool => $entry['discount_amount'] > 0
-                        || ($lockedExplicitCoupon !== null && $entry['promotion']->id === $lockedExplicitCoupon->id),
+                    static fn (array $entry): bool => $entry['discount_amount'] > 0,
                 ));
 
                 $appliedPromotion = $lockedExplicitCoupon ?? $finalPromoEval['promotion'];
@@ -301,6 +349,16 @@ class CheckoutService
                 $placedAt = now();
                 $expiryHours = max(1, SiteSetting::current()->payment_expiry_hours ?: 24);
                 $paymentExpiresAt = $placedAt->copy()->addHours($expiryHours);
+
+                $hasFlashSale = collect($appliedEntries)->contains(
+                    static fn (array $entry): bool => $entry['promotion']->is_flash_sale,
+                );
+                if ($hasFlashSale) {
+                    $flashDeadline = $placedAt->copy()->addMinutes(self::FLASH_SALE_EXPIRY_MINUTES);
+                    if ($flashDeadline->lessThan($paymentExpiresAt)) {
+                        $paymentExpiresAt = $flashDeadline;
+                    }
+                }
 
                 $order = Order::query()->create([
                     'code' => $this->orderCodeService->generate(),
@@ -439,7 +497,7 @@ class CheckoutService
                         $inserted = DB::table('promotion_usages')->insertOrIgnore([
                             'promotion_id' => $promoModel->id,
                             'order_id' => $order->id,
-                            'customer_email' => $customerEmail,
+                            'customer_email' => Promotion::canonicalizeEmail($customerEmail),
                             'user_id' => $customerUser?->id,
                             'created_at' => now(),
                             'updated_at' => now(),
@@ -469,7 +527,7 @@ class CheckoutService
         } catch (UniqueConstraintViolationException $exception) {
             if ($idempotencyKey !== null) {
                 $existingOrder = Order::query()->where('idempotency_key', $idempotencyKey)->first();
-                if ($existingOrder !== null) {
+                if ($existingOrder !== null && $existingOrder->isOwnedBy($authenticatedUser, $input['session_id'] ?? $cart->session_id)) {
                     return $existingOrder->load('items', 'appliedPromotions');
                 }
             }

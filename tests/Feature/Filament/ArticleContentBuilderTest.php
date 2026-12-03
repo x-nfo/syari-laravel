@@ -4,6 +4,7 @@ use App\Enums\UserRole;
 use App\Filament\Resources\Articles\Pages\EditArticle;
 use App\Models\Article;
 use App\Models\User;
+use App\Support\ContentBlocks;
 use Filament\Facades\Filament;
 use Livewire\Livewire;
 
@@ -42,6 +43,6 @@ test('saving a builder block persists json content and renders through the prese
 
     expect($article->content)->toHaveCount(2)
         ->and($article->contentBlocks())->toHaveCount(2)
-        ->and(App\Support\ContentBlocks::present($article->contentBlocks())[1]['data']['html'])
+        ->and(ContentBlocks::present($article->contentBlocks())[1]['data']['html'])
         ->toContain('<strong>tebal</strong>');
 });

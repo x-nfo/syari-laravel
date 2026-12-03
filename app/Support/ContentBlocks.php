@@ -23,7 +23,7 @@ final class ContentBlocks
     private const HEADING_LEVELS = ['h2', 'h3', 'h4'];
 
     /**
-     * @param  array<int, array<string, mixed>>|null  $blocks
+     * @param  array<array-key, mixed>|null  $blocks
      * @return array<int, array{type: string, data: array<string, mixed>}>
      */
     public static function present(?array $blocks): array

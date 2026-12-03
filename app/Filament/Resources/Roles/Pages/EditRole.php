@@ -6,6 +6,8 @@ use App\Enums\PermissionName;
 use App\Filament\Resources\Roles\RoleResource;
 use App\Filament\Resources\Roles\Schemas\RoleForm;
 use App\Models\Role;
+use App\Models\User;
+use App\Policies\RolePolicy;
 use Filament\Actions\DeleteAction;
 use Filament\Resources\Pages\EditRecord;
 use Spatie\Permission\PermissionRegistrar;
@@ -49,6 +51,12 @@ class EditRole extends EditRecord
         $this->selectedPermissions = $role->isProtectedSystemRole()
             ? PermissionName::allValues()
             : RoleForm::extractPermissionNames($data);
+
+        if (! $role->isProtectedSystemRole()) {
+            $actor = auth()->user();
+            abort_unless($actor instanceof User, 403);
+            RolePolicy::assertGrantablePermissions($actor, $this->selectedPermissions);
+        }
 
         unset($data['permission_groups']);
 

@@ -111,12 +111,13 @@ class SalesReportPage extends Page
         [$start, $end, $states] = $this->resolveFilters();
 
         $summary = $service->summary($start, $end, $states);
+        $canViewOrders = Gate::allows('viewAny', Order::class);
 
         return [
             'summary' => $summary,
             'kpis' => $this->buildKpis($summary),
             'topProducts' => $service->topProducts($start, $end, 10, $states),
-            'orders' => $service->ordersQuery($start, $end, $states)->limit(100)->get(),
+            'orders' => $canViewOrders ? $service->ordersQuery($start, $end, $states)->limit(100)->get() : collect(),
         ];
     }
 
@@ -146,8 +147,9 @@ class SalesReportPage extends Page
             Action::make('exportCsv')
                 ->label('Export CSV')
                 ->icon('heroicon-o-arrow-down-tray')
-                ->visible(static fn (): bool => Gate::allows('export', Order::class))
+                ->visible(static fn (): bool => Gate::allows('viewAny', Order::class) && Gate::allows('export', Order::class))
                 ->action(function (): StreamedResponse {
+                    Gate::authorize('viewAny', Order::class);
                     Gate::authorize('export', Order::class);
 
                     $service = app(SalesReportService::class);

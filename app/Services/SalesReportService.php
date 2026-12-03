@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\OrderState;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Services\Catalog\ProductSpreadsheetSchema;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
@@ -175,15 +176,15 @@ class SalesReportService
                     : ($order->tax_inclusive ? 'inclusive' : 'exclusive');
 
                 $rows[] = [
-                    $order->code,
+                    (string) ProductSpreadsheetSchema::sanitizeExportCell($order->code),
                     $order->placed_at?->setTimezone(self::TIMEZONE)->format('Y-m-d H:i:s') ?? '',
-                    $order->customer_name,
-                    $order->customer_email,
-                    $order->customer_phone ?? '',
+                    (string) ProductSpreadsheetSchema::sanitizeExportCell($order->customer_name),
+                    (string) ProductSpreadsheetSchema::sanitizeExportCell($order->customer_email),
+                    (string) ProductSpreadsheetSchema::sanitizeExportCell($order->customer_phone ?? ''),
                     $order->state->value,
-                    $order->shipping_courier ?? '',
-                    $order->shipping_service ?? '',
-                    $order->shipping_tracking_number ?? '',
+                    (string) ProductSpreadsheetSchema::sanitizeExportCell($order->shipping_courier ?? ''),
+                    (string) ProductSpreadsheetSchema::sanitizeExportCell($order->shipping_service ?? ''),
+                    (string) ProductSpreadsheetSchema::sanitizeExportCell($order->shipping_tracking_number ?? ''),
                     $order->subtotal,
                     $order->discount_total,
                     $order->shipping_total,

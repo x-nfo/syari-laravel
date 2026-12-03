@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Orders\Pages;
 use App\Filament\Pages\SalesReportPage;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Models\Order;
+use App\Services\Catalog\ProductSpreadsheetSchema;
 use Filament\Actions\Action;
 use Filament\Resources\Pages\ListRecords;
 use Illuminate\Support\Facades\Gate;
@@ -48,15 +49,15 @@ class ListOrders extends ListRecords
                                         : ($order->tax_inclusive ? 'inclusive' : 'exclusive');
 
                                     fputcsv($handle, [
-                                        $order->code,
+                                        (string) ProductSpreadsheetSchema::sanitizeExportCell($order->code),
                                         $order->placed_at?->setTimezone('Asia/Jakarta')->format('Y-m-d H:i:s') ?? '',
-                                        $order->customer_name,
-                                        $order->customer_email,
-                                        $order->customer_phone ?? '',
+                                        (string) ProductSpreadsheetSchema::sanitizeExportCell($order->customer_name),
+                                        (string) ProductSpreadsheetSchema::sanitizeExportCell($order->customer_email),
+                                        (string) ProductSpreadsheetSchema::sanitizeExportCell($order->customer_phone ?? ''),
                                         $order->state->value,
-                                        $order->shipping_courier ?? '',
-                                        $order->shipping_service ?? '',
-                                        $order->shipping_tracking_number ?? '',
+                                        (string) ProductSpreadsheetSchema::sanitizeExportCell($order->shipping_courier ?? ''),
+                                        (string) ProductSpreadsheetSchema::sanitizeExportCell($order->shipping_service ?? ''),
+                                        (string) ProductSpreadsheetSchema::sanitizeExportCell($order->shipping_tracking_number ?? ''),
                                         $order->subtotal,
                                         $order->discount_total,
                                         $order->shipping_total,

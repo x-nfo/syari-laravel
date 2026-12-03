@@ -27,6 +27,7 @@ use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 
 class ProductForm
@@ -251,10 +252,21 @@ class ProductForm
                                                             ->options(static fn (): array => ColorSwatchForm::swatchSelectOptions())
                                                             ->createOptionForm(ColorSwatchForm::quickCreateFields($disk))
                                                             ->createOptionUsing(static function (array $data): int {
+                                                                Gate::authorize('create', ColorSwatch::class);
+
                                                                 $name = trim((string) $data['name']);
+                                                                $code = Str::slug($name);
+                                                                $existing = ColorSwatch::query()->where('code', $code)->first();
+
+                                                                if ($existing !== null) {
+                                                                    if (! Gate::allows('update', $existing)) {
+                                                                        return $existing->id;
+                                                                    }
+                                                                }
+
                                                                 $colors = ColorSwatch::normalizeColors($data['colors'] ?? [], (string) ($data['hex'] ?? '#4A201E'));
                                                                 $swatch = ColorSwatch::query()->updateOrCreate(
-                                                                    ['code' => Str::slug($name)],
+                                                                    ['code' => $code],
                                                                     [
                                                                         'name' => $name,
                                                                         'hex' => $colors[0],
