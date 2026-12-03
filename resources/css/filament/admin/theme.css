@@ -1,0 +1,389 @@
+@import url('https://fonts.bunny.net/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap');
+@import '../../../../vendor/filament/filament/resources/css/theme.css';
+
+@source '../../../../app/Filament/**/*';
+@source '../../../../resources/views/filament/**/*';
+
+/* ==========================================================================
+   Veloce.Admin — design tokens
+   Slate ink and actions, Pink used only as a secondary accent.
+   ========================================================================== */
+
+:root {
+    --veloce-canvas: #f8fafc;
+    --veloce-surface: #ffffff;
+    --veloce-field: #ffffff;
+    --veloce-border: rgb(226 232 240 / 0.8);
+    --veloce-border-strong: rgb(203 213 225 / 0.9);
+    --veloce-text: #0f172a;
+    --veloce-text-muted: #64748b;
+    --veloce-accent: #ec4899;
+    --veloce-accent-soft: rgb(236 72 153 / 0.1);
+    --veloce-accent-ring: rgb(236 72 153 / 0.35);
+    --veloce-row-hover: rgb(15 23 42 / 0.035);
+    --veloce-shadow: 0 4px 20px -2px rgb(15 23 42 / 0.04);
+    --veloce-shadow-hover: 0 16px 32px -12px rgb(15 23 42 / 0.12);
+    --veloce-radius-card: 1rem;
+    --veloce-radius-control: 0.75rem;
+    --veloce-font-heading:
+        'Plus Jakarta Sans', 'Inter Variable', ui-sans-serif, system-ui,
+        sans-serif;
+}
+
+html.dark {
+    --veloce-canvas: #0b0f19;
+    --veloce-surface: #111827;
+    --veloce-field: #0f172a;
+    --veloce-border: rgb(30 41 59 / 0.8);
+    --veloce-border-strong: rgb(51 65 85 / 0.9);
+    --veloce-text: #f8fafc;
+    --veloce-text-muted: #94a3b8;
+    --veloce-accent: #f472b6;
+    --veloce-accent-soft: rgb(244 114 182 / 0.14);
+    --veloce-accent-ring: rgb(244 114 182 / 0.4);
+    --veloce-row-hover: rgb(244 114 182 / 0.05);
+    --veloce-shadow: 0 4px 20px -2px rgb(0 0 0 / 0.35);
+    --veloce-shadow-hover: 0 18px 40px -16px rgb(0 0 0 / 0.65);
+
+    /* Land Filament's dark neutrals on the exact canvas and surface colors. */
+    --gray-950: #0b0f19;
+    --gray-900: #111827;
+    --gray-800: #1e293b;
+
+    /* Primary CTA lifts off the near-black canvas in dark mode. */
+    --primary-500: #334155;
+    --primary-600: #1e293b;
+}
+
+/* ==========================================================================
+   Brand logo
+   ========================================================================== */
+
+.veloce-brand {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    height: 100%;
+    min-width: 0;
+}
+
+.veloce-brand-mark {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 0.625rem;
+    background-color: #0f172a;
+    color: #ffffff;
+    font-family: var(--veloce-font-heading);
+    font-size: 0.875rem;
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: -0.03em;
+    box-shadow: 0 6px 16px -6px rgb(15 23 42 / 0.45);
+}
+
+html.dark .veloce-brand-mark {
+    background-color: #1e293b;
+    box-shadow: 0 6px 16px -6px rgb(0 0 0 / 0.6);
+}
+
+.veloce-brand-name {
+    display: flex;
+    align-items: baseline;
+    min-width: 0;
+    font-family: var(--veloce-font-heading);
+    font-size: 1.0625rem;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: -0.03em;
+    white-space: nowrap;
+    color: var(--veloce-text);
+}
+
+.veloce-brand-suffix {
+    margin-inline-start: 0.25rem;
+    font-weight: 500;
+    color: var(--veloce-text-muted);
+}
+
+.veloce-brand-dot {
+    margin-inline-start: 0.05rem;
+    font-weight: 800;
+    color: var(--veloce-accent);
+}
+
+/* ==========================================================================
+   Layout: canvas, sidebar, topbar
+   ========================================================================== */
+
+.fi-body {
+    background-color: var(--veloce-canvas);
+}
+
+.fi-sidebar {
+    background-color: var(--veloce-surface);
+    border-inline-end: 1px solid var(--veloce-border);
+}
+
+.fi-sidebar-nav {
+    padding: 1.25rem 1rem 1rem;
+}
+
+.fi-sidebar-header {
+    background-color: transparent;
+}
+
+.fi-topbar {
+    background-color: var(--veloce-surface);
+    background-color: color-mix(
+        in srgb,
+        var(--veloce-surface) 78%,
+        transparent
+    );
+    -webkit-backdrop-filter: blur(12px) saturate(140%);
+    backdrop-filter: blur(12px) saturate(140%);
+    border-bottom: 1px solid var(--veloce-border);
+    box-shadow: none;
+}
+
+.fi-topbar-item-label,
+.fi-sidebar-item-label {
+    letter-spacing: -0.01em;
+}
+
+/* Active navigation: navy pill, Pink icon and marker, white label. */
+.fi-sidebar-item.fi-active > .fi-sidebar-item-btn,
+.fi-sidebar-item.fi-active > .fi-sidebar-item-btn:hover {
+    background-color: #0f172a;
+    color: #ffffff;
+    padding-inline-end: 1.5rem;
+}
+
+.fi-sidebar-item.fi-active > .fi-sidebar-item-btn .fi-sidebar-item-label,
+.fi-sidebar-item.fi-active > .fi-sidebar-item-btn:hover .fi-sidebar-item-label {
+    color: #ffffff;
+}
+
+.fi-sidebar-item.fi-active > .fi-sidebar-item-btn .fi-sidebar-item-icon,
+.fi-sidebar-item.fi-active > .fi-sidebar-item-btn:hover .fi-sidebar-item-icon {
+    color: var(--veloce-accent);
+}
+
+.fi-sidebar-item.fi-active > .fi-sidebar-item-btn::before {
+    content: '';
+    position: absolute;
+    inset-inline-end: 0.5rem;
+    top: 50%;
+    translate: 0 -50%;
+    width: 0.375rem;
+    height: 0.375rem;
+    border-radius: 9999px;
+    background-color: var(--veloce-accent);
+}
+
+.fi-sidebar-item-btn,
+.fi-sidebar-group-dropdown-trigger-btn,
+.fi-sidebar-database-notifications-btn {
+    border-radius: var(--veloce-radius-control);
+    transition:
+        background-color 0.15s ease,
+        color 0.15s ease;
+}
+
+.fi-sidebar-group-label {
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--veloce-text-muted);
+}
+
+/* ==========================================================================
+   Cards, tables, widgets
+   ========================================================================== */
+
+.fi-section:not(.fi-section-not-contained):not(.fi-aside):not(.fi-secondary),
+.fi-section.fi-aside:not(.fi-secondary) > .fi-section-content-ctn,
+.fi-ta-ctn,
+.fi-wi-stats-overview-stat {
+    background-color: var(--veloce-surface);
+    border: 1px solid var(--veloce-border);
+    border-radius: var(--veloce-radius-card);
+    box-shadow: var(--veloce-shadow);
+}
+
+.fi-wi-stats-overview-stat,
+.fi-page-dashboard .fi-wi-chart .fi-section {
+    transition:
+        transform 0.18s ease,
+        box-shadow 0.18s ease,
+        border-color 0.18s ease;
+}
+
+.fi-wi-stats-overview-stat:hover,
+.fi-page-dashboard .fi-wi-chart .fi-section:hover {
+    transform: translateY(-2px);
+    border-color: var(--veloce-border-strong);
+    box-shadow: var(--veloce-shadow-hover);
+}
+
+.fi-wi-stats-overview-stat-label {
+    color: var(--veloce-text-muted);
+    font-weight: 500;
+    letter-spacing: 0.01em;
+}
+
+.fi-wi-stats-overview-stat-value {
+    font-family: var(--veloce-font-heading);
+    font-size: 1.75rem;
+    font-weight: 700;
+    letter-spacing: -0.035em;
+    color: var(--veloce-text);
+}
+
+.fi-header-heading,
+.fi-section-header-heading {
+    font-family: var(--veloce-font-heading);
+    font-weight: 700;
+    letter-spacing: -0.03em;
+}
+
+.fi-header-subheading,
+.fi-section-header-description {
+    color: var(--veloce-text-muted);
+}
+
+/* Tables */
+.fi-ta-header-cell {
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--veloce-text-muted);
+}
+
+.fi-ta-row {
+    transition: background-color 0.12s ease;
+}
+
+.fi-ta-row:hover {
+    background-color: var(--veloce-row-hover);
+}
+
+/* Status dots stay inside table cells so dense layouts keep their rhythm. */
+.fi-ta-cell .fi-badge.fi-color:not(:has(.fi-icon))::before {
+    content: '';
+    flex-shrink: 0;
+    width: 0.375rem;
+    height: 0.375rem;
+    border-radius: 9999px;
+    background-color: currentColor;
+}
+
+.fi-badge {
+    border-radius: 9999px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+}
+
+/* Sidebar count badges: solid Pink with white numbers. */
+.fi-sidebar-item-badge-ctn .fi-badge {
+    background-color: #ec4899;
+    color: #ffffff;
+    box-shadow: none;
+}
+
+/* ==========================================================================
+   Controls
+   ========================================================================== */
+
+.fi-btn,
+.fi-icon-btn {
+    border-radius: var(--veloce-radius-control);
+}
+
+/* Filled primary buttons: white label, Pink icon. Outlined variants keep dark text. */
+.fi-btn.fi-color-primary:not(.fi-outlined) {
+    color: #ffffff;
+}
+
+.fi-btn.fi-color-primary:not(.fi-outlined) .fi-icon {
+    color: var(--veloce-accent);
+}
+
+.fi-input-wrp {
+    border-radius: var(--veloce-radius-control);
+}
+
+.fi-input-wrp:not(.fi-disabled) {
+    background-color: var(--veloce-field);
+    box-shadow: 0 0 0 1px var(--veloce-border-strong);
+}
+
+.fi-input-wrp:not(.fi-disabled):not(
+        :has(.fi-input-wrp-actions :focus)
+    ):focus-within {
+    box-shadow:
+        0 0 0 1px var(--veloce-accent),
+        0 0 0 4px var(--veloce-accent-ring);
+}
+
+.fi-input-wrp.fi-invalid:not(.fi-disabled) {
+    box-shadow: 0 0 0 1px #ef4444;
+}
+
+.fi-input-wrp.fi-invalid:not(.fi-disabled):focus-within {
+    box-shadow:
+        0 0 0 1px #ef4444,
+        0 0 0 4px rgb(239 68 68 / 0.18);
+}
+
+.fi-modal-window {
+    border-radius: var(--veloce-radius-card);
+}
+
+/* ==========================================================================
+   Scrollbars (Pink on hover only)
+   ========================================================================== */
+
+.fi-sidebar-nav,
+.fi-ta-content,
+.fi-modal-window {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(148 163 184 / 0.45) transparent;
+}
+
+.fi-sidebar-nav::-webkit-scrollbar,
+.fi-ta-content::-webkit-scrollbar,
+.fi-modal-window::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+
+.fi-sidebar-nav::-webkit-scrollbar-track,
+.fi-ta-content::-webkit-scrollbar-track,
+.fi-modal-window::-webkit-scrollbar-track {
+    background-color: transparent;
+}
+
+.fi-sidebar-nav::-webkit-scrollbar-thumb,
+.fi-ta-content::-webkit-scrollbar-thumb,
+.fi-modal-window::-webkit-scrollbar-thumb {
+    background-color: rgb(148 163 184 / 0.4);
+    border-radius: 9999px;
+}
+
+.fi-sidebar-nav::-webkit-scrollbar-thumb:hover,
+.fi-ta-content::-webkit-scrollbar-thumb:hover,
+.fi-modal-window::-webkit-scrollbar-thumb:hover {
+    background-color: var(--veloce-accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .fi-wi-stats-overview-stat:hover,
+    .fi-page-dashboard .fi-wi-chart .fi-section:hover {
+        transform: none;
+    }
+}
