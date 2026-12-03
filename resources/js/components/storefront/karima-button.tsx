@@ -1,7 +1,7 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 
 interface KarimaButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-    variant?: 'primary' | 'outline';
+    variant?: 'primary' | 'outline' | 'danger';
     children: ReactNode;
 }
 
@@ -14,7 +14,9 @@ export function KarimaButton({
     const variantClass =
         variant === 'primary'
             ? 'border-karima-brand bg-karima-brand text-white hover:border-karima-accent hover:bg-karima-accent'
-            : 'border-karima-brand/25 bg-white text-karima-brand hover:border-karima-brand hover:bg-karima-base';
+            : variant === 'danger'
+              ? 'border-red-600 bg-red-600 text-white hover:border-red-700 hover:bg-red-700'
+              : 'border-karima-brand/25 bg-white text-karima-brand hover:border-karima-brand hover:bg-karima-base';
 
     return (
         <button

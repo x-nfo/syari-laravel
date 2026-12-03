@@ -87,6 +87,15 @@ Route::prefix('{lang}')
             Route::get('/', [AccountController::class, 'index'])->name('storefront.account');
             Route::get('/history', [AccountController::class, 'history'])->name('storefront.account.history');
             Route::get('/wishlist', [AccountController::class, 'wishlist'])->name('storefront.account.wishlist');
+
+            Route::patch('/profile', [AccountController::class, 'updateProfile'])->name('storefront.account.profile.update');
+            Route::patch('/email', [AccountController::class, 'updateEmail'])->name('storefront.account.email.update');
+            Route::put('/password', [AccountController::class, 'updatePassword'])->name('storefront.account.password.update');
+
+            Route::post('/addresses', [AccountController::class, 'storeAddress'])->name('storefront.account.addresses.store');
+            Route::patch('/addresses/{address}', [AccountController::class, 'updateAddress'])->name('storefront.account.addresses.update');
+            Route::delete('/addresses/{address}', [AccountController::class, 'destroyAddress'])->name('storefront.account.addresses.destroy');
+            Route::patch('/addresses/{address}/default', [AccountController::class, 'setDefaultAddress'])->name('storefront.account.addresses.default');
         });
 
         // Legacy auth URL aliases -> Fortify

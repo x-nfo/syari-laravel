@@ -3,11 +3,15 @@
 namespace App\Http\Controllers\Storefront;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Settings\PasswordUpdateRequest;
+use App\Models\Address;
 use App\Models\Order;
 use App\Models\WishlistItem;
 use App\Services\PromotionService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -22,10 +26,182 @@ class AccountController extends Controller
         $user = $request->user();
         abort_if($user === null, 403);
 
+        $addresses = $user->addresses()
+            ->orderByDesc('is_default_shipping')
+            ->orderByDesc('is_default_billing')
+            ->latest('id')
+            ->get()
+            ->map(static fn (Address $address): array => [
+                'id' => $address->id,
+                'full_name' => $address->full_name,
+                'phone' => $address->phone,
+                'street_line1' => $address->street_line1,
+                'street_line2' => $address->street_line2,
+                'city' => $address->city,
+                'province' => $address->province,
+                'postal_code' => $address->postal_code,
+                'country_code' => $address->country_code,
+                'is_default_shipping' => $address->is_default_shipping,
+                'is_default_billing' => $address->is_default_billing,
+            ])
+            ->all();
+
         return Inertia::render('storefront/account', [
             'tab' => 'profile',
             'orders' => [],
             'wishlist' => [],
+            'addresses' => $addresses,
+        ]);
+    }
+
+    public function updateProfile(Request $request, string $lang): RedirectResponse
+    {
+        $user = $request->user();
+        abort_if($user === null, 403);
+
+        $validated = $request->validate([
+            'first_name' => ['required', 'string', 'max:255'],
+            'last_name' => ['required', 'string', 'max:255'],
+            'phone' => ['nullable', 'string', 'max:32'],
+        ]);
+
+        $firstName = trim($validated['first_name']);
+        $lastName = trim($validated['last_name']);
+
+        $user->update([
+            'first_name' => $firstName,
+            'last_name' => $lastName,
+            'name' => trim("{$firstName} {$lastName}"),
+            'phone' => $validated['phone'] ?? null,
+        ]);
+
+        return back()->with('success', $lang === 'en' ? 'Profile updated.' : 'Profil berhasil diperbarui.');
+    }
+
+    public function updateEmail(Request $request, string $lang): RedirectResponse
+    {
+        $user = $request->user();
+        abort_if($user === null, 403);
+
+        $validated = $request->validate([
+            'email' => [
+                'required',
+                'string',
+                'email',
+                'max:255',
+                Rule::unique('users', 'email')->ignore($user->id),
+            ],
+            'current_password' => ['required', 'string', 'current_password'],
+        ]);
+
+        if (strcasecmp($validated['email'], $user->email) !== 0) {
+            $user->email = $validated['email'];
+            $user->email_verified_at = null;
+            $user->save();
+
+            $user->sendEmailVerificationNotification();
+        }
+
+        return back()->with('success', $lang === 'en' ? 'Email address updated. Please check your inbox to verify it.' : 'Alamat email diperbarui. Silakan cek kotak masuk untuk verifikasi.');
+    }
+
+    public function updatePassword(PasswordUpdateRequest $request, string $lang): RedirectResponse
+    {
+        $user = $request->user();
+        abort_if($user === null, 403);
+
+        $user->update([
+            'password' => $request->validated('password'),
+        ]);
+
+        return back()->with('success', $lang === 'en' ? 'Password updated.' : 'Password berhasil diperbarui.');
+    }
+
+    public function storeAddress(Request $request, string $lang): RedirectResponse
+    {
+        $user = $request->user();
+        abort_if($user === null, 403);
+
+        $validated = $this->validateAddress($request);
+
+        $user->addresses()->create([
+            ...$validated,
+            'country_code' => 'ID',
+            'is_default_shipping' => ! $user->addresses()->where('is_default_shipping', true)->exists(),
+            'is_default_billing' => ! $user->addresses()->where('is_default_billing', true)->exists(),
+        ]);
+
+        return back()->with('success', $lang === 'en' ? 'Address added.' : 'Alamat berhasil ditambahkan.');
+    }
+
+    public function updateAddress(Request $request, string $lang, Address $address): RedirectResponse
+    {
+        $user = $request->user();
+        abort_if($user === null, 403);
+        abort_unless($address->user_id === $user->id, 404);
+
+        $address->update($this->validateAddress($request));
+
+        return back()->with('success', $lang === 'en' ? 'Address updated.' : 'Alamat berhasil diperbarui.');
+    }
+
+    public function destroyAddress(Request $request, string $lang, Address $address): RedirectResponse
+    {
+        $user = $request->user();
+        abort_if($user === null, 403);
+        abort_unless($address->user_id === $user->id, 404);
+
+        $shippingDefault = $address->is_default_shipping;
+        $billingDefault = $address->is_default_billing;
+        $address->delete();
+
+        if ($shippingDefault || $billingDefault) {
+            $replacement = $user->addresses()->latest('id')->first();
+
+            if ($replacement !== null) {
+                $replacement->update([
+                    'is_default_shipping' => $shippingDefault,
+                    'is_default_billing' => $billingDefault,
+                ]);
+            }
+        }
+
+        return back()->with('success', $lang === 'en' ? 'Address removed.' : 'Alamat berhasil dihapus.');
+    }
+
+    public function setDefaultAddress(Request $request, string $lang, Address $address): RedirectResponse
+    {
+        $user = $request->user();
+        abort_if($user === null, 403);
+        abort_unless($address->user_id === $user->id, 404);
+
+        $validated = $request->validate([
+            'type' => ['required', 'string', Rule::in(['shipping', 'billing'])],
+        ]);
+
+        $column = $validated['type'] === 'shipping' ? 'is_default_shipping' : 'is_default_billing';
+
+        DB::transaction(function () use ($user, $address, $column): void {
+            $user->addresses()->where($column, true)->update([$column => false]);
+            $address->update([$column => true]);
+        });
+
+        return back()->with('success', $lang === 'en' ? 'Default address updated.' : 'Alamat utama berhasil diperbarui.');
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function validateAddress(Request $request): array
+    {
+        return $request->validate([
+            'full_name' => ['required', 'string', 'max:120'],
+            'phone' => ['nullable', 'string', 'max:32'],
+            'street_line1' => ['required', 'string', 'max:255'],
+            'street_line2' => ['nullable', 'string', 'max:255'],
+            'city' => ['required', 'string', 'max:120'],
+            'province' => ['nullable', 'string', 'max:120'],
+            'postal_code' => ['nullable', 'string', 'max:20'],
         ]);
     }
 
