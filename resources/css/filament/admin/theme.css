@@ -115,6 +115,44 @@ html.dark .veloce-brand-mark {
 }
 
 /* ==========================================================================
+   Auth pages: brand logo above the login card
+   ========================================================================== */
+
+.veloce-auth-logo {
+    display: flex;
+    justify-content: center;
+    margin-bottom: 1.5rem;
+}
+
+.veloce-auth-logo img {
+    height: 4rem;
+    width: auto;
+}
+
+html.dark .veloce-auth-logo-light,
+html:not(.dark) .veloce-auth-logo-dark {
+    display: none;
+}
+
+/* The logo now lives outside the card, so drop the duplicate in the header. */
+.fi-simple-header .fi-logo {
+    display: none;
+}
+
+/* Center the logo and card as one block instead of centering the card alone. */
+.fi-simple-layout:has(.veloce-auth-logo) {
+    justify-content: center;
+}
+
+.fi-simple-layout:has(.veloce-auth-logo) .fi-simple-main-ctn {
+    flex-grow: 0;
+}
+
+.fi-simple-layout:has(.veloce-auth-logo) .fi-simple-main {
+    margin-block: 0;
+}
+
+/* ==========================================================================
    Layout: canvas, sidebar, topbar
    ========================================================================== */
 
