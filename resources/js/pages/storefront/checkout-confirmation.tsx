@@ -1,6 +1,6 @@
 import { Head, router, useForm, usePage } from '@inertiajs/react';
-import { Clock } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { Clock, Upload } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
     formatIdr,
     formatTaxRate,
@@ -109,12 +109,27 @@ function formatRemainingTime(ms: number, locale: string): string {
     return clock;
 }
 
+function formatBytes(bytes: number): string {
+    if (bytes < 1024) {
+        return `${bytes} B`;
+    }
+
+    if (bytes < 1024 * 1024) {
+        return `${Math.round(bytes / 1024)} KB`;
+    }
+
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export default function CheckoutConfirmation({
     order,
     isSuccessView = false,
 }: ConfirmationProps) {
     const { locale, siteSettings } = usePage<StorefrontSharedProps>().props;
     const receiptForm = useForm<{ receipt: File | null }>({ receipt: null });
+    const receiptInputRef = useRef<HTMLInputElement>(null);
+    const [receiptPreview, setReceiptPreview] = useState<string | null>(null);
+    const receiptFile = receiptForm.data.receipt;
 
     const isAwaitingPayment = order.state === 'awaiting_payment';
     const isPaymentSubmitted = order.state === 'payment_submitted';
@@ -160,10 +175,32 @@ export default function CheckoutConfirmation({
         return () => window.clearInterval(timer);
     }, [isAwaitingPayment, order.payment_expires_at_iso]);
 
+    useEffect(() => {
+        if (!receiptFile || !receiptFile.type.startsWith('image/')) {
+            setReceiptPreview(null);
+
+            return;
+        }
+
+        const url = URL.createObjectURL(receiptFile);
+        setReceiptPreview(url);
+
+        return () => URL.revokeObjectURL(url);
+    }, [receiptFile]);
+
     const isDeadlineExpired =
         isAwaitingPayment &&
         (Boolean(order.is_payment_expired) ||
             (remainingMs !== null && remainingMs <= 0));
+
+    function clearReceipt() {
+        receiptForm.setData('receipt', null);
+        receiptForm.clearErrors('receipt');
+
+        if (receiptInputRef.current) {
+            receiptInputRef.current.value = '';
+        }
+    }
 
     function submitReceipt(e: FormEvent) {
         e.preventDefault();
@@ -578,6 +615,8 @@ export default function CheckoutConfirmation({
                                       : 'Unggah Bukti Transfer'}
                             </h2>
                             <input
+                                ref={receiptInputRef}
+                                id="receipt-upload"
                                 type="file"
                                 accept="image/*,.pdf"
                                 required
@@ -587,8 +626,64 @@ export default function CheckoutConfirmation({
                                         e.target.files?.[0] ?? null,
                                     )
                                 }
-                                className="mt-4 block w-full text-sm"
+                                className="sr-only"
                             />
+                            <label
+                                htmlFor="receipt-upload"
+                                className={`mt-4 flex cursor-pointer flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed px-4 py-8 text-center transition-colors ${
+                                    receiptFile
+                                        ? 'border-karima-brand bg-karima-base/40'
+                                        : 'border-karima-base hover:border-karima-brand hover:bg-karima-base/40'
+                                }`}
+                            >
+                                {receiptPreview ? (
+                                    <img
+                                        src={receiptPreview}
+                                        alt={
+                                            locale === 'en'
+                                                ? 'Receipt preview'
+                                                : 'Pratinjau bukti transfer'
+                                        }
+                                        className="max-h-40 rounded object-contain"
+                                    />
+                                ) : (
+                                    <Upload
+                                        aria-hidden="true"
+                                        className="h-7 w-7 text-karima-brand"
+                                    />
+                                )}
+                                {receiptFile ? (
+                                    <span className="text-xs font-semibold text-karima-ink/80">
+                                        {receiptFile.name}
+                                        <span className="block text-[11px] font-normal text-karima-ink/50">
+                                            {formatBytes(receiptFile.size)} •{' '}
+                                            {locale === 'en'
+                                                ? 'click to replace'
+                                                : 'klik untuk ganti'}
+                                        </span>
+                                    </span>
+                                ) : (
+                                    <span className="text-sm text-karima-ink/70">
+                                        {locale === 'en'
+                                            ? 'Click to choose an image or PDF'
+                                            : 'Klik untuk pilih gambar atau PDF'}
+                                        <span className="mt-1 block text-[11px] text-karima-ink/45">
+                                            JPG, PNG, WEBP, PDF
+                                        </span>
+                                    </span>
+                                )}
+                            </label>
+                            {receiptFile && (
+                                <button
+                                    type="button"
+                                    onClick={clearReceipt}
+                                    className="mt-2 text-xs text-red-600 underline hover:text-red-800"
+                                >
+                                    {locale === 'en'
+                                        ? 'Remove file'
+                                        : 'Hapus berkas'}
+                                </button>
+                            )}
                             {receiptForm.errors.receipt && (
                                 <p className="mt-2 text-xs text-red-600">
                                     {receiptForm.errors.receipt}
