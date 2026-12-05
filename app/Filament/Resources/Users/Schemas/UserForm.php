@@ -59,7 +59,7 @@ class UserForm
                 ]),
 
             Section::make('Role & Hak Akses (RBAC)')
-                ->description('Tetapkan satu atau lebih role RBAC untuk staf admin. Biarkan kosong jika akun ini hanya pelanggan storefront.')
+                ->description('Tetapkan satu atau lebih role RBAC untuk staf. Mengosongkan semua role menurunkan akun menjadi pelanggan storefront tanpa akses panel.')
                 ->columnSpanFull()
                 ->visible(static fn (?User $record): bool => Gate::allows('assignRoles', $record ?? User::class))
                 ->schema([
@@ -67,6 +67,10 @@ class UserForm
                         ->label('Role RBAC Aktif')
                         ->options(static fn (): array => self::assignableRoleOptions())
                         ->descriptions(static fn (): array => self::assignableRoleDescriptions())
+                        ->required(static fn (string $operation): bool => $operation === 'create')
+                        ->validationMessages([
+                            'required' => 'Pilih minimal satu role RBAC agar akun staf dapat mengakses panel.',
+                        ])
                         ->columns(2),
                 ]),
         ]);

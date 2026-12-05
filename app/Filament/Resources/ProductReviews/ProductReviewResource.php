@@ -30,7 +30,7 @@ class ProductReviewResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Ulasan Produk';
 
-    protected static ?int $navigationSort = 1;
+    protected static ?int $navigationSort = 2;
 
     public static function getNavigationBadge(): ?string
     {

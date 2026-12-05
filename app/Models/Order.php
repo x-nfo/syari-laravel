@@ -172,6 +172,26 @@ class Order extends Model
         return $this->belongsTo(User::class);
     }
 
+    public function hasBuyer(): bool
+    {
+        return $this->user_id !== null;
+    }
+
+    public function isGuestOrder(): bool
+    {
+        return $this->user_id === null;
+    }
+
+    /**
+     * Saved addresses belonging to this order's buyer account.
+     *
+     * @return HasMany<Address, $this>
+     */
+    public function buyerAddresses(): HasMany
+    {
+        return $this->hasMany(Address::class, 'user_id', 'user_id');
+    }
+
     /**
      * @return BelongsTo<Promotion, $this>
      */

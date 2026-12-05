@@ -158,7 +158,7 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
     Route::inertia('dashboard', 'dashboard')->name('dashboard');
 });
 
-Route::middleware(['auth'])->prefix('admin/catalog-transfers')->name('admin.catalog-transfers.')->group(function (): void {
+Route::middleware(['auth:web'])->prefix('admin/catalog-transfers')->name('admin.catalog-transfers.')->group(function (): void {
     Route::get('/template', [CatalogTransferDownloadController::class, 'template'])
         ->name('template');
     Route::get('/{transfer}/download/{kind?}', [CatalogTransferDownloadController::class, 'download'])

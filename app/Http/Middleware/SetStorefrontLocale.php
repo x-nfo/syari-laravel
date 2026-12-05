@@ -19,7 +19,8 @@ class SetStorefrontLocale
         URL::defaults(['lang' => $locale]);
 
         $settings = SiteSetting::current();
-        $isAdmin = $request->user()?->isAdmin() ?? false;
+        $isAdmin = ($request->user()?->isAdmin() ?? false)
+            || ($request->user('web')?->isAdmin() ?? false);
 
         if (
             $settings->under_construction

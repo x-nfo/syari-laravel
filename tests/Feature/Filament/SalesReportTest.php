@@ -39,7 +39,7 @@ test('customers without revenue permission cannot access the sales report page',
 
     $this->actingAs($customer)
         ->get(SalesReportPage::getUrl())
-        ->assertForbidden();
+        ->assertRedirect('/admin/login');
 });
 
 test('admins with revenue permission can access the sales report page', function (): void {
@@ -119,7 +119,7 @@ test('sales report page reacts to the active date filters', function (): void {
         'placed_at' => CarbonImmutable::parse('2026-02-15 10:00:00', 'Asia/Jakarta'),
     ]);
 
-    Livewire::actingAs($admin)
+    Livewire::actingAs($admin, 'web')
         ->test(SalesReportPage::class)
         ->fillForm([
             'start_date' => '2026-02-01',

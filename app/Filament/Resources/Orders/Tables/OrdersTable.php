@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Orders\Tables;
 
 use App\Enums\OrderState;
+use App\Enums\UserRole;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\BankTransferService;
@@ -18,6 +19,7 @@ use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Gate;
 
 class OrdersTable
@@ -25,6 +27,7 @@ class OrdersTable
     public static function configure(Table $table): Table
     {
         return $table
+            ->modifyQueryUsing(static fn (Builder $query): Builder => $query->with(['user']))
             ->defaultSort('created_at', 'desc')
             ->columns([
                 TextColumn::make('code')
@@ -38,6 +41,13 @@ class OrdersTable
                 TextColumn::make('customer_email')
                     ->label('Email')
                     ->searchable()
+                    ->toggleable(),
+                TextColumn::make('user.role')
+                    ->label('Tipe Pembeli')
+                    ->badge()
+                    ->placeholder('Tamu')
+                    ->formatStateUsing(static fn (mixed $state): string => $state === UserRole::Admin ? 'Staf' : 'Pelanggan')
+                    ->color(static fn (mixed $state): string => $state === UserRole::Admin ? 'warning' : 'gray')
                     ->toggleable(),
                 TextColumn::make('state')
                     ->label('Status')
@@ -53,9 +63,29 @@ class OrdersTable
                     ->boolean()
                     ->trueIcon('heroicon-o-document-check')
                     ->falseIcon('heroicon-o-minus'),
+                TextColumn::make('shipping_address')
+                    ->label('Tujuan')
+                    ->state(static function (Order $record): string {
+                        $address = $record->shipping_address;
+                        $parts = array_filter([
+                            $address['city'] ?? null,
+                            $address['province'] ?? null,
+                            $address['postal_code'] ?? null,
+                        ], static fn (mixed $value): bool => filled($value));
+
+                        return $parts === [] ? '-' : implode(', ', $parts);
+                    })
+                    ->toggleable(),
                 TextColumn::make('shipping_courier')
                     ->label('Kurir')
-                    ->formatStateUsing(fn (?string $state, Order $record): string => trim(strtoupper((string) $state).' '.($record->shipping_service ?? ''))),
+                    ->formatStateUsing(static fn (?string $state, Order $record): string => trim(
+                        strtoupper((string) $state).' '.($record->shipping_service ?? '')
+                        .($record->shipping_etd ? ' ('.$record->shipping_etd.')' : ''),
+                    )),
+                TextColumn::make('shipping_total')
+                    ->label('Ongkir')
+                    ->formatStateUsing(static fn (int $state): string => 'Rp '.number_format($state, 0, ',', '.'))
+                    ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('shipping_tracking_number')
                     ->label('No. Resi')
                     ->copyable()

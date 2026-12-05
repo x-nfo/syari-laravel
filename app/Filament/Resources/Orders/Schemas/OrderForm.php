@@ -3,14 +3,20 @@
 namespace App\Filament\Resources\Orders\Schemas;
 
 use App\Enums\OrderState;
+use App\Enums\UserRole;
+use App\Filament\Resources\Users\UserResource;
+use App\Models\Address;
 use App\Models\Order;
 use App\Models\OrderStatusHistory;
+use App\Models\User;
 use App\Services\TaxService;
 use Filament\Forms\Components\Placeholder;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\HtmlString;
 
 class OrderForm
@@ -153,18 +159,46 @@ class OrderForm
                             }),
                     ]),
 
-                Section::make('Pengiriman & Resi')
+                Section::make('Informasi Pembeli & Pengiriman')
                     ->columns(2)
                     ->schema([
+                        Placeholder::make('buyer_profile')
+                            ->label('Profil Akun Pembeli')
+                            ->content(static fn (?Order $record): HtmlString|string => self::buyerProfileContent($record)),
+                        Placeholder::make('shipping_address_snapshot')
+                            ->label('Alamat Pengiriman (Snapshot Pesanan)')
+                            ->content(static fn (?Order $record): HtmlString|string => self::shippingSnapshotContent($record)),
+                        Select::make('buyer_address_id')
+                            ->label('Selaraskan dengan Alamat Tersimpan Pembeli')
+                            ->options(static fn (?Order $record): array => self::buyerAddressOptions($record))
+                            ->afterStateHydrated(static function (Select $component, ?Order $record): void {
+                                $component->state(self::matchingBuyerAddressId($record));
+                            })
+                            ->visible(static fn (?Order $record): bool => self::canApplyBuyerAddress($record))
+                            ->helperText('Hanya alamat milik akun pembeli pesanan ini yang ditampilkan. Memilih alamat akan menimpa snapshot pengiriman saat disimpan dan tercatat pada audit log pesanan.')
+                            ->columnSpanFull(),
+                        Placeholder::make('buyer_address_comparison')
+                            ->label('Perbandingan Snapshot vs Alamat Tersimpan')
+                            ->visible(static fn (?Order $record): bool => self::canViewBuyerAddressBook($record))
+                            ->content(static fn (?Order $record): string => self::addressComparisonContent($record))
+                            ->columnSpanFull(),
                         TextInput::make('shipping_courier')
                             ->label('Kurir'),
                         TextInput::make('shipping_service')
                             ->label('Layanan'),
+                        TextInput::make('shipping_etd')
+                            ->label('Estimasi Tiba (ETD)')
+                            ->maxLength(64),
+                        TextInput::make('shipping_total')
+                            ->label('Ongkir (Rp)')
+                            ->numeric()
+                            ->disabled(),
                         TextInput::make('shipping_tracking_number')
                             ->label('Nomor Resi Pengiriman')
                             ->placeholder('Masukkan nomor resi...'),
                         Textarea::make('notes')
-                            ->label('Catatan'),
+                            ->label('Catatan')
+                            ->columnSpanFull(),
                     ]),
 
                 Section::make('Bukti Transfer Bank')
@@ -225,5 +259,281 @@ class OrderForm
                             }),
                     ]),
             ]);
+    }
+
+    private static function buyerProfileContent(?Order $record): HtmlString|string
+    {
+        if (! $record instanceof Order) {
+            return '-';
+        }
+
+        $buyer = $record->user;
+
+        if (! $buyer instanceof User) {
+            return 'Pesanan tamu (guest) — tidak terhubung ke akun pembeli. Data pengiriman hanya tersedia dari snapshot pesanan.';
+        }
+
+        $actor = auth()->user();
+        $canViewSensitive = $buyer->isCustomer()
+            || ($actor instanceof User && Gate::allows('view', $buyer));
+
+        $roleLabel = $buyer->role === UserRole::Admin ? 'Staf / Admin' : 'Pelanggan';
+        $lines = [
+            '<div><strong>'.e($buyer->name).'</strong> <span style="margin-left:6px;color:#6b7280;">'.e($roleLabel).'</span></div>',
+        ];
+
+        if ($canViewSensitive) {
+            $lines[] = '<div>Email: '.e($buyer->email).'</div>';
+            $lines[] = '<div>Telepon/WhatsApp: '.e($buyer->phone ?: '-').'</div>';
+            $lines[] = '<div>Verifikasi Email: '.($buyer->email_verified_at !== null ? 'Terverifikasi' : 'Belum terverifikasi').'</div>';
+        } else {
+            $lines[] = '<div style="color:#92400e;">Profil staf internal — data kontak akun disembunyikan sesuai UserPolicy.</div>';
+        }
+
+        if ($actor instanceof User && Gate::allows('update', $buyer)) {
+            $profileUrl = e(UserResource::getUrl('edit', ['record' => $buyer]));
+            $lines[] = '<div style="margin-top:4px;"><a href="'.$profileUrl.'" class="text-primary-600 underline font-medium">Buka profil pengguna &rarr;</a></div>';
+        }
+
+        return new HtmlString('<div style="font-size:13px;line-height:1.6;">'.implode('', $lines).'</div>');
+    }
+
+    private static function shippingSnapshotContent(?Order $record): HtmlString|string
+    {
+        if (! $record instanceof Order) {
+            return '-';
+        }
+
+        $address = $record->shipping_address;
+
+        if ($address === []) {
+            return 'Snapshot alamat pengiriman tidak tersedia.';
+        }
+
+        $street = implode(', ', array_filter([
+            $address['street_line1'] ?? null,
+            $address['street_line2'] ?? null,
+        ], static fn (mixed $value): bool => filled($value)));
+
+        $region = implode(', ', array_filter([
+            $address['city'] ?? null,
+            $address['province'] ?? null,
+            $address['postal_code'] ?? null,
+        ], static fn (mixed $value): bool => filled($value)));
+
+        $rows = [
+            'Penerima' => $address['full_name'] ?? $record->customer_name,
+            'Telepon' => $address['phone'] ?? $record->customer_phone,
+            'Alamat' => $street,
+            'Kota/Wilayah' => $region,
+            'Negara' => $address['country_code'] ?? null,
+            'Wilayah RajaOngkir' => $address['rajaongkir_destination_id'] ?? null,
+        ];
+
+        $html = '<div style="font-size:13px;line-height:1.6;">';
+        foreach ($rows as $label => $value) {
+            if (! filled($value)) {
+                continue;
+            }
+
+            $html .= '<div><strong>'.e($label).':</strong> '.e((string) $value).'</div>';
+        }
+        $html .= '</div>';
+
+        return new HtmlString($html);
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    public static function buyerAddressOptions(?Order $record): array
+    {
+        if (! $record instanceof Order || $record->user_id === null) {
+            return [];
+        }
+
+        $buyer = $record->user;
+
+        if (! $buyer instanceof User || ! $buyer->isCustomer()) {
+            return [];
+        }
+
+        return $buyer->addresses()
+            ->orderByDesc('is_default_shipping')
+            ->orderBy('id')
+            ->get()
+            ->mapWithKeys(static function (Address $address): array {
+                $label = implode(' · ', array_filter([
+                    $address->full_name,
+                    $address->street_line1,
+                    $address->city,
+                    $address->province,
+                    $address->postal_code,
+                ], static fn (mixed $value): bool => filled($value)));
+
+                return [
+                    $address->id => $label.($address->is_default_shipping ? ' (Utama)' : ''),
+                ];
+            })
+            ->all();
+    }
+
+    public static function matchingBuyerAddress(?Order $record): ?Address
+    {
+        if (! $record instanceof Order || $record->user_id === null) {
+            return null;
+        }
+
+        $buyer = $record->user;
+
+        if (! $buyer instanceof User) {
+            return null;
+        }
+
+        $snapshot = $record->shipping_address;
+
+        return $buyer->addresses()
+            ->orderByDesc('is_default_shipping')
+            ->orderBy('id')
+            ->get()
+            ->first(static fn (Address $address): bool => self::snapshotMatchesAddress($snapshot, $address));
+    }
+
+    public static function matchingBuyerAddressId(?Order $record): ?string
+    {
+        $address = self::matchingBuyerAddress($record);
+
+        return $address !== null ? (string) $address->id : null;
+    }
+
+    /**
+     * @return array<string, string|null>
+     */
+    public static function addressSnapshot(Address $address): array
+    {
+        return [
+            'full_name' => $address->full_name,
+            'phone' => $address->phone,
+            'street_line1' => $address->street_line1,
+            'street_line2' => $address->street_line2,
+            'city' => $address->city,
+            'province' => $address->province,
+            'postal_code' => $address->postal_code,
+            'country_code' => $address->country_code,
+            'rajaongkir_destination_id' => $address->rajaongkir_destination_id,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $snapshot
+     */
+    private static function snapshotMatchesAddress(array $snapshot, Address $address): bool
+    {
+        foreach (self::addressSnapshot($address) as $key => $value) {
+            if (self::normalizeComparable($snapshot[$key] ?? null) !== self::normalizeComparable($value)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static function normalizeComparable(mixed $value): ?string
+    {
+        if (! is_scalar($value)) {
+            return null;
+        }
+
+        $normalized = trim((string) $value);
+
+        return $normalized === '' ? null : $normalized;
+    }
+
+    private static function canViewBuyerAddressBook(?Order $record): bool
+    {
+        if (! $record instanceof Order || $record->user_id === null) {
+            return false;
+        }
+
+        $buyer = $record->user;
+
+        if (! $buyer instanceof User) {
+            return false;
+        }
+
+        if ($buyer->isCustomer()) {
+            return true;
+        }
+
+        $actor = auth()->user();
+
+        return $actor instanceof User && Gate::allows('view', $buyer);
+    }
+
+    private static function canApplyBuyerAddress(?Order $record): bool
+    {
+        if (! self::canViewBuyerAddressBook($record)) {
+            return false;
+        }
+
+        return Gate::allows('update', $record) && self::buyerAddressOptions($record) !== [];
+    }
+
+    private static function addressComparisonContent(?Order $record): string
+    {
+        if (! $record instanceof Order) {
+            return '-';
+        }
+
+        if ($record->user_id === null) {
+            return 'Pesanan tamu tidak memiliki buku alamat pembeli untuk dibandingkan.';
+        }
+
+        $buyer = $record->user;
+
+        if (! $buyer instanceof User) {
+            return 'Akun pembeli tidak ditemukan.';
+        }
+
+        $addresses = $buyer->addresses()
+            ->orderByDesc('is_default_shipping')
+            ->orderBy('id')
+            ->get();
+
+        if ($addresses->isEmpty()) {
+            return 'Akun pembeli belum memiliki alamat tersimpan.';
+        }
+
+        $snapshot = $record->shipping_address;
+        $matched = $addresses->first(static fn (Address $address): bool => self::snapshotMatchesAddress($snapshot, $address));
+
+        if (! $matched instanceof Address) {
+            return 'Snapshot pengiriman belum cocok dengan alamat tersimpan mana pun. Pilih salah satu alamat di atas bila ingin menyelaraskan.';
+        }
+
+        $labels = [
+            'full_name' => 'Penerima',
+            'phone' => 'Telepon',
+            'street_line1' => 'Alamat',
+            'street_line2' => 'Alamat 2',
+            'city' => 'Kota',
+            'province' => 'Provinsi',
+            'postal_code' => 'Kode Pos',
+            'country_code' => 'Negara',
+            'rajaongkir_destination_id' => 'Wilayah RajaOngkir',
+        ];
+
+        $differences = [];
+        foreach ($labels as $key => $label) {
+            if (self::normalizeComparable($snapshot[$key] ?? null) !== self::normalizeComparable($matched->{$key})) {
+                $differences[] = $label;
+            }
+        }
+
+        if ($differences === []) {
+            return 'Snapshot pengiriman identik dengan alamat tersimpan #'.$matched->id.'.';
+        }
+
+        return 'Snapshot berbeda dari alamat tersimpan #'.$matched->id.' pada: '.implode(', ', $differences).'.';
     }
 }

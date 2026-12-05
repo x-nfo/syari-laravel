@@ -26,7 +26,7 @@ test('editing an asset hydrates and persists bilingual alt text', function (): v
 
     $admin = User::factory()->create(['role' => UserRole::Admin]);
 
-    Livewire::actingAs($admin)
+    Livewire::actingAs($admin, 'web')
         ->test(EditAsset::class, ['record' => $asset->getRouteKey()])
         ->assertFormSet([
             'alt_text.id' => 'Hero Ramadhan',
@@ -55,7 +55,7 @@ test('editing an asset without changing alt text keeps existing translations', f
 
     $admin = User::factory()->create(['role' => UserRole::Admin]);
 
-    Livewire::actingAs($admin)
+    Livewire::actingAs($admin, 'web')
         ->test(EditAsset::class, ['record' => $asset->getRouteKey()])
         ->fillForm(['name' => 'Nama Baru'])
         ->call('save')

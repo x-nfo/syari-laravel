@@ -13,6 +13,7 @@ use Filament\Panel;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -112,11 +113,47 @@ class User extends Authenticatable implements FilamentUser, MustVerifyEmail, Pas
     }
 
     /**
+     * A customer is a storefront buyer without staff panel access.
+     * Staff accounts are promoted to {@see UserRole::Admin} by the RBAC service.
+     */
+    public function isCustomer(): bool
+    {
+        return ! $this->isAdmin();
+    }
+
+    public function isStaff(): bool
+    {
+        return $this->isAdmin();
+    }
+
+    /**
+     * Limit the query to storefront buyer accounts (no panel/staff access).
+     *
+     * @param  Builder<User>  $query
+     * @return Builder<User>
+     */
+    public function scopeCustomers(Builder $query): Builder
+    {
+        return $query->where('role', UserRole::Customer->value);
+    }
+
+    /**
+     * Limit the query to staff accounts that can access the admin panel.
+     *
+     * @param  Builder<User>  $query
+     * @return Builder<User>
+     */
+    public function scopeStaff(Builder $query): Builder
+    {
+        return $query->where('role', UserRole::Admin->value);
+    }
+
+    /**
      * @return HasMany<Address, $this>
      */
     public function addresses(): HasMany
     {
-        return $this->hasMany(Address::class);
+        return $this->hasMany(Address::class, 'user_id');
     }
 
     /**
@@ -124,7 +161,7 @@ class User extends Authenticatable implements FilamentUser, MustVerifyEmail, Pas
      */
     public function orders(): HasMany
     {
-        return $this->hasMany(Order::class);
+        return $this->hasMany(Order::class, 'user_id');
     }
 
     /**
@@ -132,7 +169,7 @@ class User extends Authenticatable implements FilamentUser, MustVerifyEmail, Pas
      */
     public function wishlistItems(): HasMany
     {
-        return $this->hasMany(WishlistItem::class);
+        return $this->hasMany(WishlistItem::class, 'user_id');
     }
 
     /**
@@ -140,7 +177,7 @@ class User extends Authenticatable implements FilamentUser, MustVerifyEmail, Pas
      */
     public function reviews(): HasMany
     {
-        return $this->hasMany(ProductReview::class);
+        return $this->hasMany(ProductReview::class, 'user_id');
     }
 
     /**

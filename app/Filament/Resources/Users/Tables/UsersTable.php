@@ -3,7 +3,6 @@
 namespace App\Filament\Resources\Users\Tables;
 
 use App\Enums\SystemRole;
-use App\Enums\UserRole;
 use App\Models\User;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
@@ -33,14 +32,9 @@ class UsersTable
                 TextColumn::make('roles.name')
                     ->label('Role RBAC')
                     ->badge()
-                    ->placeholder('Pelanggan')
+                    ->placeholder('Tanpa role')
                     ->formatStateUsing(static fn (string $state): string => SystemRole::tryFrom($state)?->label() ?? str($state)->replace(['_', '-'], ' ')->title()->toString())
                     ->color(static fn (string $state): string => SystemRole::tryFrom($state)?->badgeColor() ?? 'info'),
-                TextColumn::make('role')
-                    ->label('Tipe Akun')
-                    ->badge()
-                    ->formatStateUsing(static fn (UserRole $state): string => $state === UserRole::Admin ? 'Akses Panel' : 'Customer')
-                    ->color(static fn (UserRole $state): string => $state === UserRole::Admin ? 'warning' : 'gray'),
                 IconColumn::make('email_verified_at')
                     ->label('Verifikasi')
                     ->boolean()
@@ -60,12 +54,6 @@ class UsersTable
                     ->label('Filter Role RBAC')
                     ->relationship('roles', 'name')
                     ->preload(),
-                SelectFilter::make('role')
-                    ->label('Tipe Akun')
-                    ->options([
-                        UserRole::Admin->value => 'Akses Panel (Staf/Admin)',
-                        UserRole::Customer->value => 'Pelanggan (Customer)',
-                    ]),
             ])
             ->recordActions([
                 EditAction::make(),

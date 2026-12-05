@@ -7,6 +7,7 @@ use App\Enums\SystemRole;
 use App\Enums\UserRole;
 use App\Filament\Pages\RajaOngkirShipping;
 use App\Filament\Pages\SiteSettingsPage;
+use App\Filament\Resources\Customers\Pages\EditCustomer;
 use App\Filament\Resources\Inventory\Pages\ListInventory;
 use App\Filament\Resources\Orders\Pages\EditOrder;
 use App\Filament\Resources\Orders\Pages\ListOrders;
@@ -340,10 +341,10 @@ test('super admin can manage custom roles and user role assignments via filament
 
     expect($warehouseRole->refresh()->hasPermissionTo(PermissionName::StockMovementsView->value))->toBeTrue();
 
-    // Assign custom role to a customer via EditUser -> elevates panel access & writes rbac activity log
+    // Assign custom role to a customer via the Pelanggan page -> elevates panel access & writes rbac activity log
     $staff = User::factory()->create(['role' => UserRole::Customer, 'email' => 'gudang@karimasyari.com']);
 
-    Livewire::test(EditUser::class, ['record' => $staff->getRouteKey()])
+    Livewire::test(EditCustomer::class, ['record' => $staff->getRouteKey()])
         ->fillForm([
             'rbac_roles' => ['warehouse_staff'],
         ])
@@ -365,7 +366,7 @@ test('super admin can manage custom roles and user role assignments via filament
     expect($audit)->not->toBeNull()
         ->and($audit?->causer_id)->toBe($superAdmin->id);
 
-    // Revoke all roles via EditUser -> downgrades to Customer & blocks /admin
+    // Revoke all roles via the Staf page -> downgrades to Customer & blocks /admin
     Livewire::test(EditUser::class, ['record' => $staff->getRouteKey()])
         ->fillForm([
             'rbac_roles' => [],
@@ -377,7 +378,7 @@ test('super admin can manage custom roles and user role assignments via filament
     expect($staff->roles()->count())->toBe(0)
         ->and($staff->role)->toBe(UserRole::Customer);
 
-    $this->actingAs($staff)->get('/admin')->assertForbidden();
+    $this->actingAs($staff)->get('/admin')->assertRedirect('/admin/login');
 });
 
 test('staff with panel access bypass under construction mode and spatie route middleware works cleanly', function (): void {

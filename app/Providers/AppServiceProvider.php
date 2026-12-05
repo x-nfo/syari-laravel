@@ -2,12 +2,15 @@
 
 namespace App\Providers;
 
+use App\Http\Controllers\Auth\TwoFactorAuthenticatedSessionController;
+use App\Http\Requests\Auth\TwoFactorLoginRequest;
 use App\Models\Activity;
 use App\Models\Article;
 use App\Models\Asset;
 use App\Models\CatalogTransfer;
 use App\Models\Collection;
 use App\Models\ColorSwatch;
+use App\Models\Customer;
 use App\Models\HeroBanner;
 use App\Models\NewsletterSubscription;
 use App\Models\Order;
@@ -19,6 +22,7 @@ use App\Models\ProductVariant;
 use App\Models\PromoBanner;
 use App\Models\Promotion;
 use App\Models\Role;
+use App\Models\Staff;
 use App\Models\StockMovement;
 use App\Models\User;
 use App\Observers\AssetObserver;
@@ -64,7 +68,15 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->bind(
+            \Laravel\Fortify\Http\Requests\TwoFactorLoginRequest::class,
+            TwoFactorLoginRequest::class,
+        );
+
+        $this->app->bind(
+            \Laravel\Fortify\Http\Controllers\TwoFactorAuthenticatedSessionController::class,
+            TwoFactorAuthenticatedSessionController::class,
+        );
     }
 
     /**
@@ -200,6 +212,8 @@ class AppServiceProvider extends ServiceProvider
             ProductReview::class => ProductReviewPolicy::class,
             NewsletterSubscription::class => NewsletterSubscriptionPolicy::class,
             User::class => UserPolicy::class,
+            Staff::class => UserPolicy::class,
+            Customer::class => UserPolicy::class,
             Role::class => RolePolicy::class,
             CatalogTransfer::class => CatalogTransferPolicy::class,
         ];

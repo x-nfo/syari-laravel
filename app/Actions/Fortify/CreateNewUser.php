@@ -4,7 +4,7 @@ namespace App\Actions\Fortify;
 
 use App\Concerns\PasswordValidationRules;
 use App\Concerns\ProfileValidationRules;
-use App\Models\User;
+use App\Models\Customer;
 use Illuminate\Support\Facades\Validator;
 use Laravel\Fortify\Contracts\CreatesNewUsers;
 
@@ -17,7 +17,7 @@ class CreateNewUser implements CreatesNewUsers
      *
      * @param  array<string, string>  $input
      */
-    public function create(array $input): User
+    public function create(array $input): Customer
     {
         Validator::make($input, [
             'first_name' => ['nullable', 'string', 'max:255'],
@@ -30,7 +30,7 @@ class CreateNewUser implements CreatesNewUsers
         $lastName = trim((string) ($input['last_name'] ?? ''));
         $name = trim("{$firstName} {$lastName}") ?: $input['email'];
 
-        return User::create([
+        return Customer::create([
             'name' => $name,
             'first_name' => $firstName !== '' ? $firstName : null,
             'last_name' => $lastName !== '' ? $lastName : null,

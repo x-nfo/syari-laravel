@@ -154,6 +154,7 @@ enum SystemRole: string
                 PermissionName::SettingsView,
                 PermissionName::ShippingView,
                 PermissionName::ShippingUpdate,
+                PermissionName::CustomersView,
                 PermissionName::UsersView,
             ],
 
@@ -257,7 +258,7 @@ enum SystemRole: string
                 PermissionName::ReviewsModerate,
                 PermissionName::ReviewsUpdate,
                 PermissionName::NewsletterView,
-                PermissionName::UsersView,
+                PermissionName::CustomersView,
             ],
         };
     }

@@ -105,7 +105,7 @@ test('media library resource is guarded by rbac permissions', function (): void 
 
     app(RbacService::class)->syncUserRoles($contentEditor, [SystemRole::ContentMarketing->value]);
 
-    $this->actingAs($customer)->get('/admin/assets')->assertForbidden();
+    $this->actingAs($customer)->get('/admin/assets')->assertRedirect('/admin/login');
 
     $this->actingAs($admin)->get('/admin/assets')->assertOk();
     $this->actingAs($admin)->get('/admin/assets/create')->assertOk();

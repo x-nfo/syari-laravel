@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\RbacService;
 use Filament\Resources\Pages\CreateRecord;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 
 class CreateUser extends CreateRecord
 {
@@ -28,7 +29,13 @@ class CreateUser extends CreateRecord
         $rawRoles = $data['rbac_roles'] ?? null;
         unset($data['rbac_roles']);
 
-        if (is_array($rawRoles) && Gate::allows('assignRoles', User::class)) {
+        if (! is_array($rawRoles) || $rawRoles === []) {
+            throw ValidationException::withMessages([
+                'rbac_roles' => 'Pilih minimal satu role RBAC agar akun staf dapat mengakses panel.',
+            ]);
+        }
+
+        if (Gate::allows('assignRoles', User::class)) {
             $roles = array_values(array_filter($rawRoles, 'is_string'));
             $actor = auth()->user();
 

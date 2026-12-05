@@ -7,6 +7,7 @@ use App\Enums\SystemRole;
 use App\Enums\UserRole;
 use App\Models\Permission;
 use App\Models\Role;
+use App\Models\Staff;
 use App\Models\User;
 use App\Policies\RolePolicy;
 use App\Policies\UserPolicy;
@@ -120,6 +121,13 @@ class RbacService
      */
     public function syncUserRoles(User $target, array $roleNames, ?User $actor = null): void
     {
+        if (! $target instanceof Staff) {
+            // RBAC lives in the staff `web` guard. Re-read the shared account row
+            // as a plain user so a customer promoted from the buyer page is
+            // assigned staff roles in the correct guard.
+            $target = User::query()->whereKey($target->getKey())->firstOrFail();
+        }
+
         $before = $target->getRoleNames()->values()->all();
 
         $normalizedRoles = array_values(array_unique(array_filter(

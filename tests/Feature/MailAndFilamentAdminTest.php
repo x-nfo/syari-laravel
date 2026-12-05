@@ -101,7 +101,7 @@ test('filament admin panel allows admins and blocks customers', function (): voi
     $customer = User::factory()->create(['role' => UserRole::Customer]);
     $admin = User::factory()->create(['role' => UserRole::Admin]);
 
-    $this->actingAs($customer)->get('/admin')->assertForbidden();
+    $this->actingAs($customer)->get('/admin')->assertRedirect('/admin/login');
 
     $this->actingAs($admin)->get('/admin')->assertOk();
     $this->actingAs($admin)->get('/admin/orders')->assertOk();

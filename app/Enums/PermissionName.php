@@ -70,6 +70,8 @@ enum PermissionName: string
     case ReviewsModerate = 'reviews.moderate';
     case ReviewsDelete = 'reviews.delete';
 
+    case CustomersView = 'customers.view';
+
     case NewsletterView = 'newsletter.view';
     case NewsletterCreate = 'newsletter.create';
     case NewsletterUpdate = 'newsletter.update';
@@ -181,6 +183,8 @@ enum PermissionName: string
             self::ReviewsModerate => 'Moderasi Ulasan (Setujui / Tolak)',
             self::ReviewsDelete => 'Hapus Ulasan Produk',
 
+            self::CustomersView => 'Lihat Data Pelanggan',
+
             self::NewsletterView => 'Lihat Subscriber Newsletter',
             self::NewsletterCreate => 'Tambah Subscriber Newsletter',
             self::NewsletterUpdate => 'Ubah Subscriber Newsletter',
@@ -286,6 +290,7 @@ enum PermissionName: string
             self::ReviewsUpdate,
             self::ReviewsModerate,
             self::ReviewsDelete,
+            self::CustomersView,
             self::NewsletterView,
             self::NewsletterCreate,
             self::NewsletterUpdate,

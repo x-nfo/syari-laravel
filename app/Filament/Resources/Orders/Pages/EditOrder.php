@@ -3,6 +3,8 @@
 namespace App\Filament\Resources\Orders\Pages;
 
 use App\Filament\Resources\Orders\OrderResource;
+use App\Filament\Resources\Orders\Schemas\OrderForm;
+use App\Models\Address;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\BankTransferService;
@@ -28,6 +30,25 @@ class EditOrder extends EditRecord
      */
     protected function mutateFormDataBeforeSave(array $data): array
     {
+        $order = $this->getRecord();
+
+        if ($order instanceof Order && array_key_exists('buyer_address_id', $data)) {
+            $addressId = $data['buyer_address_id'];
+            unset($data['buyer_address_id']);
+
+            // Only apply a saved address that belongs to this order's buyer account.
+            if (filled($addressId) && $order->user_id !== null && $order->user?->isCustomer()) {
+                $address = Address::query()
+                    ->whereKey($addressId)
+                    ->where('user_id', $order->user_id)
+                    ->first();
+
+                if ($address !== null) {
+                    $data['shipping_address'] = OrderForm::addressSnapshot($address);
+                }
+            }
+        }
+
         unset($data['state'], $data['payment_expires_at'], $data['payment_reminder_sent_at']);
 
         return $data;

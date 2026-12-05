@@ -31,6 +31,10 @@ class AdminPanelProvider extends PanelProvider
             ->brandLogo(fn () => view('filament.brand.logo'))
             ->brandLogoHeight('2rem')
             ->login(AdminLogin::class)
+            ->authGuard('web')
+            ->authPasswordBroker('staff')
+            ->passwordReset()
+            ->profile()
             ->colors([
                 'primary' => [
                     50 => '#f8fafc',
@@ -69,7 +73,6 @@ class AdminPanelProvider extends PanelProvider
                 EncryptCookies::class,
                 AddQueuedCookiesToResponse::class,
                 StartSession::class,
-                AuthenticateSession::class,
                 ShareErrorsFromSession::class,
                 PreventRequestForgery::class,
                 SubstituteBindings::class,
@@ -78,6 +81,8 @@ class AdminPanelProvider extends PanelProvider
             ])
             ->authMiddleware([
                 Authenticate::class,
+                // Runs after Authenticate so the default guard is the staff realm.
+                AuthenticateSession::class,
             ]);
     }
 }

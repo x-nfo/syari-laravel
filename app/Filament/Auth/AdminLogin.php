@@ -62,6 +62,7 @@ class AdminLogin extends Login
             session()->put([
                 'login.id' => $user->getKey(),
                 'login.remember' => $remember,
+                'login.guard' => 'web',
                 'url.intended' => Filament::getUrl(),
             ]);
 
