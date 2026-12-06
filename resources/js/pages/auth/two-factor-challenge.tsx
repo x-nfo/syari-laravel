@@ -1,8 +1,9 @@
-import { Form, Head, setLayoutProps } from '@inertiajs/react';
+import { Form, Head, usePage } from '@inertiajs/react';
 import { REGEXP_ONLY_DIGITS } from 'input-otp';
 import { useMemo, useState } from 'react';
+import { KarimaAuthCard } from '@/components/karima-auth-card';
 import InputError from '@/components/input-error';
-import { Button } from '@/components/ui/button';
+import { KarimaButton } from '@/components/storefront/karima-button';
 import { Input } from '@/components/ui/input';
 import {
     InputOTP,
@@ -10,9 +11,12 @@ import {
     InputOTPSlot,
 } from '@/components/ui/input-otp';
 import { OTP_MAX_LENGTH } from '@/hooks/use-two-factor-auth';
+import type { StorefrontSharedProps } from '@/layouts/storefront-layout';
 import { store } from '@/routes/two-factor/login';
 
 export default function TwoFactorChallenge() {
+    const { locale } = usePage<StorefrontSharedProps>().props;
+    const isEn = locale === 'en';
     const [showRecoveryInput, setShowRecoveryInput] = useState<boolean>(false);
     const [code, setCode] = useState<string>('');
 
@@ -23,25 +27,26 @@ export default function TwoFactorChallenge() {
     }>(() => {
         if (showRecoveryInput) {
             return {
-                title: 'Recovery code',
-                description:
-                    'Please confirm access to your account by entering one of your emergency recovery codes.',
-                toggleText: 'login using an authentication code',
+                title: isEn ? 'Recovery Code' : 'Kode Pemulihan',
+                description: isEn
+                    ? 'Please confirm access to your account by entering one of your emergency recovery codes.'
+                    : 'Konfirmasi akses akun Anda dengan memasukkan salah satu kode pemulihan darurat.',
+                toggleText: isEn
+                    ? 'login using an authentication code'
+                    : 'masuk dengan kode autentikasi',
             };
         }
 
         return {
-            title: 'Authentication code',
-            description:
-                'Enter the authentication code provided by your authenticator application.',
-            toggleText: 'login using a recovery code',
+            title: isEn ? 'Authentication Code' : 'Kode Autentikasi',
+            description: isEn
+                ? 'Enter the authentication code provided by your authenticator application.'
+                : 'Masukkan kode autentikasi dari aplikasi authenticator Anda.',
+            toggleText: isEn
+                ? 'login using a recovery code'
+                : 'masuk dengan kode pemulihan',
         };
-    }, [showRecoveryInput]);
-
-    setLayoutProps({
-        title: authConfigContent.title,
-        description: authConfigContent.description,
-    });
+    }, [showRecoveryInput, isEn]);
 
     const toggleRecoveryMode = (clearErrors: () => void): void => {
         setShowRecoveryInput(!showRecoveryInput);
@@ -51,12 +56,21 @@ export default function TwoFactorChallenge() {
 
     return (
         <>
-            <Head title="Two-factor authentication" />
+            <Head
+                title={
+                    isEn
+                        ? 'Two-Factor Authentication'
+                        : 'Autentikasi Dua Faktor'
+                }
+            />
 
-            <div className="space-y-6">
+            <KarimaAuthCard
+                title={authConfigContent.title}
+                notice={authConfigContent.description}
+            >
                 <Form
                     {...store.form()}
-                    className="space-y-4"
+                    className="space-y-6"
                     resetOnError
                     resetOnSuccess={!showRecoveryInput}
                 >
@@ -67,12 +81,21 @@ export default function TwoFactorChallenge() {
                                     <Input
                                         name="recovery_code"
                                         type="text"
-                                        placeholder="Enter recovery code"
+                                        placeholder={
+                                            isEn
+                                                ? 'Enter recovery code'
+                                                : 'Masukkan kode pemulihan'
+                                        }
                                         autoFocus={showRecoveryInput}
                                         required
+                                        aria-invalid={Boolean(
+                                            errors.recovery_code,
+                                        )}
+                                        className="block h-auto w-full rounded-sm border-gray-300 bg-white px-4 py-2 text-base text-karima-ink shadow-sm placeholder:text-gray-500 focus-visible:border-karima-brand focus-visible:ring-2 focus-visible:ring-karima-brand focus-visible:outline-none sm:text-sm"
                                     />
                                     <InputError
                                         message={errors.recovery_code}
+                                        className="text-xs text-red-700"
                                     />
                                 </>
                             ) : (
@@ -94,40 +117,45 @@ export default function TwoFactorChallenge() {
                                                         <InputOTPSlot
                                                             key={index}
                                                             index={index}
+                                                            className="h-12 w-12 rounded-sm border-karima-brand/25 bg-white font-serif text-lg text-karima-ink ring-karima-brand first:rounded-sm last:rounded-sm"
                                                         />
                                                     ),
                                                 )}
                                             </InputOTPGroup>
                                         </InputOTP>
                                     </div>
-                                    <InputError message={errors.code} />
+                                    <InputError
+                                        message={errors.code}
+                                        className="text-xs text-red-700"
+                                    />
                                 </div>
                             )}
 
-                            <Button
+                            <KarimaButton
                                 type="submit"
-                                className="w-full"
+                                variant="primary"
+                                className="w-full shadow-md"
                                 disabled={processing}
                             >
-                                Continue
-                            </Button>
+                                {isEn ? 'Continue' : 'Lanjutkan'}
+                            </KarimaButton>
 
-                            <div className="text-center text-sm text-muted-foreground">
-                                <span>or you can </span>
+                            <p className="text-center text-sm text-karima-ink/70">
+                                {isEn ? 'or you can ' : 'atau '}
                                 <button
                                     type="button"
-                                    className="cursor-pointer text-foreground underline decoration-neutral-300 underline-offset-4 transition-colors duration-300 ease-out hover:decoration-current! dark:decoration-neutral-500"
+                                    className="cursor-pointer font-medium text-karima-accent underline decoration-karima-gold/60 underline-offset-4 transition-colors hover:text-karima-brand"
                                     onClick={() =>
                                         toggleRecoveryMode(clearErrors)
                                     }
                                 >
                                     {authConfigContent.toggleText}
                                 </button>
-                            </div>
+                            </p>
                         </>
                     )}
                 </Form>
-            </div>
+            </KarimaAuthCard>
         </>
     );
 }
