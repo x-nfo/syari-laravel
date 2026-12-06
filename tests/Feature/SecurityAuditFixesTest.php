@@ -20,6 +20,7 @@ use App\Services\BankTransferService;
 use App\Services\CartService;
 use App\Services\CheckoutService;
 use App\Services\Media\AssetLibraryService;
+use App\Services\OrderTransitionService;
 use App\Services\RbacService;
 use App\Services\SalesReportService;
 use Carbon\CarbonImmutable;
@@ -336,7 +337,15 @@ test('polyglot receipt/asset uploads are neutralized, receipt URL rotation inval
     $this->get($firstUrl)->assertOk()
         ->assertHeader('X-Content-Type-Options', 'nosniff');
 
-    $second = $bankTransfer->uploadReceipt($first, UploadedFile::fake()->image('second.png'), 'local');
+    $this->travel(61)->seconds();
+
+    $rejected = app(OrderTransitionService::class)->rejectPaymentReceipt(
+        order: $first,
+        reason: 'Bukti tidak terbaca',
+        actor: User::factory()->create(),
+    );
+
+    $second = $bankTransfer->uploadReceipt($rejected, UploadedFile::fake()->image('second.png'), 'local');
     expect($second->payment_receipt_path)->toEndWith('.png');
     $this->get($firstUrl)->assertForbidden();
 

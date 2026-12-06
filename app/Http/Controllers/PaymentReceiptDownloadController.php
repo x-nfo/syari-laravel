@@ -42,10 +42,14 @@ class PaymentReceiptDownloadController extends Controller
         $mime = (string) (Storage::disk($disk)->mimeType($path) ?: 'application/octet-stream');
         $safeMime = in_array($mime, self::SAFE_MIMES, true) ? $mime : 'application/octet-stream';
 
-        return Storage::disk($disk)->download($path, basename($path), [
+        $disposition = $request->boolean('download') ? 'attachment' : 'inline';
+        $filename = basename($path);
+
+        return Storage::disk($disk)->response($path, $filename, [
             'Content-Type' => $safeMime,
+            'Content-Disposition' => "{$disposition}; filename=\"{$filename}\"",
             'X-Content-Type-Options' => 'nosniff',
-            'Cache-Control' => 'private, no-store, max-age=0',
+            'Cache-Control' => 'private, max-age=300',
         ]);
     }
 }

@@ -39,7 +39,7 @@ enum OrderState: string
 
     public function canUploadReceipt(): bool
     {
-        return in_array($this, [self::AwaitingPayment, self::PaymentSubmitted], true);
+        return $this === self::AwaitingPayment;
     }
 
     public function canVerifyPayment(): bool

@@ -2,10 +2,12 @@
 
 namespace App\Http\Controllers\Storefront;
 
+use App\Enums\OrderState;
 use App\Http\Controllers\Controller;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\OrderPromotion;
+use App\Models\SiteSetting;
 use App\Services\BankTransferService;
 use App\Services\CancelOrderAction;
 use App\Services\CartService;
@@ -273,12 +275,39 @@ class CheckoutController extends Controller
     {
         $isOwner = $order->isOwnedBy($request->user(), $request->session()->getId());
 
+        $receiptUploadCount = $order->statusHistories()
+            ->where('to_state', OrderState::PaymentSubmitted->value)
+            ->where('actor_type', 'customer')
+            ->count();
+        $maxReceiptUploads = 3;
+
+        $settings = SiteSetting::current();
+        $adminWhatsappUrl = null;
+        $adminWhatsappNumber = SiteSetting::normalizeWhatsappNumber(
+            $settings->admin_whatsapp ?: (string) config('services.whatsapp.admin_phone', ''),
+        );
+
+        if ($adminWhatsappNumber !== null && $adminWhatsappNumber !== '') {
+            $adminWhatsappUrl = "https://wa.me/{$adminWhatsappNumber}?text=".rawurlencode(
+                $lang === 'en'
+                    ? "Hello Admin, I accidentally uploaded the wrong payment proof for order *{$order->code}*. Please reject the previous proof so I can re-upload the correct one. Thank you."
+                    : "Halo Admin, saya salah mengunggah bukti transfer untuk pesanan *{$order->code}*. Mohon bantuannya untuk menolak bukti sebelumnya agar saya bisa mengunggah ulang. Terima kasih.",
+            );
+        }
+
         return [
             'code' => $order->code,
             'state' => $order->state->value,
             'state_label' => $order->state->label($lang),
             'can_cancel' => $isOwner && $order->state->canBeCancelledByCustomer(),
             'can_confirm_delivery' => $isOwner && $order->state->canMarkDelivered(),
+            'can_upload_receipt' => $isOwner
+                && $order->state === OrderState::AwaitingPayment
+                && $order->state->canUploadReceipt()
+                && ! $order->isPaymentExpired(graceMinutes: Order::PAYMENT_GRACE_MINUTES)
+                && $receiptUploadCount < $maxReceiptUploads,
+            'receipt_upload_count' => $receiptUploadCount,
+            'max_receipt_uploads' => $maxReceiptUploads,
             'needs_refund' => $order->needsRefund(),
             'payment_rejection_reason' => $order->payment_rejection_reason,
             'cancel_reason' => $order->cancel_reason,
@@ -300,6 +329,9 @@ class CheckoutController extends Controller
             'tax_total' => $order->tax_total,
             'grand_total' => $order->grand_total,
             'payment_receipt_url' => $isOwner ? $order->paymentReceiptUrl() : null,
+            'payment_receipt_type' => $order->payment_receipt_path !== null
+                && str_ends_with(strtolower($order->payment_receipt_path), '.pdf') ? 'pdf' : 'image',
+            'admin_whatsapp_url' => $adminWhatsappUrl,
             'placed_at' => $order->placed_at?->setTimezone('Asia/Jakarta')->format('d M Y, H:i').' WIB',
             'payment_expires_at' => $order->formattedPaymentExpiresAt(),
             'payment_expires_at_iso' => $order->effectivePaymentExpiresAt()?->toIso8601String(),

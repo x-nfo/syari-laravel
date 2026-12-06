@@ -79,7 +79,7 @@ Route::prefix('{lang}')
             ->name('storefront.checkout.store');
         Route::get('/checkout/confirmation/{orderCode}', [CheckoutController::class, 'confirmation'])->name('storefront.checkout.confirmation');
         Route::post('/checkout/confirmation/{orderCode}/receipt', [CheckoutController::class, 'uploadReceipt'])
-            ->middleware('throttle:receipt')
+            ->middleware('throttle:5,10')
             ->name('storefront.checkout.receipt');
         Route::post('/checkout/confirmation/{orderCode}/cancel', [CheckoutController::class, 'cancel'])
             ->middleware('throttle:checkout')

@@ -2,6 +2,13 @@ import { Head, router, useForm, usePage } from '@inertiajs/react';
 import { Clock, Upload } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
+import {
     formatIdr,
     formatTaxRate,
     type StorefrontSharedProps,
@@ -33,6 +40,11 @@ interface ConfirmationProps {
         taxable_amount?: number;
         tax_total?: number;
         payment_receipt_url: string | null;
+        payment_receipt_type?: 'image' | 'pdf';
+        admin_whatsapp_url?: string | null;
+        can_upload_receipt?: boolean;
+        receipt_upload_count?: number;
+        max_receipt_uploads?: number;
         placed_at: string;
         payment_expires_at?: string | null;
         payment_expires_at_iso?: string | null;
@@ -134,6 +146,12 @@ export default function CheckoutConfirmation({
     const isAwaitingPayment = order.state === 'awaiting_payment';
     const isPaymentSubmitted = order.state === 'payment_submitted';
     const isPaymentPending = isAwaitingPayment || isPaymentSubmitted;
+    const receiptUploadCount = order.receipt_upload_count ?? 0;
+    const maxReceiptUploads = order.max_receipt_uploads ?? 3;
+    const isReceiptLimitReached = receiptUploadCount >= maxReceiptUploads;
+    const canUploadReceipt = order.can_upload_receipt === true;
+    const hasRejectionReason = Boolean(order.payment_rejection_reason);
+    const [isReceiptPreviewOpen, setIsReceiptPreviewOpen] = useState(false);
     const isCancelledOrRefunded = ['cancelled', 'refunded'].includes(
         order.state,
     );
@@ -489,13 +507,6 @@ export default function CheckoutConfirmation({
                                         )}
                                 </div>
                             )}
-                            {isPaymentSubmitted && (
-                                <div className="mt-4 inline-flex items-center gap-1.5 rounded-md border border-sky-200 bg-sky-50 px-4 py-2 text-xs font-medium text-sky-800">
-                                    {locale === 'en'
-                                        ? 'Your transfer receipt has been received and is awaiting admin verification.'
-                                        : 'Bukti transfer Anda telah diterima dan sedang menunggu verifikasi admin.'}
-                                </div>
-                            )}
                             {siteSettings.payment_instructions && (
                                 <p className="mt-2 text-xs text-karima-ink/75">
                                     {siteSettings.payment_instructions}
@@ -599,20 +610,116 @@ export default function CheckoutConfirmation({
                         </div>
                     )}
 
-                    {/* Upload Payment Receipt Form */}
-                    {isPaymentPending && (
+                    {/* Payment receipt status & upload form */}
+                    {isPaymentSubmitted && (
+                        <div className="mt-8 rounded-lg border border-sky-200 bg-sky-50 p-6">
+                            <p className="text-sm font-medium text-sky-900">
+                                {locale === 'en'
+                                    ? 'Your transfer receipt has been received and is being verified by our admin team.'
+                                    : 'Bukti transfer Anda telah diterima dan sedang diverifikasi oleh admin.'}
+                            </p>
+                            {order.payment_receipt_url &&
+                                order.payment_receipt_type === 'image' && (
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            setIsReceiptPreviewOpen(true)
+                                        }
+                                        className="mt-3 inline-block text-xs font-semibold text-sky-800 underline hover:text-sky-950"
+                                    >
+                                        {locale === 'en'
+                                            ? 'View submitted transfer receipt'
+                                            : 'Lihat bukti transfer yang dikirim'}
+                                    </button>
+                                )}
+                            {order.payment_receipt_url &&
+                                order.payment_receipt_type === 'pdf' && (
+                                    <a
+                                        href={order.payment_receipt_url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="mt-3 inline-block text-xs font-semibold text-sky-800 underline hover:text-sky-950"
+                                    >
+                                        {locale === 'en'
+                                            ? 'View submitted transfer receipt'
+                                            : 'Lihat bukti transfer yang dikirim'}
+                                    </a>
+                                )}
+                            {order.admin_whatsapp_url && (
+                                <p className="mt-3 text-xs text-sky-800/80">
+                                    {locale === 'en' ? (
+                                        <>
+                                            Uploaded the wrong payment proof?{' '}
+                                            <a
+                                                href={order.admin_whatsapp_url}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="font-semibold underline hover:text-sky-950"
+                                            >
+                                                Contact Admin via WhatsApp
+                                            </a>{' '}
+                                            to reset your upload.
+                                        </>
+                                    ) : (
+                                        <>
+                                            Salah mengunggah file bukti
+                                            transfer?{' '}
+                                            <a
+                                                href={order.admin_whatsapp_url}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="font-semibold underline hover:text-sky-950"
+                                            >
+                                                Hubungi Admin via WhatsApp
+                                            </a>{' '}
+                                            untuk reset unggahan.
+                                        </>
+                                    )}
+                                </p>
+                            )}
+                        </div>
+                    )}
+
+                    {['paid', 'processing', 'shipped', 'delivered'].includes(
+                        order.state,
+                    ) && (
+                        <div className="mt-8 rounded-lg border border-emerald-200 bg-emerald-50 p-5 text-sm font-medium text-emerald-900">
+                            {locale === 'en'
+                                ? 'Your payment has been verified. Thank you for shopping with us.'
+                                : 'Pembayaran Anda telah terverifikasi. Terima kasih telah berbelanja bersama kami.'}
+                        </div>
+                    )}
+
+                    {isAwaitingPayment && isReceiptLimitReached && (
+                        <div className="mt-8 rounded-lg border border-amber-200 bg-amber-50 p-6 text-sm text-amber-900">
+                            {locale === 'en'
+                                ? 'Maximum payment proof upload limit for this order has been reached. Please contact support for assistance.'
+                                : 'Batas maksimal unggah bukti transfer untuk pesanan ini telah tercapai. Hubungi admin jika membutuhkan bantuan.'}
+                        </div>
+                    )}
+
+                    {isAwaitingPayment && hasRejectionReason && (
+                        <div className="mt-8 rounded-lg border border-red-200 bg-red-50 p-5 text-sm text-red-900">
+                            <p className="font-semibold">
+                                {locale === 'en'
+                                    ? 'Your previous payment proof was rejected'
+                                    : 'Bukti transfer sebelumnya ditolak admin'}
+                            </p>
+                            <p className="mt-1">
+                                {order.payment_rejection_reason}
+                            </p>
+                        </div>
+                    )}
+
+                    {isAwaitingPayment && canUploadReceipt && (
                         <form
                             onSubmit={submitReceipt}
                             className="mt-8 rounded-lg border border-karima-base p-6"
                         >
                             <h2 className="font-serif text-xl text-karima-brand">
-                                {order.state === 'payment_submitted'
-                                    ? locale === 'en'
-                                        ? 'Re-upload Transfer Receipt'
-                                        : 'Unggah Ulang Bukti Transfer'
-                                    : locale === 'en'
-                                      ? 'Upload Transfer Receipt'
-                                      : 'Unggah Bukti Transfer'}
+                                {locale === 'en'
+                                    ? 'Upload Transfer Receipt'
+                                    : 'Unggah Bukti Transfer'}
                             </h2>
                             <input
                                 ref={receiptInputRef}
@@ -689,15 +796,30 @@ export default function CheckoutConfirmation({
                                     {receiptForm.errors.receipt}
                                 </p>
                             )}
-                            <button
-                                type="submit"
-                                disabled={receiptForm.processing}
-                                className="mt-4 rounded bg-karima-brand px-6 py-2.5 text-xs font-semibold tracking-widest text-white uppercase hover:bg-karima-accent"
-                            >
-                                {locale === 'en'
-                                    ? 'Submit Payment Proof'
-                                    : 'Kirim Bukti Pembayaran'}
-                            </button>
+                            <div className="mt-4 flex flex-wrap items-center gap-3">
+                                <button
+                                    type="submit"
+                                    disabled={
+                                        receiptForm.processing || !receiptFile
+                                    }
+                                    className="rounded bg-karima-brand px-6 py-2.5 text-xs font-semibold tracking-widest text-white uppercase hover:bg-karima-accent disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                    {receiptForm.processing
+                                        ? locale === 'en'
+                                            ? 'Uploading…'
+                                            : 'Mengunggah…'
+                                        : locale === 'en'
+                                          ? 'Submit Payment Proof'
+                                          : 'Kirim Bukti Pembayaran'}
+                                </button>
+                                {hasRejectionReason && (
+                                    <span className="text-xs text-karima-ink/60">
+                                        {locale === 'en'
+                                            ? `Remaining upload attempts: ${Math.max(0, maxReceiptUploads - receiptUploadCount)} of ${maxReceiptUploads}`
+                                            : `Sisa kesempatan unggah: ${Math.max(0, maxReceiptUploads - receiptUploadCount)} dari ${maxReceiptUploads}`}
+                                    </span>
+                                )}
+                            </div>
                         </form>
                     )}
 
@@ -717,6 +839,49 @@ export default function CheckoutConfirmation({
                     )}
                 </div>
             </div>
+
+            <Dialog
+                open={isReceiptPreviewOpen}
+                onOpenChange={setIsReceiptPreviewOpen}
+            >
+                <DialogContent className="sm:max-w-3xl">
+                    <DialogHeader>
+                        <DialogTitle>
+                            {locale === 'en'
+                                ? 'Submitted Transfer Receipt'
+                                : 'Bukti Transfer yang Dikirim'}
+                        </DialogTitle>
+                        <DialogDescription>
+                            {locale === 'en'
+                                ? 'Preview of the payment proof you uploaded.'
+                                : 'Pratinjau bukti transfer yang Anda unggah.'}
+                        </DialogDescription>
+                    </DialogHeader>
+                    {order.payment_receipt_url && (
+                        <img
+                            src={order.payment_receipt_url}
+                            alt={
+                                locale === 'en'
+                                    ? 'Transfer receipt'
+                                    : 'Bukti Transfer'
+                            }
+                            className="mx-auto max-h-[75vh] w-auto rounded-md object-contain"
+                        />
+                    )}
+                    {order.payment_receipt_url && (
+                        <a
+                            href={order.payment_receipt_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-center text-xs font-semibold text-karima-brand underline"
+                        >
+                            {locale === 'en'
+                                ? 'Open in new tab'
+                                : 'Buka di tab baru'}
+                        </a>
+                    )}
+                </DialogContent>
+            </Dialog>
         </>
     );
 }

@@ -17,6 +17,8 @@ use Throwable;
 
 class BankTransferService
 {
+    private const int MAX_RECEIPT_UPLOADS_PER_ORDER = 3;
+
     /** @var array<string, string> */
     private const array ALLOWED_RECEIPT_MIMES = [
         'image/jpeg' => 'jpg',
@@ -96,6 +98,19 @@ class BankTransferService
                     );
                 }
 
+                $receiptUploadCount = $lockedOrder->statusHistories()
+                    ->where('to_state', OrderState::PaymentSubmitted->value)
+                    ->where('actor_type', 'customer')
+                    ->count();
+
+                if ($receiptUploadCount >= self::MAX_RECEIPT_UPLOADS_PER_ORDER) {
+                    throw new DomainException(
+                        $lockedOrder->locale === 'en'
+                            ? 'Maximum payment proof upload limit (3 attempts) for this order has been reached. Please contact support for assistance.'
+                            : 'Batas maksimal unggah bukti transfer (3 kali) untuk pesanan ini telah tercapai. Hubungi admin jika membutuhkan bantuan.',
+                    );
+                }
+
                 $previousState = $lockedOrder->state;
                 $previousReceiptPath = $lockedOrder->payment_receipt_path;
                 $previousReceiptDisk = $lockedOrder->payment_receipt_disk;
@@ -114,9 +129,7 @@ class BankTransferService
                     toState: OrderState::PaymentSubmitted,
                     actor: $actor,
                     actorType: 'customer',
-                    note: $previousState === OrderState::PaymentSubmitted
-                        ? 'Pelanggan mengunggah ulang bukti transfer'
-                        : 'Pelanggan mengunggah bukti transfer',
+                    note: 'Pelanggan mengunggah bukti transfer',
                 );
 
                 return $lockedOrder->refresh();
