@@ -5,6 +5,7 @@ import {
     Dialog,
     DialogContent,
     DialogDescription,
+    DialogFooter,
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
@@ -104,6 +105,29 @@ function stateBadgeClass(state: string): string {
     }
 }
 
+const CANCEL_REASONS = [
+    {
+        value: 'change_product',
+        idLabel: 'Ingin mengubah produk atau ukuran',
+        enLabel: 'Want to change product or size',
+    },
+    {
+        value: 'change_address',
+        idLabel: 'Ingin mengubah alamat atau kurir pengiriman',
+        enLabel: 'Want to change delivery address or courier',
+    },
+    {
+        value: 'change_promo',
+        idLabel: 'Ingin mengganti kode promo',
+        enLabel: 'Want to change the promo code',
+    },
+    {
+        value: 'other',
+        idLabel: 'Lainnya',
+        enLabel: 'Other',
+    },
+] as const;
+
 function formatRemainingTime(ms: number, locale: string): string {
     const totalSeconds = Math.max(0, Math.floor(ms / 1000));
     const days = Math.floor(totalSeconds / 86400);
@@ -142,6 +166,12 @@ export default function CheckoutConfirmation({
     const receiptInputRef = useRef<HTMLInputElement>(null);
     const [receiptPreview, setReceiptPreview] = useState<string | null>(null);
     const receiptFile = receiptForm.data.receipt;
+    const cancelForm = useForm<{ cancel_reason: string }>({
+        cancel_reason: '',
+    });
+    const [isCancelDialogOpen, setIsCancelDialogOpen] = useState(false);
+    const [selectedCancelReason, setSelectedCancelReason] = useState('');
+    const [otherCancelReason, setOtherCancelReason] = useState('');
 
     const isAwaitingPayment = order.state === 'awaiting_payment';
     const isPaymentSubmitted = order.state === 'payment_submitted';
@@ -230,8 +260,50 @@ export default function CheckoutConfirmation({
         );
     }
 
-    function cancelOrder() {
-        router.post(`/${locale}/checkout/confirmation/${order.code}/cancel`);
+    function openCancelDialog() {
+        setSelectedCancelReason('');
+        setOtherCancelReason('');
+        cancelForm.setData('cancel_reason', '');
+        cancelForm.clearErrors();
+        setIsCancelDialogOpen(true);
+    }
+
+    function selectCancelReason(value: string) {
+        setSelectedCancelReason(value);
+
+        if (value === 'other') {
+            cancelForm.setData('cancel_reason', otherCancelReason);
+        } else {
+            const option = CANCEL_REASONS.find(
+                (reason) => reason.value === value,
+            );
+            cancelForm.setData(
+                'cancel_reason',
+                option
+                    ? locale === 'en'
+                        ? option.enLabel
+                        : option.idLabel
+                    : '',
+            );
+        }
+    }
+
+    function updateOtherCancelReason(value: string) {
+        setOtherCancelReason(value);
+        cancelForm.setData('cancel_reason', value);
+    }
+
+    function cancelOrder(e: FormEvent) {
+        e.preventDefault();
+        cancelForm.post(
+            `/${locale}/checkout/confirmation/${order.code}/cancel`,
+            {
+                preserveScroll: true,
+                onSuccess: () => {
+                    setIsCancelDialogOpen(false);
+                },
+            },
+        );
     }
 
     function confirmDelivery() {
@@ -823,17 +895,17 @@ export default function CheckoutConfirmation({
                         </form>
                     )}
 
-                    {/* Cancel Order Button (only awaiting_payment & owner) */}
+                    {/* Cancel Order (subtle link; opens confirmation dialog) */}
                     {order.can_cancel && (
-                        <div className="mt-6 text-right">
+                        <div className="mt-8 border-t border-karima-base/60 pt-4 text-center">
                             <button
                                 type="button"
-                                onClick={cancelOrder}
-                                className="text-xs font-semibold text-red-600 underline hover:text-red-800"
+                                onClick={openCancelDialog}
+                                className="text-xs font-medium text-karima-ink/50 underline underline-offset-2 hover:text-red-700"
                             >
                                 {locale === 'en'
-                                    ? 'Cancel This Order'
-                                    : 'Batalkan Pesanan Ini'}
+                                    ? 'Cancel this order'
+                                    : 'Batalkan pesanan'}
                             </button>
                         </div>
                     )}
@@ -880,6 +952,114 @@ export default function CheckoutConfirmation({
                                 : 'Buka di tab baru'}
                         </a>
                     )}
+                </DialogContent>
+            </Dialog>
+
+            <Dialog
+                open={isCancelDialogOpen}
+                onOpenChange={setIsCancelDialogOpen}
+            >
+                <DialogContent className="sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>
+                            {locale === 'en'
+                                ? 'Cancel this order?'
+                                : 'Batalkan Pesanan ini?'}
+                        </DialogTitle>
+                        <DialogDescription>
+                            {locale === 'en'
+                                ? 'This action cannot be undone. Product stock will be released, and if you have already transferred payment, please contact admin first.'
+                                : 'Tindakan ini tidak dapat dibatalkan. Stok produk akan dilepas dan jika Anda sudah melakukan transfer, silakan hubungi admin terlebih dahulu.'}
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    <form onSubmit={cancelOrder} className="space-y-4">
+                        <fieldset className="space-y-2">
+                            <legend className="text-xs font-semibold tracking-wide text-karima-ink/70 uppercase">
+                                {locale === 'en'
+                                    ? 'Reason for cancelling'
+                                    : 'Alasan pembatalan'}
+                            </legend>
+                            {CANCEL_REASONS.map((reason) => (
+                                <label
+                                    key={reason.value}
+                                    className={`flex cursor-pointer items-start gap-2 rounded-md border px-3 py-2 text-sm transition-colors ${
+                                        selectedCancelReason === reason.value
+                                            ? 'border-karima-brand bg-karima-base/40'
+                                            : 'border-karima-base hover:bg-karima-base/20'
+                                    }`}
+                                >
+                                    <input
+                                        type="radio"
+                                        name="cancel_reason_option"
+                                        value={reason.value}
+                                        checked={
+                                            selectedCancelReason ===
+                                            reason.value
+                                        }
+                                        onChange={() =>
+                                            selectCancelReason(reason.value)
+                                        }
+                                        className="mt-0.5 accent-karima-brand"
+                                    />
+                                    <span className="text-karima-ink/85">
+                                        {locale === 'en'
+                                            ? reason.enLabel
+                                            : reason.idLabel}
+                                    </span>
+                                </label>
+                            ))}
+                        </fieldset>
+
+                        {selectedCancelReason === 'other' && (
+                            <input
+                                type="text"
+                                value={otherCancelReason}
+                                onChange={(e) =>
+                                    updateOtherCancelReason(e.target.value)
+                                }
+                                maxLength={255}
+                                placeholder={
+                                    locale === 'en'
+                                        ? 'Tell us your reason'
+                                        : 'Tuliskan alasan Anda'
+                                }
+                                className="w-full rounded-md border border-karima-base px-3 py-2 text-sm focus:border-karima-brand focus:outline-none"
+                            />
+                        )}
+
+                        {cancelForm.errors.cancel_reason && (
+                            <p className="text-xs text-red-600">
+                                {cancelForm.errors.cancel_reason}
+                            </p>
+                        )}
+
+                        <DialogFooter>
+                            <button
+                                type="button"
+                                onClick={() => setIsCancelDialogOpen(false)}
+                                className="rounded border border-karima-base px-4 py-2 text-xs font-semibold text-karima-ink/70 hover:bg-karima-base/30"
+                            >
+                                {locale === 'en' ? 'Go back' : 'Kembali'}
+                            </button>
+                            <button
+                                type="submit"
+                                disabled={
+                                    cancelForm.processing ||
+                                    cancelForm.data.cancel_reason.trim() === ''
+                                }
+                                className="rounded bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                                {cancelForm.processing
+                                    ? locale === 'en'
+                                        ? 'Cancelling…'
+                                        : 'Membatalkan…'
+                                    : locale === 'en'
+                                      ? 'Yes, cancel order'
+                                      : 'Ya, Batalkan Pesanan'}
+                            </button>
+                        </DialogFooter>
+                    </form>
                 </DialogContent>
             </Dialog>
         </>

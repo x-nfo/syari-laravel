@@ -152,6 +152,69 @@ test('full http storefront checkout, receipt upload, contact form, and newslette
     expect(NewsletterSubscription::query()->where('email', 'news@example.com')->exists())->toBeTrue();
 });
 
+test('customer cancel endpoint stores reason and rejects payment_submitted orders', function (): void {
+    $customer = User::factory()->create(['role' => UserRole::Customer]);
+
+    $product = Product::query()->create([
+        'slug' => 'abaya-cancel',
+        'name' => ['id' => 'Abaya Cancel', 'en' => 'Cancel Abaya'],
+    ]);
+    $variant = ProductVariant::query()->create([
+        'product_id' => $product->id,
+        'sku' => 'CNL-01',
+        'name' => ['id' => 'M', 'en' => 'M'],
+        'price' => 250000,
+        'stock_on_hand' => 5,
+        'track_inventory' => true,
+    ]);
+
+    $cartService = app(\App\Services\CartService::class);
+    $cart = $cartService->resolve($customer, null);
+    $cartService->addItem($cart, $variant, 2);
+
+    $order = app(\App\Services\CheckoutService::class)->placeOrder($cart, [
+        'customer_email' => $customer->email,
+        'customer_name' => $customer->name,
+        'shipping_address' => ['street_line1' => 'Jl. Merdeka', 'city' => 'Bandung'],
+    ], $customer);
+
+    expect($variant->refresh()->stock_on_hand)->toBe(3);
+
+    $this->actingAs($customer)
+        ->post("/id/checkout/confirmation/{$order->code}/cancel", [
+            'cancel_reason' => 'Ingin mengganti kode promo',
+        ])
+        ->assertRedirect();
+
+    $order->refresh();
+    expect($order->state)->toBe(OrderState::Cancelled)
+        ->and($order->cancel_reason)->toBe('Ingin mengganti kode promo')
+        ->and($variant->refresh()->stock_on_hand)->toBe(5);
+
+    // payment_submitted orders cannot be cancelled by the customer
+    $cartService->addItem($cart, $variant, 1);
+    $submittedOrder = app(\App\Services\CheckoutService::class)->placeOrder(
+        $cartService->resolve($customer, null),
+        [
+            'customer_email' => $customer->email,
+            'customer_name' => $customer->name,
+            'shipping_address' => ['street_line1' => 'Jl. Merdeka', 'city' => 'Bandung'],
+        ],
+        $customer,
+    );
+
+    $submittedOrder->forceFill(['state' => OrderState::PaymentSubmitted])->save();
+
+    $this->actingAs($customer)
+        ->post("/id/checkout/confirmation/{$submittedOrder->code}/cancel", [
+            'cancel_reason' => 'Coba batalkan',
+        ])
+        ->assertRedirect()
+        ->assertSessionHas('error');
+
+    expect($submittedOrder->refresh()->state)->toBe(OrderState::PaymentSubmitted);
+});
+
 test('under construction mode redirects visitors but allows admins', function (): void {
     SiteSetting::current()->update(['under_construction' => true]);
 

@@ -217,10 +217,23 @@ class CheckoutController extends Controller
 
     public function cancel(Request $request, string $lang, string $orderCode): RedirectResponse
     {
+        $validated = $request->validate([
+            'cancel_reason' => ['nullable', 'string', 'max:255'],
+        ]);
+
         $order = Order::query()->where('code', $orderCode)->firstOrFail();
 
+        $cancelReason = trim((string) ($validated['cancel_reason'] ?? ''));
+
         try {
-            $this->cancelOrderAction->execute($order, $request->user(), $request->session()->getId());
+            $this->cancelOrderAction->execute(
+                $order,
+                $request->user(),
+                $request->session()->getId(),
+                $cancelReason !== ''
+                    ? $cancelReason
+                    : ($lang === 'en' ? 'Cancelled by customer' : 'Dibatalkan oleh pelanggan'),
+            );
         } catch (DomainException $e) {
             return back()->with('error', $e->getMessage());
         }
