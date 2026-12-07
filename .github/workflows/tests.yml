@@ -34,11 +34,17 @@ jobs:
       - name: Setup Application
         run: composer setup
         env:
-          # .env.example points at the cPanel MySQL host; CI has no MySQL.
-          # Overrides win over .env (immutable Dotenv) and migrate runs on
-          # throwaway in-memory sqlite — tests use their own :memory: DB.
+          # .env.example points at cPanel MySQL/Redis/R2. CI has none of them:
+          # the permission migration ends with a cache forget, so a redis cache
+          # store fails setup with "Unknown connection scheme". Env overrides win
+          # over .env (immutable Dotenv); tests keep their own phpunit.xml values.
           DB_CONNECTION: sqlite
           DB_DATABASE: ':memory:'
+          CACHE_STORE: array
+          SESSION_DRIVER: array
+          QUEUE_CONNECTION: sync
+          FILESYSTEM_DISK: local
+          PAYMENT_RECEIPT_DISK: local
 
       - name: Run CI Checks
         run: composer ci:check
