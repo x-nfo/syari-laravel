@@ -1655,6 +1655,14 @@ class VendureMigrationService
         // Fresh slug state so repeated exports on one instance stay deterministic.
         $this->usedSlugs = [];
 
+        // Claim slugs already taken in Karima (read-only) so an export run after the taxonomy step
+        // never hands a collection slug to a product, or reuses one for a different Vendure entity.
+        if (Schema::hasTable('collections')) {
+            foreach (Collection::query()->whereNotNull('slug')->get(['slug', 'vendure_id']) as $collection) {
+                $this->usedSlugs[(string) $collection->slug] = (string) ($collection->vendure_id ?? '');
+            }
+        }
+
         // Reference maps that stay small relative to the catalog (one row per entity, not per variant).
         $collectionTranslations = $this->loadTranslations($source, $sourceConnection, 'collection_translation');
         $groupTranslations = $this->loadTranslations($source, $sourceConnection, 'product_option_group_translation');

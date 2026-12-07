@@ -42,17 +42,12 @@ class ExportVendureProductsCommand extends Command
 
         $rows = $service->exportCatalogRows($connection, $divideMinorUnits, $includeDeleted);
 
-        $stats = ['products' => 0, 'variants' => 0];
-        $counted = (function () use ($rows, &$stats): Generator {
-            $lastSlug = null;
-
+        $stats = ['variants' => 0];
+        $productSlugs = [];
+        $counted = (function () use ($rows, &$stats, &$productSlugs): Generator {
             foreach ($rows as $row) {
-                if ($row[0] !== $lastSlug) {
-                    $stats['products']++;
-                    $lastSlug = $row[0];
-                }
-
                 $stats['variants']++;
+                $productSlugs[(string) $row[0]] = true;
 
                 yield $row;
             }
@@ -77,7 +72,7 @@ class ExportVendureProductsCommand extends Command
         $this->table(
             ['Metric', 'Total'],
             [
-                ['Products', $stats['products']],
+                ['Products', count($productSlugs)],
                 ['Variants', $stats['variants']],
                 ['File', $path],
             ],

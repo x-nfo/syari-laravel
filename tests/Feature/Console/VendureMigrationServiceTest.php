@@ -554,6 +554,15 @@ it('exports the legacy catalog as import-ready rows without touching karima tabl
     expect($withDeleted)->toHaveCount(4);
 });
 
+it('does not hand a slug already taken by an imported karima collection to a product', function (): void {
+    Collection::create(['slug' => 'safa', 'name' => ['en' => 'Safa'], 'sort_order' => 0, 'is_active' => true]);
+
+    $rows = iterator_to_array(app(VendureMigrationService::class)->exportCatalogRows('vendure_fixture'), false);
+    $headers = ProductSpreadsheetSchema::headers();
+
+    expect($rows[0][array_search('product_slug', $headers, true)])->toBe('safa-2');
+});
+
 it('seeds color swatches from vendure hex option codes during taxonomy migration', function (): void {
     $counts = app(VendureMigrationService::class)->migrateTaxonomy('vendure_fixture');
 
