@@ -13,7 +13,8 @@ class MigrateFromVendureCommand extends Command
         {--connection=vendure : Database connection name for legacy Vendure DB}
         {--no-minor-units : Do not divide Vendure currency values by 100}
         {--dry-run : Write into an outer transaction and roll back at the end}
-        {--no-transaction : Skip the outer transaction (useful when the target is SQLite)}';
+        {--no-transaction : Skip the outer transaction (useful when the target is SQLite)}
+        {--taxonomy-only : Seed only assets, collections, and facets (lets the CSV import products afterward)}';
 
     protected $description = 'Idempotently migrate Karima catalog, users (with bcrypt hashes), orders, and CMS content from Vendure PostgreSQL';
 
@@ -23,17 +24,22 @@ class MigrateFromVendureCommand extends Command
         $divideMinorUnits = ! (bool) $this->option('no-minor-units');
         $dryRun = (bool) $this->option('dry-run');
         $useTransaction = ! (bool) $this->option('no-transaction');
+        $taxonomyOnly = (bool) $this->option('taxonomy-only');
 
-        $this->info("Starting Karima migration from [{$connection}]".($dryRun ? ' (DRY RUN)' : '').'...');
+        $this->info("Starting Karima migration from [{$connection}]".($dryRun ? ' (DRY RUN)' : '').($taxonomyOnly ? ' (TAXONOMY ONLY)' : '').'...');
 
         if ($dryRun) {
             DB::beginTransaction();
         }
 
         try {
-            $counts = $useTransaction && ! $dryRun
-                ? $service->migrateAtomically($connection, $divideMinorUnits)
-                : $service->migrate($connection, $divideMinorUnits);
+            if ($taxonomyOnly) {
+                $counts = $service->migrateTaxonomy($connection);
+            } else {
+                $counts = $useTransaction && ! $dryRun
+                    ? $service->migrateAtomically($connection, $divideMinorUnits)
+                    : $service->migrate($connection, $divideMinorUnits);
+            }
 
             if ($dryRun) {
                 DB::rollBack();
