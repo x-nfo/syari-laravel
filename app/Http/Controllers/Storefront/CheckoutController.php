@@ -72,6 +72,7 @@ class CheckoutController extends Controller
                         'line_total' => $lineTotal,
                         'item_discount' => $itemDiscount,
                         'final_line_total' => max(0, $lineTotal - $itemDiscount),
+                        'image_url' => $variant?->imageUrl(),
                     ];
                 })->all(),
             ],

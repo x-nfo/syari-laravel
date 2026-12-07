@@ -50,6 +50,7 @@ interface CheckoutProps {
             line_total: number;
             item_discount?: number;
             final_line_total?: number;
+            image_url?: string | null;
         }>;
     };
     summary: {
@@ -475,8 +476,8 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
                         <section className="rounded-lg border border-karima-base p-6">
                             <h2 className="font-serif text-xl text-karima-brand">
                                 {locale === 'en'
-                                    ? 'Shipping Courier (RajaOngkir)'
-                                    : 'Pilih Pengiriman (RajaOngkir)'}
+                                    ? 'Shipping Courier'
+                                    : 'Pilih Pengiriman'}
                             </h2>
                             <div className="relative mt-4">
                                 <input
@@ -664,13 +665,23 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
                                 return (
                                     <li
                                         key={item.id}
-                                        className="flex justify-between gap-2"
+                                        className="flex items-center justify-between gap-2"
                                     >
-                                        <span>
-                                            {item.product_name} (
-                                            {item.variant_name}) &times;{' '}
-                                            {item.quantity}
-                                        </span>
+                                        <div className="flex items-center gap-3">
+                                            <div className="h-12 w-10 shrink-0 overflow-hidden rounded bg-karima-base">
+                                                {item.image_url && (
+                                                    <img
+                                                        src={item.image_url}
+                                                        alt={item.product_name}
+                                                        className="h-full w-full object-cover"
+                                                    />
+                                                )}
+                                            </div>
+                                            <span>
+                                                {item.product_name} ({item.variant_name}){' '}
+                                                &times; {item.quantity}
+                                            </span>
+                                        </div>
                                         <span className="flex flex-col items-end font-medium">
                                             <span
                                                 className={

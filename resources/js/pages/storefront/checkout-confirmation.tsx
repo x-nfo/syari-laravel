@@ -70,6 +70,7 @@ interface ConfirmationProps {
             variant_name: string;
             quantity: number;
             line_total: number;
+            image_url?: string | null;
         }>;
     };
     isSuccessView?: boolean;
@@ -601,14 +602,25 @@ export default function CheckoutConfirmation({
                                         key={item.id}
                                         className="flex items-center justify-between py-2"
                                     >
-                                        <div>
-                                            <p className="font-medium text-karima-ink">
-                                                {item.product_name}
-                                            </p>
-                                            <p className="text-xs text-karima-ink/60">
-                                                {item.variant_name} &times;{' '}
-                                                {item.quantity}
-                                            </p>
+                                        <div className="flex items-center gap-3">
+                                            <div className="h-12 w-10 shrink-0 overflow-hidden rounded bg-karima-base">
+                                                {item.image_url && (
+                                                    <img
+                                                        src={item.image_url}
+                                                        alt={item.product_name}
+                                                        className="h-full w-full object-cover"
+                                                    />
+                                                )}
+                                            </div>
+                                            <div>
+                                                <p className="font-medium text-karima-ink">
+                                                    {item.product_name}
+                                                </p>
+                                                <p className="text-xs text-karima-ink/60">
+                                                    {item.variant_name} &times;{' '}
+                                                    {item.quantity}
+                                                </p>
+                                            </div>
                                         </div>
                                         <span className="font-semibold text-karima-brand">
                                             {formatIdr(item.line_total)}
