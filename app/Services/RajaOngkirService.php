@@ -14,13 +14,9 @@ use Throwable;
 
 class RajaOngkirService
 {
-    private const string BASE_URL = 'https://rajaongkir.komerce.id/api/v1';
-
     private const int DESTINATION_CACHE_TTL_SECONDS = 86400;
 
     private const int EMPTY_RESULT_CACHE_TTL_SECONDS = 300;
-
-    private const int COST_CACHE_TTL_SECONDS = 1800;
 
     private const int DEFAULT_WEIGHT_GRAMS = 1000;
 
@@ -42,6 +38,13 @@ class RajaOngkirService
     private ?string $lastErrorCode = null;
 
     private ?string $lastErrorMessage = null;
+
+    private readonly ShippingRateService $shippingRateService;
+
+    public function __construct(?ShippingRateService $shippingRateService = null)
+    {
+        $this->shippingRateService = $shippingRateService ?? new ShippingRateService;
+    }
 
     /**
      * All supported domestic couriers (code => display name).
@@ -161,7 +164,7 @@ class RajaOngkirService
             $response = Http::withHeaders(['key' => $apiKey])
                 ->timeout(8)
                 ->retry(2, 300, when: self::shouldRetry(...), throw: false)
-                ->get(self::BASE_URL.'/destination/domestic-destination', [
+                ->get($this->baseUrl().'/destination/domestic-destination', [
                     'search' => trim($search),
                     'limit' => $normalizedLimit,
                     'offset' => $normalizedOffset,
@@ -201,48 +204,14 @@ class RajaOngkirService
             return [];
         }
 
-        $weight = max(1, $weightGrams);
-        $courierCode = strtolower(trim($courier));
-        $cacheKey = "rajaongkir:cost:v2:{$origin}:{$destination}:{$weight}:{$courierCode}";
+        $rates = $this->shippingRateService->getRates((string) $origin, (string) $destination, $weightGrams, $courier);
 
-        $cached = Cache::get($cacheKey);
-        if (is_array($cached)) {
-            /** @var array<int, array<string, mixed>> $cached */
-            return $cached;
+        $errorCode = $this->shippingRateService->lastErrorCode();
+        if ($errorCode !== null) {
+            $this->recordError($errorCode, (string) $this->shippingRateService->lastErrorMessage());
         }
 
-        try {
-            $response = Http::asForm()
-                ->withHeaders(['key' => $apiKey])
-                ->timeout(8)
-                ->retry(2, 300, when: self::shouldRetry(...), throw: false)
-                ->post(self::BASE_URL.'/calculate/domestic-cost', [
-                    'origin' => $origin,
-                    'destination' => $destination,
-                    'weight' => $weight,
-                    'courier' => $courierCode,
-                ]);
-        } catch (ConnectionException $e) {
-            $this->recordError('connection_error', 'Tidak dapat terhubung ke layanan RajaOngkir.');
-            Log::warning("RajaOngkir calculateCost ({$courierCode}) error", ['message' => $e->getMessage()]);
-
-            return [];
-        }
-
-        $rows = $this->extractResponseData($response, "calculateCost:{$courierCode}", [
-            'origin' => $origin,
-            'destination' => $destination,
-            'weight' => $weight,
-        ]);
-
-        if ($rows === null) {
-            return [];
-        }
-
-        $ttl = $rows !== [] ? self::COST_CACHE_TTL_SECONDS : self::EMPTY_RESULT_CACHE_TTL_SECONDS;
-        Cache::put($cacheKey, $rows, $ttl);
-
-        return $rows;
+        return $rates;
     }
 
     /**
@@ -420,6 +389,17 @@ class RajaOngkirService
 
     private function apiKey(): string
     {
-        return trim((string) config('services.rajaongkir.api_key', ''));
+        return trim((string) (config('services.rajaongkir.key') ?: config('services.rajaongkir.api_key', '')));
+    }
+
+    private function baseUrl(): string
+    {
+        $baseUrl = config('services.rajaongkir.base_url');
+
+        if (! is_string($baseUrl) || trim($baseUrl) === '') {
+            return 'https://rajaongkir.komerce.id/api/v1';
+        }
+
+        return rtrim(trim($baseUrl), '/');
     }
 }

@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\ShippingRateCache;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -43,6 +44,12 @@ Schedule::command('karima:cleanup-orphan-assets --days=30')
 
 Schedule::command('activitylog:clean --force')
     ->dailyAt('04:30')
+    ->timezone('Asia/Jakarta')
+    ->withoutOverlapping()
+    ->onOneServer();
+
+Schedule::command('model:prune', ['--model' => [ShippingRateCache::class]])
+    ->dailyAt('05:00')
     ->timezone('Asia/Jakarta')
     ->withoutOverlapping()
     ->onOneServer();

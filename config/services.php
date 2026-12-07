@@ -1,5 +1,19 @@
 <?php
 
+use App\Services\RajaOngkirService;
+
+$rajaongkirCouriers = env('RAJAONGKIR_COURIERS');
+
+$rajaongkirCouriers = is_string($rajaongkirCouriers)
+    ? array_filter(array_map('trim', explode(',', $rajaongkirCouriers)))
+    : [];
+
+$rajaongkirCouriers = array_values(array_map('strtolower', $rajaongkirCouriers));
+
+if ($rajaongkirCouriers === []) {
+    $rajaongkirCouriers = array_keys(RajaOngkirService::availableCouriers());
+}
+
 return [
 
     /*
@@ -39,10 +53,25 @@ return [
         'key' => env('BREVO_API_KEY'),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | RajaOngkir (Komerce) Shipping
+    |--------------------------------------------------------------------------
+    |
+    | key       : API key header sent to every RajaOngkir request.
+    | api_key   : Legacy alias kept for backwards compatibility.
+    | base_url  : Komerce API root; must include the /api/v1 suffix.
+    | origin_id : Default warehouse/subdistrict origin id.
+    | couriers  : Active domestic courier codes (comma separated in .env).
+    |
+    */
+
     'rajaongkir' => [
+        'key' => env('RAJAONGKIR_KEY', env('RAJAONGKIR_API_KEY')),
         'api_key' => env('RAJAONGKIR_API_KEY'),
+        'base_url' => env('RAJAONGKIR_BASE_URL', 'https://rajaongkir.komerce.id/api/v1'),
         'origin_id' => (int) env('RAJAONGKIR_ORIGIN_ID', 6186),
-        'couriers' => explode(',', (string) env('RAJAONGKIR_COURIERS', 'jne,jnt,sicepat,pos,tiki,anteraja,ninja,lion,idexpress')),
+        'couriers' => $rajaongkirCouriers,
     ],
 
     'whatsapp' => [
