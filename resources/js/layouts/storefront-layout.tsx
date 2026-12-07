@@ -119,7 +119,7 @@ function FooterAccordion({
                     {title}
                 </h3>
                 <ChevronDown
-                    className={`h-4 w-4 text-karima-gold/80 transition-transform duration-300 lg:hidden ${
+                    className={`h-4 w-4 text-white transition-transform duration-300 lg:hidden ${
                         open ? 'rotate-180' : ''
                     }`}
                     strokeWidth={1.25}
@@ -133,7 +133,7 @@ function FooterAccordion({
                 }`}
             >
                 {links && (
-                    <ul className="space-y-3 pt-1 text-xs font-light tracking-widest text-karima-base/80 uppercase lg:pt-0">
+                    <ul className="space-y-3 pt-1 text-xs font-medium tracking-widest text-white uppercase lg:pt-0">
                         {links.map((item) => (
                             <li key={item.href}>
                                 <Link
@@ -374,27 +374,31 @@ export default function StorefrontLayout({
         <div className="storefront-layout flex min-h-screen flex-col bg-white text-karima-ink">
             {/* Top Announcement Bar */}
             {hasAnnouncement && (
-                <div className="relative z-50 bg-karima-brand px-4 py-2 text-center text-[11px] font-medium tracking-[0.2em] text-karima-base uppercase">
-                    {siteSettings.announcement_url ? (
-                        <a
-                            href={siteSettings.announcement_url}
-                            className="hover:underline"
-                            target={
-                                siteSettings.announcement_url.startsWith('http')
-                                    ? '_blank'
-                                    : undefined
-                            }
-                            rel={
-                                siteSettings.announcement_url.startsWith('http')
-                                    ? 'noopener noreferrer'
-                                    : undefined
-                            }
-                        >
-                            {siteSettings.announcement_text}
-                        </a>
-                    ) : (
-                        siteSettings.announcement_text
-                    )}
+                <div className="relative z-50 w-full bg-karima-brand text-[10px] font-medium tracking-[0.1em] text-karima-base uppercase sm:text-[11px] sm:tracking-[0.2em]">
+                    <div className="overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                        <div className="w-max min-w-full px-4 py-2 text-center whitespace-nowrap">
+                            {siteSettings.announcement_url ? (
+                                <a
+                                    href={siteSettings.announcement_url}
+                                    className="hover:underline"
+                                    target={
+                                        siteSettings.announcement_url.startsWith('http')
+                                            ? '_blank'
+                                            : undefined
+                                    }
+                                    rel={
+                                        siteSettings.announcement_url.startsWith('http')
+                                            ? 'noopener noreferrer'
+                                            : undefined
+                                    }
+                                >
+                                    {siteSettings.announcement_text}
+                                </a>
+                            ) : (
+                                siteSettings.announcement_text
+                            )}
+                        </div>
+                    </div>
                 </div>
             )}
 
@@ -936,7 +940,7 @@ export default function StorefrontLayout({
                                     height={32}
                                     className="h-10 w-auto"
                                 />
-                                <p className="max-w-xs text-sm leading-relaxed font-light text-karima-base/80">
+                                <p className="max-w-xs text-sm leading-relaxed font-medium text-white">
                                     {siteSettings.store_tagline}
                                 </p>
 
@@ -946,7 +950,7 @@ export default function StorefrontLayout({
                                             ? 'Location'
                                             : 'Lokasi'}
                                     </h3>
-                                    <p className="text-xs font-light tracking-widest text-karima-base/80 uppercase">
+                                    <p className="text-xs font-light tracking-widest text-white uppercase">
                                         {siteSettings.store_address ||
                                             'Jakarta, Indonesia'}
                                     </p>
@@ -967,7 +971,7 @@ export default function StorefrontLayout({
                                                 ? 'Connect With Us'
                                                 : 'Terhubung Dengan Kami'}
                                         </h3>
-                                        <div className="flex flex-wrap gap-4 pt-1 text-xs font-light tracking-widest text-karima-base/80 uppercase">
+                                        <div className="flex flex-wrap gap-4 pt-1 text-xs font-medium tracking-widest text-white uppercase">
                                             {socialLinks.map((social) => (
                                                 <a
                                                     key={social.label}
@@ -1066,7 +1070,7 @@ export default function StorefrontLayout({
                         </div>
 
                         {/* Bottom Copyright Bar */}
-                        <div className="flex flex-col items-center justify-between gap-4 border-t border-white/10 pt-8 text-[11px] tracking-[0.2em] text-karima-base/65 uppercase sm:flex-row">
+                        <div className="flex flex-col items-center justify-between gap-4 border-t border-white/50 pt-8 text-[11px] tracking-[0.2em] text-karima-gold/80 uppercase sm:flex-row">
                             <p>
                                 &copy; {new Date().getFullYear()}{' '}
                                 {storeName.toUpperCase()}. ALL RIGHTS RESERVED.
