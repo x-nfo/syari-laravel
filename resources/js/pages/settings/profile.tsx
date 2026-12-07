@@ -90,7 +90,8 @@ export default function Profile({
                                 />
                             </div>
 
-                            {(emailChanged || Boolean(errors.current_password)) && (
+                            {(emailChanged ||
+                                Boolean(errors.current_password)) && (
                                 <div className="grid gap-2">
                                     <Label htmlFor="current_password">
                                         Current password

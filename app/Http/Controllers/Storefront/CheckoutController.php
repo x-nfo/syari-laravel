@@ -12,6 +12,7 @@ use App\Services\BankTransferService;
 use App\Services\CancelOrderAction;
 use App\Services\CartService;
 use App\Services\CheckoutService;
+use App\Services\OrderAccessService;
 use App\Services\OrderTransitionService;
 use DomainException;
 use Illuminate\Http\RedirectResponse;
@@ -28,6 +29,7 @@ class CheckoutController extends Controller
         private readonly BankTransferService $bankTransferService,
         private readonly CancelOrderAction $cancelOrderAction,
         private readonly OrderTransitionService $orderTransitionService,
+        private readonly OrderAccessService $orderAccess,
     ) {}
 
     public function index(Request $request, string $lang): Response|RedirectResponse
@@ -178,10 +180,12 @@ class CheckoutController extends Controller
         ]);
     }
 
-    public function confirmation(Request $request, string $lang, string $orderCode): Response
+    public function confirmation(Request $request, string $lang, string $orderCode): Response|RedirectResponse
     {
         $order = Order::query()->with('items', 'appliedPromotions')->where('code', $orderCode)->firstOrFail();
-        $this->authorizeOrderOwnership($request, $order);
+        if ($redirect = $this->authorizeOrderOwnership($request, $order, $lang)) {
+            return $redirect;
+        }
 
         return Inertia::render('storefront/checkout-confirmation', [
             'order' => $this->formatOrder($order, $request, $lang),
@@ -195,7 +199,9 @@ class CheckoutController extends Controller
         ]);
 
         $order = Order::query()->where('code', $orderCode)->firstOrFail();
-        $this->authorizeOrderOwnership($request, $order);
+        if ($redirect = $this->authorizeOrderOwnership($request, $order, $lang)) {
+            return $redirect;
+        }
         $file = $request->file('receipt');
 
         if (! $file instanceof UploadedFile) {
@@ -230,7 +236,7 @@ class CheckoutController extends Controller
             $this->cancelOrderAction->execute(
                 $order,
                 $request->user(),
-                $request->session()->getId(),
+                $this->orderAccess->sessionScopeFor($request, $order),
                 $cancelReason !== ''
                     ? $cancelReason
                     : ($lang === 'en' ? 'Cancelled by customer' : 'Dibatalkan oleh pelanggan'),
@@ -250,7 +256,7 @@ class CheckoutController extends Controller
             $this->orderTransitionService->markDelivered(
                 order: $order,
                 actor: $request->user(),
-                sessionId: $request->session()->getId(),
+                sessionId: $this->orderAccess->sessionScopeFor($request, $order),
                 byAdmin: false,
             );
         } catch (DomainException $e) {
@@ -262,10 +268,12 @@ class CheckoutController extends Controller
             : 'Terima kasih! Pesanan Anda telah dikonfirmasi diterima.');
     }
 
-    public function success(Request $request, string $lang, string $orderCode): Response
+    public function success(Request $request, string $lang, string $orderCode): Response|RedirectResponse
     {
         $order = Order::query()->with('items', 'appliedPromotions')->where('code', $orderCode)->firstOrFail();
-        $this->authorizeOrderOwnership($request, $order);
+        if ($redirect = $this->authorizeOrderOwnership($request, $order, $lang)) {
+            return $redirect;
+        }
 
         return Inertia::render('storefront/checkout-confirmation', [
             'order' => $this->formatOrder($order, $request, $lang),
@@ -273,13 +281,24 @@ class CheckoutController extends Controller
         ]);
     }
 
-    private function authorizeOrderOwnership(Request $request, Order $order): void
+    private function authorizeOrderOwnership(Request $request, Order $order, string $lang): ?RedirectResponse
     {
-        abort_unless(
-            $order->isOwnedBy($request->user(), $request->session()->getId()) || $request->hasValidSignature(),
-            403,
-            'Anda tidak berhak mengakses pesanan ini.',
-        );
+        if ($this->orderAccess->isGranted($request, $order)) {
+            return null;
+        }
+
+        // Guests without the placing session are steered to the code + email
+        // lookup instead of a dead-end 403. Signed-in non-owners stay 403.
+        if ($request->user() === null) {
+            return redirect()->route('storefront.track-order', [
+                'lang' => $lang,
+                'code' => $order->code,
+            ])->with('error', $lang === 'en'
+                ? 'Please confirm your order code and email to open this order.'
+                : 'Konfirmasi kode pesanan dan email Anda untuk membuka pesanan ini.');
+        }
+
+        abort(403, 'Anda tidak berhak mengakses pesanan ini.');
     }
 
     /**
@@ -287,7 +306,7 @@ class CheckoutController extends Controller
      */
     private function formatOrder(Order $order, Request $request, string $lang): array
     {
-        $isOwner = $order->isOwnedBy($request->user(), $request->session()->getId());
+        $isOwner = $this->orderAccess->mayManage($request, $order);
 
         $receiptUploadCount = $order->statusHistories()
             ->where('to_state', OrderState::PaymentSubmitted->value)

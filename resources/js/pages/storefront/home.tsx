@@ -448,8 +448,6 @@ export default function Home({
                 </section>
             )}
 
-           
-
             {/* 6. Latest Journal Articles */}
             {latestArticles.length > 0 && (
                 <section className="bg-white py-16 lg:py-24">
@@ -523,7 +521,7 @@ export default function Home({
                 </section>
             )}
 
-             {/* 7. The Inner Circle Newsletter */}
+            {/* 7. The Inner Circle Newsletter */}
             <section className="bg-white px-6 py-20 md:py-28">
                 <div className="mx-auto flex max-w-xl flex-col items-center text-center">
                     <div className="mb-6 text-karima-brand">

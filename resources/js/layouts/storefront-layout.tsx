@@ -336,6 +336,10 @@ export default function StorefrontLayout({
 
     const supportLinks = [
         {
+            label: locale === 'en' ? 'Track Order' : 'Lacak Pesanan',
+            href: `/${locale}/track-order`,
+        },
+        {
             label: locale === 'en' ? 'How to Buy' : 'Cara Belanja',
             href: `/${locale}/how-to-buy`,
         },
@@ -375,19 +379,23 @@ export default function StorefrontLayout({
             {/* Top Announcement Bar */}
             {hasAnnouncement && (
                 <div className="relative z-50 w-full bg-karima-brand text-[10px] font-medium tracking-[0.1em] text-karima-base uppercase sm:text-[11px] sm:tracking-[0.2em]">
-                    <div className="overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                    <div className="[scrollbar-width:none] overflow-x-auto overscroll-x-contain [&::-webkit-scrollbar]:hidden">
                         <div className="w-max min-w-full px-4 py-2 text-center whitespace-nowrap">
                             {siteSettings.announcement_url ? (
                                 <a
                                     href={siteSettings.announcement_url}
                                     className="hover:underline"
                                     target={
-                                        siteSettings.announcement_url.startsWith('http')
+                                        siteSettings.announcement_url.startsWith(
+                                            'http',
+                                        )
                                             ? '_blank'
                                             : undefined
                                     }
                                     rel={
-                                        siteSettings.announcement_url.startsWith('http')
+                                        siteSettings.announcement_url.startsWith(
+                                            'http',
+                                        )
                                             ? 'noopener noreferrer'
                                             : undefined
                                     }

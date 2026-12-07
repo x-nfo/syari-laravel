@@ -8,6 +8,7 @@ use App\Http\Controllers\Storefront\CatalogController;
 use App\Http\Controllers\Storefront\CheckoutController;
 use App\Http\Controllers\Storefront\ContentController;
 use App\Http\Controllers\Storefront\HomeController;
+use App\Http\Controllers\Storefront\OrderTrackingController;
 use App\Http\Controllers\Storefront\RajaOngkirController;
 use App\Http\Controllers\Storefront\SitemapController;
 use App\Http\Middleware\SetStorefrontLocale;
@@ -88,6 +89,12 @@ Route::prefix('{lang}')
             ->middleware('throttle:checkout')
             ->name('storefront.checkout.confirm-delivery');
         Route::get('/checkout/success/{orderCode}', [CheckoutController::class, 'success'])->name('storefront.checkout.success');
+
+        // Guest order tracking (no login): order code + email
+        Route::get('/track-order', [OrderTrackingController::class, 'show'])->name('storefront.track-order');
+        Route::post('/track-order', [OrderTrackingController::class, 'lookup'])
+            ->middleware('throttle:track-order')
+            ->name('storefront.track-order.lookup');
 
         // Customer Account
         Route::middleware('auth')->prefix('account')->group(function (): void {

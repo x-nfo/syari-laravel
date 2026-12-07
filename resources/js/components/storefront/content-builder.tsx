@@ -1,10 +1,5 @@
 import { Link } from '@inertiajs/react';
-import {
-    Info,
-    Lightbulb,
-    Quote,
-    ShoppingBag,
-} from 'lucide-react';
+import { Info, Lightbulb, Quote, ShoppingBag } from 'lucide-react';
 import { formatIdr } from '@/layouts/storefront-layout';
 import { cn } from '@/lib/utils';
 
@@ -15,7 +10,11 @@ import { cn } from '@/lib/utils';
 export type ContentBlock =
     | {
           type: 'heading';
-          data: { text: string; level: 'h2' | 'h3' | 'h4'; align: 'left' | 'center' };
+          data: {
+              text: string;
+              level: 'h2' | 'h3' | 'h4';
+              align: 'left' | 'center';
+          };
       }
     | { type: 'paragraph'; data: { html: string } }
     | {
@@ -111,9 +110,7 @@ function HeadingBlock({
 }
 
 function RichText({ html }: { html: string }) {
-    return (
-        <div className={PROSE} dangerouslySetInnerHTML={{ __html: html }} />
-    );
+    return <div className={PROSE} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
 function ImageBlock({
@@ -156,7 +153,8 @@ function CalloutBlock({
     content: string;
     source: string | null;
 }) {
-    const Icon = variant === 'quote' ? Quote : variant === 'tip' ? Lightbulb : Info;
+    const Icon =
+        variant === 'quote' ? Quote : variant === 'tip' ? Lightbulb : Info;
 
     if (variant === 'quote') {
         return (

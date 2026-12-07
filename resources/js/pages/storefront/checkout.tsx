@@ -678,8 +678,9 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
                                                 )}
                                             </div>
                                             <span>
-                                                {item.product_name} ({item.variant_name}){' '}
-                                                &times; {item.quantity}
+                                                {item.product_name} (
+                                                {item.variant_name}) &times;{' '}
+                                                {item.quantity}
                                             </span>
                                         </div>
                                         <span className="flex flex-col items-end font-medium">
