@@ -3,6 +3,7 @@
 /bootstrap/ssr
 /node_modules
 /public/build
+/public/build.zip
 /public/css/filament
 /public/fonts-manifest.dev.json
 /public/fonts/filament
@@ -51,3 +52,4 @@ yarn-error.log
 /Agents
 /karima_laravel
 /design-system
+/pnpm-lock.yaml

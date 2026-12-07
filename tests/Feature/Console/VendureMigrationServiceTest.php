@@ -3,14 +3,17 @@
 use App\Enums\OrderState;
 use App\Enums\UserRole;
 use App\Models\Collection;
+use App\Models\ColorSwatch;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\User;
+use App\Services\Catalog\ProductSpreadsheetSchema;
 use App\Services\VendureMigrationService;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 /**
  * Feeds the ETL a small hand-built Vendure-shaped fixture (same table/column names as the legacy dump)
@@ -125,6 +128,11 @@ function buildFixture(Connection $source): void
     $schema->create('product_facet_values_facet_value', function (Blueprint $t): void {
         $t->integer('productId');
         $t->integer('facetValueId');
+    });
+
+    $schema->create('collection_product_variants_product_variant', function (Blueprint $t): void {
+        $t->integer('collectionId');
+        $t->integer('productVariantId');
     });
 
     $schema->create('product_option_group', function (Blueprint $t): void {
@@ -351,6 +359,12 @@ function buildFixture(Connection $source): void
         ['id' => 1, 'groupId' => 1, 'code' => '#112233'],
         ['id' => 2, 'groupId' => 2, 'code' => 's'],
         ['id' => 3, 'groupId' => 2, 'code' => 'm'],
+        ['id' => 4, 'groupId' => 1, 'code' => '#000000/#ffffff'],
+    ]);
+
+    $source->table('product_option_translation')->insert([
+        ['id' => 1, 'baseId' => 1, 'languageCode' => 'en', 'name' => 'Teal'],
+        ['id' => 2, 'baseId' => 4, 'languageCode' => 'en', 'name' => 'Nightfall'],
     ]);
 
     $source->table('product_variant')->insert([
@@ -378,6 +392,10 @@ function buildFixture(Connection $source): void
         ['productVariantId' => 10, 'productOptionId' => 1],
         ['productVariantId' => 10, 'productOptionId' => 2],
         ['productVariantId' => 12, 'productOptionId' => 3],
+    ]);
+
+    $source->table('collection_product_variants_product_variant')->insert([
+        ['collectionId' => 2, 'productVariantId' => 10],
     ]);
 
     $source->table('user')->insert([
@@ -444,7 +462,7 @@ it('migrates the fixture into karima tables and reports parity', function (): vo
         ->toBe(Collection::where('vendure_id', '2')->value('id'));
 
     $skus = ProductVariant::whereIn('vendure_id', ['10', '11', '12'])->pluck('sku', 'vendure_id');
-    expect($skus['10'])->toBe('SAFA-112233-S')
+    expect($skus['10'])->toBe('SAFA-TEAL-S')
         ->and($skus['11'])->toBe('SAFA-DEF')
         ->and($skus['12'])->toBe('SAFA-M');
 
@@ -504,4 +522,93 @@ it('is idempotent across repeated runs', function (): void {
         ->and(Order::whereNotNull('vendure_id')->count())->toBe(2)
         ->and(DB::table('order_items')->count())->toBe(2)
         ->and(Collection::whereNotNull('vendure_id')->count())->toBe(2);
+});
+
+it('exports the legacy catalog as import-ready rows without touching karima tables', function (): void {
+    $rows = iterator_to_array(app(VendureMigrationService::class)->exportCatalogRows('vendure_fixture'), false);
+
+    expect($rows)->toHaveCount(3)
+        ->and(Product::withTrashed()->count())->toBe(0)
+        ->and(ProductVariant::withTrashed()->count())->toBe(0);
+
+    $headers = ProductSpreadsheetSchema::headers();
+    expect($rows[0])->toHaveCount(count($headers));
+
+    $row = array_combine($headers, $rows[0]);
+    expect($row['product_slug'])->toBe('safa')
+        ->and($row['name_en'])->toBe('Safa Series')
+        ->and($row['name_id'])->toBe('Safa Series')
+        ->and($row['description_id'])->toBe('<p>Soft</p>')
+        ->and($row['variant_sku'])->toBe('SAFA-TEAL-S')
+        ->and($row['price_idr'])->toBe(749000)
+        ->and($row['stock_on_hand'])->toBe(3)
+        ->and($row['collections'])->toBe('abaya')
+        ->and($row['facets'])->toBe('category:abaya')
+        ->and($row['image_path'])->toBe('preview/aa/cover__preview.webp')
+        ->and($row['option1_display_type'])->toBe('color_swatch');
+
+    $skus = array_map(static fn (array $r): string => (string) $r[array_search('variant_sku', $headers, true)], $rows);
+    expect(array_values(array_unique($skus)))->toBe($skus);
+
+    $withDeleted = iterator_to_array(app(VendureMigrationService::class)->exportCatalogRows('vendure_fixture', true, true), false);
+    expect($withDeleted)->toHaveCount(4);
+});
+
+it('does not hand a slug already taken by an imported karima collection to a product', function (): void {
+    Collection::create(['slug' => 'safa', 'name' => ['en' => 'Safa'], 'sort_order' => 0, 'is_active' => true]);
+
+    $rows = iterator_to_array(app(VendureMigrationService::class)->exportCatalogRows('vendure_fixture'), false);
+    $headers = ProductSpreadsheetSchema::headers();
+
+    expect($rows[0][array_search('product_slug', $headers, true)])->toBe('safa-2');
+});
+
+it('seeds color swatches from vendure hex option codes during taxonomy migration', function (): void {
+    $counts = app(VendureMigrationService::class)->migrateTaxonomy('vendure_fixture');
+
+    expect($counts['color_swatches'])->toBe(2);
+
+    $teal = ColorSwatch::where('code', 'teal')->firstOrFail();
+    expect($teal->colors)->toBe(['#112233'])
+        ->and($teal->hex)->toBe('#112233');
+
+    $nightfall = ColorSwatch::where('code', 'nightfall')->firstOrFail();
+    expect($nightfall->colors)->toBe(['#000000', '#FFFFFF']);
+
+    // Re-running must not duplicate or overwrite curated swatches.
+    app(VendureMigrationService::class)->migrateTaxonomy('vendure_fixture');
+    expect(ColorSwatch::where('code', 'teal')->count())->toBe(1);
+});
+
+it('writes the vendure catalog export to a csv file', function (): void {
+    Storage::fake('local');
+
+    $this->artisan('karima:export-vendure-products', [
+        '--connection' => 'vendure_fixture',
+        '--format' => 'csv',
+        '--path' => Storage::disk('local')->path('catalog-transfers/exports/test-vendure.csv'),
+    ])->assertSuccessful();
+
+    $path = Storage::disk('local')->path('catalog-transfers/exports/test-vendure.csv');
+
+    expect(file_exists($path))->toBeTrue();
+
+    $handle = fopen($path, 'rb');
+    $headers = fgetcsv($handle);
+    $dataRows = [];
+    while (($row = fgetcsv($handle)) !== false) {
+        if (array_filter($row, static fn ($v): bool => $v !== null && $v !== '') !== []) {
+            $dataRows[] = $row;
+        }
+    }
+    fclose($handle);
+
+    // CSV writer prepends a UTF-8 BOM so Excel reads the Indonesian copy correctly.
+    if (is_array($headers)) {
+        $headers[0] = preg_replace('/^\xEF\xBB\xBF/', '', (string) $headers[0]);
+    }
+
+    expect($headers)->toBe(ProductSpreadsheetSchema::headers())
+        ->and($dataRows)->toHaveCount(3)
+        ->and($dataRows[0])->toHaveCount(count(ProductSpreadsheetSchema::headers()));
 });
