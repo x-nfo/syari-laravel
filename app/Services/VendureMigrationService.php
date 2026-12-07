@@ -57,6 +57,9 @@ class VendureMigrationService
     /** @var array<int, string> Locales the storefront expects. */
     private const LOCALES = ['id', 'en'];
 
+    /** Products loaded per page while streaming the catalog export. */
+    private const EXPORT_PAGE_SIZE = 50;
+
     /** @var array<string, int> vendure variant id -> laravel variant id */
     private array $variantVendureToLaravel = [];
 
@@ -1314,15 +1317,25 @@ class VendureMigrationService
     /**
      * Load Vendure *_translation table rows grouped by baseId and field -> locale.
      *
+     * @param  list<string>|null  $baseIds  when given, only these base rows are loaded
      * @return array<string, array<string, array<string, string>>>
      */
-    private function loadTranslations(ConnectionInterface $source, string $conn, string $table): array
+    private function loadTranslations(ConnectionInterface $source, string $conn, string $table, ?array $baseIds = null): array
     {
         if (! Schema::connection($conn)->hasTable($table)) {
             return [];
         }
 
-        $rows = $source->table($table)->get();
+        $query = $source->table($table);
+        if ($baseIds !== null) {
+            $baseIds = array_values(array_filter($baseIds, static fn ($id): bool => $id !== ''));
+            if ($baseIds === []) {
+                return [];
+            }
+            $query->whereIn('baseId', $baseIds);
+        }
+
+        $rows = $query->get();
         $grouped = [];
         foreach ($rows as $row) {
             $baseId = (string) ($row->baseId ?? '');
@@ -1447,9 +1460,10 @@ class VendureMigrationService
      * codes (e.g. ABAYA-MEDINA-BLK-M). Colour codes in Vendure are usually hex, so their readable name is
      * used instead of the raw hex value.
      *
+     * @param  list<string>|null  $variantIds  when given, only these variants are computed
      * @return array<string, list<string>> vendure variant id -> ordered SKU parts
      */
-    private function variantSkuParts(ConnectionInterface $source, string $conn): array
+    private function variantSkuParts(ConnectionInterface $source, string $conn, ?array $variantIds = null): array
     {
         $schema = Schema::connection($conn);
         if (! $schema->hasTable('product_variant_options_product_option')
@@ -1458,10 +1472,30 @@ class VendureMigrationService
             return [];
         }
 
-        $translations = $this->loadTranslations($source, $conn, 'product_option_translation');
+        $pairs = [];
+        $pivotQuery = $source->table('product_variant_options_product_option')->orderBy('productVariantId');
+        if ($variantIds !== null) {
+            $variantIds = array_values(array_filter($variantIds, static fn ($id): bool => $id !== ''));
+            if ($variantIds === []) {
+                return [];
+            }
+            $pivotQuery->whereIn('productVariantId', $variantIds);
+        }
+
+        $optionIds = [];
+        foreach ($pivotQuery->get() as $pivot) {
+            $pairs[(string) ($pivot->productVariantId ?? '')][] = (string) ($pivot->productOptionId ?? '');
+            $optionIds[(string) ($pivot->productOptionId ?? '')] = true;
+        }
+
+        if ($pairs === []) {
+            return [];
+        }
+
+        $translations = $this->loadTranslations($source, $conn, 'product_option_translation', array_keys($optionIds));
 
         $options = [];
-        foreach ($source->table('product_option')->orderBy('id')->get() as $optionRow) {
+        foreach ($source->table('product_option')->whereIn('id', array_keys($optionIds))->orderBy('id')->get() as $optionRow) {
             $oid = (string) $optionRow->id;
             $options[$oid] = [
                 'group' => (int) ($optionRow->groupId ?? 0),
@@ -1470,19 +1504,14 @@ class VendureMigrationService
             ];
         }
 
-        $pairs = [];
-        foreach ($source->table('product_variant_options_product_option')->get() as $pivot) {
-            $vid = (string) ($pivot->productVariantId ?? '');
-            $oid = (string) ($pivot->productOptionId ?? '');
-            if ($vid === '' || $oid === '' || ! isset($options[$oid])) {
-                continue;
-            }
-
-            $pairs[$vid][] = $options[$oid];
-        }
-
         $parts = [];
-        foreach ($pairs as $vid => $items) {
+        foreach ($pairs as $vid => $itemIds) {
+            $items = [];
+            foreach ($itemIds as $oid) {
+                if (isset($options[$oid])) {
+                    $items[] = $options[$oid];
+                }
+            }
             usort($items, static fn (array $a, array $b): int => [$a['group'], $a['order']] <=> [$b['group'], $b['order']]);
 
             $list = [];
@@ -1612,6 +1641,9 @@ class VendureMigrationService
      * shaped exactly like ProductSpreadsheetSchema::headers(). Reads only the legacy connection:
      * nothing is written to the Karima tables, so the export works before or without the ETL.
      *
+     * Products are streamed one page at a time so memory stays flat on large catalogs: only the
+     * rows belonging to the current page are loaded, never the whole variant/translation tables.
+     *
      * @return Generator<int, list<bool|float|int|string|null>>
      */
     public function exportCatalogRows(string $sourceConnection = 'vendure', bool $divideMinorUnits = true, bool $includeDeleted = false): Generator
@@ -1623,27 +1655,16 @@ class VendureMigrationService
         // Fresh slug state so repeated exports on one instance stay deterministic.
         $this->usedSlugs = [];
 
-        $productTranslations = $this->loadTranslations($source, $sourceConnection, 'product_translation');
-        $variantTranslations = $this->loadTranslations($source, $sourceConnection, 'product_variant_translation');
+        // Reference maps that stay small relative to the catalog (one row per entity, not per variant).
+        $collectionTranslations = $this->loadTranslations($source, $sourceConnection, 'collection_translation');
         $groupTranslations = $this->loadTranslations($source, $sourceConnection, 'product_option_group_translation');
         $valueTranslations = $this->loadTranslations($source, $sourceConnection, 'product_option_translation');
-        $collectionTranslations = $this->loadTranslations($source, $sourceConnection, 'collection_translation');
 
         $assetPaths = [];
         if ($schema->hasTable('asset')) {
             foreach ($source->table('asset')->get() as $row) {
                 $preview = trim((string) ($row->preview ?? ''));
                 $assetPaths[(string) $row->id] = $preview !== '' ? $preview : (string) ($row->source ?? '');
-            }
-        }
-
-        $galleries = [];
-        if ($schema->hasTable('product_asset')) {
-            foreach ($source->table('product_asset')->orderBy('position')->get() as $row) {
-                $path = $assetPaths[(string) ($row->assetId ?? '')] ?? '';
-                if ($path !== '') {
-                    $galleries[(string) $row->productId][] = $path;
-                }
             }
         }
 
@@ -1660,35 +1681,12 @@ class VendureMigrationService
             }
         }
 
-        $variantToProduct = [];
-        $variantsByProduct = [];
-        if ($schema->hasTable('product_variant')) {
-            foreach ($source->table('product_variant')->orderBy('id')->get() as $row) {
-                $pid = (string) ($row->productId ?? '');
-                $variantToProduct[(string) $row->id] = $pid;
-                $variantsByProduct[$pid][] = $row;
-            }
-        }
-
-        $collectionsByProduct = [];
-        if ($schema->hasTable('collection_product_variants_product_variant')) {
-            foreach ($source->table('collection_product_variants_product_variant')->get() as $pivot) {
-                $slug = $collectionSlugs[(string) ($pivot->collectionId ?? '')] ?? null;
-                $pid = $variantToProduct[(string) ($pivot->productVariantId ?? '')] ?? null;
-                if ($slug !== null && $pid !== null) {
-                    $collectionsByProduct[$pid][$slug] = true;
-                }
-            }
-        }
-
-        $facetCodes = [];
-        if ($schema->hasTable('facet')) {
+        $facetValueCodes = [];
+        if ($schema->hasTable('facet') && $schema->hasTable('facet_value')) {
+            $facetCodes = [];
             foreach ($source->table('facet')->get() as $row) {
                 $facetCodes[(string) $row->id] = (string) ($row->code ?? '');
             }
-        }
-        $facetValueCodes = [];
-        if ($schema->hasTable('facet_value')) {
             foreach ($source->table('facet_value')->get() as $row) {
                 $facetCode = $facetCodes[(string) ($row->facetId ?? '')] ?? '';
                 if ($facetCode !== '') {
@@ -1696,155 +1694,234 @@ class VendureMigrationService
                 }
             }
         }
-        $facetsByProduct = [];
-        if ($schema->hasTable('product_facet_values_facet_value')) {
-            foreach ($source->table('product_facet_values_facet_value')->get() as $pivot) {
-                $pair = $facetValueCodes[(string) ($pivot->facetValueId ?? '')] ?? null;
-                if ($pair !== null) {
-                    $facetsByProduct[(string) ($pivot->productId ?? '')][] = $pair;
+
+        // Index only (id, deleted) so the live-first order stays stable across pages without
+        // materialising every product row up front.
+        $productIndex = [];
+        foreach ($source->table('product')->select(['id', 'deletedAt'])->get() as $row) {
+            $productIndex[] = ['id' => (string) $row->id, 'deleted' => $row->deletedAt !== null];
+        }
+        usort($productIndex, static fn (array $a, array $b): int => [(int) $a['deleted'], (int) $a['id']] <=> [(int) $b['deleted'], (int) $b['id']]);
+
+        // One registry for the whole file: the importer rejects a SKU that is duplicated in the file,
+        // so the export must never emit the same SKU twice across different products either.
+        $usedSkus = [];
+
+        foreach (array_chunk($productIndex, self::EXPORT_PAGE_SIZE) as $page) {
+            $productIds = array_column($page, 'id');
+
+            $products = $source->table('product')->whereIn('id', $productIds)->get()
+                ->keyBy(static fn ($row): string => (string) $row->id);
+
+            $productTranslations = $this->loadTranslations($source, $sourceConnection, 'product_translation', $productIds);
+
+            $variantsByProduct = [];
+            $variantIds = [];
+            if ($schema->hasTable('product_variant')) {
+                foreach ($source->table('product_variant')->whereIn('productId', $productIds)->orderBy('id')->get() as $variant) {
+                    $variantIds[] = (string) $variant->id;
+                    $variantsByProduct[(string) ($variant->productId ?? '')][] = $variant;
                 }
             }
-        }
 
-        $valuesByGroup = [];
-        if ($schema->hasTable('product_option')) {
-            foreach ($source->table('product_option')->orderBy('id')->get() as $row) {
-                $oid = (string) $row->id;
-                $code = (string) ($row->code ?? "opt-{$oid}");
-                $label = $this->localisedLabel($valueTranslations[$oid]['name'] ?? [], $this->optionValueLabel($code));
-                $valuesByGroup[(string) ($row->groupId ?? '')][$oid] = $label['en'];
-            }
-        }
-        $groupsByProduct = [];
-        if ($schema->hasTable('product_option_group')) {
-            foreach ($source->table('product_option_group')->orderBy('id')->get() as $row) {
-                $gid = (string) $row->id;
-                $code = (string) ($row->code ?? 'option');
-                $label = $this->localisedLabel($groupTranslations[$gid]['name'] ?? [], $this->optionGroupLabel($code));
-                $groupsByProduct[(string) ($row->productId ?? '')][$gid] = [
-                    'name' => $label['en'],
-                    'display_type' => $this->isColorDimension($code, $label['en']) ? 'color_swatch' : 'pill',
-                    'values' => $valuesByGroup[$gid] ?? [],
-                ];
-            }
-        }
-        $optionPairs = [];
-        if ($schema->hasTable('product_variant_options_product_option')) {
-            foreach ($source->table('product_variant_options_product_option')->get() as $pivot) {
-                $optionPairs[(string) ($pivot->productVariantId ?? '')][(string) ($pivot->productOptionId ?? '')] = true;
-            }
-        }
+            $variantTranslations = $this->loadTranslations($source, $sourceConnection, 'product_variant_translation', $variantIds);
 
-        $skuParts = $this->variantSkuParts($source, $sourceConnection);
+            $prices = [];
+            $stocks = [];
+            $optionPairs = [];
+            $collectionsByProduct = [];
+            $facetsByProduct = [];
+            $galleries = [];
 
-        $prices = [];
-        if ($schema->hasTable('product_variant_price')) {
-            foreach ($source->table('product_variant_price')->get() as $row) {
-                $prices[(string) $row->variantId] = (int) ($row->price ?? 0);
-            }
-        }
-        $stocks = [];
-        if ($schema->hasTable('stock_level')) {
-            foreach ($source->table('stock_level')->get() as $row) {
-                $vid = (string) $row->productVariantId;
-                $stocks[$vid] = ($stocks[$vid] ?? 0) + (int) ($row->stockOnHand ?? 0);
-            }
-        }
-
-        $products = $source->table('product')->get()
-            ->sortBy(static fn ($row): array => [$row->deletedAt === null ? 0 : 1, (int) $row->id])
-            ->values();
-
-        foreach ($products as $row) {
-            if (! $includeDeleted && $row->deletedAt !== null) {
-                continue;
-            }
-
-            $pid = (string) $row->id;
-            $trans = $productTranslations[$pid] ?? [];
-            $slug = $this->uniqueSlug($this->firstFilled($trans['slug'] ?? []) ?? "product-{$pid}", $pid, 'product');
-            $name = $this->localisedName($trans['name'] ?? [], $slug);
-            $description = $this->localisedDescription($trans['description'] ?? []) ?? ['id' => '', 'en' => ''];
-
-            $collectionsPipe = implode('|', array_keys($collectionsByProduct[$pid] ?? []));
-            $facetsPipe = implode('|', array_values(array_unique($facetsByProduct[$pid] ?? [])));
-            $galleryPipe = implode('|', array_values(array_filter($galleries[$pid] ?? [])));
-            $imagePath = isset($row->featuredAssetId) ? ($assetPaths[(string) $row->featuredAssetId] ?? '') : '';
-
-            $groups = $groupsByProduct[$pid] ?? [];
-            $usedSkus = [];
-
-            foreach ($variantsByProduct[$pid] ?? [] as $variant) {
-                if (! $includeDeleted && $variant->deletedAt !== null) {
-                    continue;
+            if ($variantIds !== []) {
+                if ($schema->hasTable('product_variant_price')) {
+                    foreach ($source->table('product_variant_price')->whereIn('variantId', $variantIds)->get() as $row) {
+                        $prices[(string) $row->variantId] = (int) ($row->price ?? 0);
+                    }
                 }
 
-                $vid = (string) $variant->id;
-                $vTrans = $variantTranslations[$vid] ?? [];
-
-                $sku = $this->buildVariantSku($slug, $skuParts[$vid] ?? []);
-                $suffix = 1;
-                $candidate = $sku;
-                while (isset($usedSkus[$candidate])) {
-                    $candidate = $sku.'-'.++$suffix;
+                if ($schema->hasTable('stock_level')) {
+                    foreach ($source->table('stock_level')->whereIn('productVariantId', $variantIds)->get() as $row) {
+                        $vid = (string) $row->productVariantId;
+                        $stocks[$vid] = ($stocks[$vid] ?? 0) + (int) ($row->stockOnHand ?? 0);
+                    }
                 }
-                $usedSkus[$candidate] = true;
-                $sku = $candidate;
 
-                $variantName = $this->localisedVariantName($vTrans['name'] ?? [], $sku);
+                if ($schema->hasTable('product_variant_options_product_option')) {
+                    foreach ($source->table('product_variant_options_product_option')->whereIn('productVariantId', $variantIds)->get() as $pivot) {
+                        $optionPairs[(string) ($pivot->productVariantId ?? '')][(string) ($pivot->productOptionId ?? '')] = true;
+                    }
+                }
 
-                $slots = [];
-                foreach ($groups as $group) {
-                    foreach ($group['values'] as $oid => $label) {
-                        if (isset($optionPairs[$vid][$oid])) {
-                            $slots[] = [$group['name'], $group['display_type'], $label];
-
-                            continue 2;
+                if ($schema->hasTable('collection_product_variants_product_variant')) {
+                    $variantToProduct = [];
+                    foreach ($variantsByProduct as $pid => $variants) {
+                        foreach ($variants as $variant) {
+                            $variantToProduct[(string) $variant->id] = (string) $pid;
+                        }
+                    }
+                    foreach ($source->table('collection_product_variants_product_variant')->whereIn('productVariantId', $variantIds)->get() as $pivot) {
+                        $slug = $collectionSlugs[(string) ($pivot->collectionId ?? '')] ?? null;
+                        $pid = $variantToProduct[(string) ($pivot->productVariantId ?? '')] ?? null;
+                        if ($slug !== null && $pid !== null) {
+                            $collectionsByProduct[$pid][$slug] = true;
                         }
                     }
                 }
-                $slots = array_slice($slots, 0, ProductSpreadsheetSchema::MAX_OPTION_DIMENSIONS);
+            }
 
-                yield [
-                    $slug,
-                    $name['en'],
-                    $name['id'],
-                    $description['en'],
-                    $description['id'],
-                    (bool) ($row->enabled ?? true) ? 1 : 0,
-                    0,
-                    $collectionsPipe,
-                    $facetsPipe,
-                    (int) ($row->customFieldsWeight ?? 0),
-                    isset($row->customFieldsLength) ? (int) $row->customFieldsLength : null,
-                    isset($row->customFieldsWidth) ? (int) $row->customFieldsWidth : null,
-                    isset($row->customFieldsHeight) ? (int) $row->customFieldsHeight : null,
-                    $sku,
-                    $variantName['en'],
-                    $variantName['id'],
-                    $this->toIdr($prices[$vid] ?? 0, $divideMinorUnits),
-                    null,
-                    $stocks[$vid] ?? 0,
-                    strtoupper((string) ($variant->trackInventory ?? 'TRUE')) !== 'FALSE' ? 1 : 0,
-                    5,
-                    (int) ($variant->customFieldsWeight ?? 0),
-                    isset($variant->customFieldsLength) ? (int) $variant->customFieldsLength : null,
-                    isset($variant->customFieldsWidth) ? (int) $variant->customFieldsWidth : null,
-                    isset($variant->customFieldsHeight) ? (int) $variant->customFieldsHeight : null,
-                    (bool) ($variant->enabled ?? true) ? 1 : 0,
-                    $slots[0][0] ?? '',
-                    $slots[0][1] ?? '',
-                    $slots[0][2] ?? '',
-                    $slots[1][0] ?? '',
-                    $slots[1][1] ?? '',
-                    $slots[1][2] ?? '',
-                    $slots[2][0] ?? '',
-                    $slots[2][1] ?? '',
-                    $slots[2][2] ?? '',
-                    $imagePath,
-                    $galleryPipe,
-                    isset($variant->featuredAssetId) ? ($assetPaths[(string) $variant->featuredAssetId] ?? '') : '',
-                ];
+            if ($schema->hasTable('product_facet_values_facet_value')) {
+                foreach ($source->table('product_facet_values_facet_value')->whereIn('productId', $productIds)->get() as $pivot) {
+                    $pair = $facetValueCodes[(string) ($pivot->facetValueId ?? '')] ?? null;
+                    if ($pair !== null) {
+                        $facetsByProduct[(string) ($pivot->productId ?? '')][] = $pair;
+                    }
+                }
+            }
+
+            if ($schema->hasTable('product_asset')) {
+                foreach ($source->table('product_asset')->whereIn('productId', $productIds)->orderBy('position')->get() as $row) {
+                    $path = $assetPaths[(string) ($row->assetId ?? '')] ?? '';
+                    if ($path !== '') {
+                        $galleries[(string) $row->productId][] = $path;
+                    }
+                }
+            }
+
+            $valuesByGroup = [];
+            $groupsByProduct = [];
+            if ($schema->hasTable('product_option_group') && $schema->hasTable('product_option')) {
+                $groups = $source->table('product_option_group')->whereIn('productId', $productIds)->orderBy('id')->get();
+                $groupIds = [];
+                foreach ($groups as $group) {
+                    $groupIds[] = (string) $group->id;
+                }
+
+                if ($groupIds !== []) {
+                    $optionRows = $source->table('product_option')->whereIn('groupId', $groupIds)->orderBy('id')->get();
+                    $optionIds = [];
+                    foreach ($optionRows as $optionRow) {
+                        $optionIds[] = (string) $optionRow->id;
+                    }
+                    $chunkValueTranslations = $this->loadTranslations($source, $sourceConnection, 'product_option_translation', $optionIds);
+
+                    foreach ($optionRows as $optionRow) {
+                        $oid = (string) $optionRow->id;
+                        $code = (string) ($optionRow->code ?? "opt-{$oid}");
+                        $label = $this->localisedLabel($chunkValueTranslations[$oid]['name'] ?? [], $this->optionValueLabel($code));
+                        $valuesByGroup[(string) ($optionRow->groupId ?? '')][$oid] = $label['en'];
+                    }
+                }
+
+                foreach ($groups as $group) {
+                    $gid = (string) $group->id;
+                    $code = (string) ($group->code ?? 'option');
+                    $label = $this->localisedLabel($groupTranslations[$gid]['name'] ?? [], $this->optionGroupLabel($code));
+                    $groupsByProduct[(string) ($group->productId ?? '')][$gid] = [
+                        'name' => $label['en'],
+                        'display_type' => $this->isColorDimension($code, $label['en']) ? 'color_swatch' : 'pill',
+                        'values' => $valuesByGroup[$gid] ?? [],
+                    ];
+                }
+            }
+
+            $skuParts = $this->variantSkuParts($source, $sourceConnection, $variantIds);
+
+            foreach ($page as $entry) {
+                $row = $products[$entry['id']] ?? null;
+                if ($row === null) {
+                    continue;
+                }
+
+                if (! $includeDeleted && $entry['deleted']) {
+                    continue;
+                }
+
+                $pid = (string) $row->id;
+                $trans = $productTranslations[$pid] ?? [];
+                $slug = $this->uniqueSlug($this->firstFilled($trans['slug'] ?? []) ?? "product-{$pid}", $pid, 'product');
+                $name = $this->localisedName($trans['name'] ?? [], $slug);
+                $description = $this->localisedDescription($trans['description'] ?? []) ?? ['id' => '', 'en' => ''];
+
+                $collectionsPipe = implode('|', array_keys($collectionsByProduct[$pid] ?? []));
+                $facetsPipe = implode('|', array_values(array_unique($facetsByProduct[$pid] ?? [])));
+                $galleryPipe = implode('|', array_values(array_filter($galleries[$pid] ?? [])));
+                $imagePath = isset($row->featuredAssetId) ? ($assetPaths[(string) $row->featuredAssetId] ?? '') : '';
+
+                $groups = $groupsByProduct[$pid] ?? [];
+
+                foreach ($variantsByProduct[$pid] ?? [] as $variant) {
+                    if (! $includeDeleted && $variant->deletedAt !== null) {
+                        continue;
+                    }
+
+                    $vid = (string) $variant->id;
+                    $vTrans = $variantTranslations[$vid] ?? [];
+
+                    $sku = $this->buildVariantSku($slug, $skuParts[$vid] ?? []);
+                    $suffix = 1;
+                    $candidate = $sku;
+                    while (isset($usedSkus[$candidate])) {
+                        $candidate = $sku.'-'.++$suffix;
+                    }
+                    $usedSkus[$candidate] = true;
+                    $sku = $candidate;
+
+                    $variantName = $this->localisedVariantName($vTrans['name'] ?? [], $sku);
+
+                    $slots = [];
+                    foreach ($groups as $group) {
+                        foreach ($group['values'] as $oid => $label) {
+                            if (isset($optionPairs[$vid][$oid])) {
+                                $slots[] = [$group['name'], $group['display_type'], $label];
+
+                                continue 2;
+                            }
+                        }
+                    }
+                    $slots = array_slice($slots, 0, ProductSpreadsheetSchema::MAX_OPTION_DIMENSIONS);
+
+                    yield [
+                        $slug,
+                        $name['en'],
+                        $name['id'],
+                        $description['en'],
+                        $description['id'],
+                        (bool) ($row->enabled ?? true) ? 1 : 0,
+                        0,
+                        $collectionsPipe,
+                        $facetsPipe,
+                        (int) ($row->customFieldsWeight ?? 0),
+                        isset($row->customFieldsLength) ? (int) $row->customFieldsLength : null,
+                        isset($row->customFieldsWidth) ? (int) $row->customFieldsWidth : null,
+                        isset($row->customFieldsHeight) ? (int) $row->customFieldsHeight : null,
+                        $sku,
+                        $variantName['en'],
+                        $variantName['id'],
+                        $this->toIdr($prices[$vid] ?? 0, $divideMinorUnits),
+                        null,
+                        $stocks[$vid] ?? 0,
+                        strtoupper((string) ($variant->trackInventory ?? 'TRUE')) !== 'FALSE' ? 1 : 0,
+                        5,
+                        (int) ($variant->customFieldsWeight ?? 0),
+                        isset($variant->customFieldsLength) ? (int) $variant->customFieldsLength : null,
+                        isset($variant->customFieldsWidth) ? (int) $variant->customFieldsWidth : null,
+                        isset($variant->customFieldsHeight) ? (int) $variant->customFieldsHeight : null,
+                        (bool) ($variant->enabled ?? true) ? 1 : 0,
+                        $slots[0][0] ?? '',
+                        $slots[0][1] ?? '',
+                        $slots[0][2] ?? '',
+                        $slots[1][0] ?? '',
+                        $slots[1][1] ?? '',
+                        $slots[1][2] ?? '',
+                        $slots[2][0] ?? '',
+                        $slots[2][1] ?? '',
+                        $slots[2][2] ?? '',
+                        $imagePath,
+                        $galleryPipe,
+                        isset($variant->featuredAssetId) ? ($assetPaths[(string) $variant->featuredAssetId] ?? '') : '',
+                    ];
+                }
             }
         }
     }
