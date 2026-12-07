@@ -77,8 +77,10 @@ export default defineConfig({
             'design-system/figcraft.connect.json',
             'design-system/tokens.css',
             'design-system/tokens.figcraft.css',
+            'public/**',
             'resources/js/components/ui/*',
             'resources/views/mail/*',
+            '**/*.md',
         ],
         sortTailwindcss: {
             functions: ['clsx', 'cn', 'cva'],

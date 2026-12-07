@@ -93,7 +93,7 @@ const COPY: Record<'id' | 'en', TermsCopy> = {
             {
                 title: '3. Products and Orders',
                 paragraphs: [
-                    'We strive to display product colors and details as accurately as possible. However, due to differences in your device\'s screen display, we cannot guarantee that the color display will be completely accurate. We reserve the right to limit product quantities or refuse any order at our discretion.',
+                    "We strive to display product colors and details as accurately as possible. However, due to differences in your device's screen display, we cannot guarantee that the color display will be completely accurate. We reserve the right to limit product quantities or refuse any order at our discretion.",
                 ],
             },
             {
