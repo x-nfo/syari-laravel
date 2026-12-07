@@ -53,6 +53,7 @@ return [
     ],
 
     'karima' => [
+        'preview_token' => env('STOREFRONT_PREVIEW_TOKEN'),
         'admin_email' => env('ADMIN_EMAIL', 'info@karimasyari.com'),
         'bank_name' => env('BANK_TRANSFER_NAME', 'Bank Syariah Indonesia (BSI)'),
         'bank_account_number' => env('BANK_TRANSFER_ACCOUNT_NUMBER', '7106130177'),

@@ -447,8 +447,19 @@ class SiteSettingsPage extends Page
                                             ->maxLength(120)
                                             ->visible(fn (Get $get): bool => (bool) $get('under_construction')),
                                         Textarea::make('maintenance_message')
-                                            ->label('Pesan untuk Pengunjung')
+                                            ->label('Pesan untuk Pengunjung (Bahasa Indonesia)')
                                             ->placeholder('Kami sedang menyiapkan koleksi dan pengalaman belanja terbaru untuk Anda.')
+                                            ->rows(3)
+                                            ->visible(fn (Get $get): bool => (bool) $get('under_construction'))
+                                            ->columnSpanFull(),
+                                        TextInput::make('maintenance_title_en')
+                                            ->label('Judul Halaman Maintenance (English)')
+                                            ->placeholder('Coming Soon')
+                                            ->maxLength(120)
+                                            ->visible(fn (Get $get): bool => (bool) $get('under_construction')),
+                                        Textarea::make('maintenance_message_en')
+                                            ->label('Pesan untuk Pengunjung (English)')
+                                            ->placeholder('We are preparing our latest collection and a brand new shopping experience for you.')
                                             ->rows(3)
                                             ->visible(fn (Get $get): bool => (bool) $get('under_construction'))
                                             ->columnSpanFull(),
@@ -536,6 +547,7 @@ class SiteSettingsPage extends Page
 
         $setting = SiteSetting::current();
         $setting->update($state);
+        SiteSetting::clearCache();
 
         $this->form->fill($setting->refresh()->attributesToArray());
 

@@ -27,7 +27,9 @@ use Spatie\Activitylog\Support\LogOptions;
  * @property bool $under_construction
  * @property CarbonImmutable|null $countdown_date
  * @property string|null $maintenance_title
+ * @property string|null $maintenance_title_en
  * @property string|null $maintenance_message
+ * @property string|null $maintenance_message_en
  * @property string $bank_name
  * @property string $bank_account_number
  * @property string $bank_account_holder
@@ -72,7 +74,9 @@ use Spatie\Activitylog\Support\LogOptions;
     'under_construction',
     'countdown_date',
     'maintenance_title',
+    'maintenance_title_en',
     'maintenance_message',
+    'maintenance_message_en',
     'bank_name',
     'bank_account_number',
     'bank_account_holder',
@@ -153,7 +157,9 @@ class SiteSetting extends Model
                 'announcement_text_en' => 'Timeless Modest Wear — Free Consultation via WhatsApp',
                 'under_construction' => false,
                 'maintenance_title' => 'Segera Hadir',
+                'maintenance_title_en' => 'Coming Soon',
                 'maintenance_message' => 'Kami sedang menyiapkan koleksi dan pengalaman belanja terbaru untuk Anda.',
+                'maintenance_message_en' => 'We are preparing our latest collection and a brand new shopping experience for you.',
                 'bank_name' => (string) config('services.karima.bank_name', 'Bank Syariah Indonesia (BSI)'),
                 'bank_account_number' => (string) config('services.karima.bank_account_number', '7106130177'),
                 'bank_account_holder' => (string) config('services.karima.bank_account_holder', 'Karina Purbasari'),
@@ -299,6 +305,40 @@ class SiteSetting extends Model
         return trim((string) ($primary ?: $fallback));
     }
 
+    public function maintenanceTitle(string $locale): string
+    {
+        $primary = $locale === 'en' ? $this->maintenance_title_en : $this->maintenance_title;
+        $fallback = $locale === 'en'
+            ? ($this->maintenance_title ?: 'Coming Soon')
+            : ($this->maintenance_title_en ?: 'Segera Hadir');
+
+        return trim((string) ($primary ?: $fallback));
+    }
+
+    public function maintenanceMessage(string $locale): string
+    {
+        $primary = $locale === 'en' ? $this->maintenance_message_en : $this->maintenance_message;
+        $fallback = $locale === 'en'
+            ? ($this->maintenance_message ?: 'We are preparing our latest collection and a brand new shopping experience for you.')
+            : ($this->maintenance_message_en ?: 'Kami sedang menyiapkan koleksi dan pengalaman belanja terbaru untuk Anda.');
+
+        return trim((string) ($primary ?: $fallback));
+    }
+
+    /**
+     * Seconds until the announced launch, clamped for the Retry-After header.
+     */
+    public function retryAfterSeconds(): int
+    {
+        $date = $this->countdown_date;
+
+        if ($date === null || ! $date->isFuture()) {
+            return 3600;
+        }
+
+        return max(60, (int) now()->diffInSeconds($date, false));
+    }
+
     public function paymentInstructions(string $locale): ?string
     {
         $primary = $locale === 'en' ? $this->payment_instructions_en : $this->payment_instructions_id;
@@ -319,6 +359,10 @@ class SiteSetting extends Model
                 'announcement_text_en',
                 'under_construction',
                 'countdown_date',
+                'maintenance_title',
+                'maintenance_title_en',
+                'maintenance_message',
+                'maintenance_message_en',
                 'bank_name',
                 'bank_account_number',
                 'bank_account_holder',

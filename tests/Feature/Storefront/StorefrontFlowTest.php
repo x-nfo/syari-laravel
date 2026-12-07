@@ -17,6 +17,8 @@ use App\Models\ProductVariant;
 use App\Models\SiteSetting;
 use App\Models\User;
 use App\Models\WishlistItem;
+use App\Services\CartService;
+use App\Services\CheckoutService;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
@@ -168,11 +170,11 @@ test('customer cancel endpoint stores reason and rejects payment_submitted order
         'track_inventory' => true,
     ]);
 
-    $cartService = app(\App\Services\CartService::class);
+    $cartService = app(CartService::class);
     $cart = $cartService->resolve($customer, null);
     $cartService->addItem($cart, $variant, 2);
 
-    $order = app(\App\Services\CheckoutService::class)->placeOrder($cart, [
+    $order = app(CheckoutService::class)->placeOrder($cart, [
         'customer_email' => $customer->email,
         'customer_name' => $customer->name,
         'shipping_address' => ['street_line1' => 'Jl. Merdeka', 'city' => 'Bandung'],
@@ -193,7 +195,7 @@ test('customer cancel endpoint stores reason and rejects payment_submitted order
 
     // payment_submitted orders cannot be cancelled by the customer
     $cartService->addItem($cart, $variant, 1);
-    $submittedOrder = app(\App\Services\CheckoutService::class)->placeOrder(
+    $submittedOrder = app(CheckoutService::class)->placeOrder(
         $cartService->resolve($customer, null),
         [
             'customer_email' => $customer->email,
@@ -219,7 +221,9 @@ test('under construction mode redirects visitors but allows admins', function ()
     SiteSetting::current()->update(['under_construction' => true]);
 
     $this->get('/id')->assertRedirect('/id/under-construction');
-    $this->get('/id/under-construction')->assertOk();
+    $this->get('/id/under-construction')
+        ->assertStatus(503)
+        ->assertHeader('Retry-After');
 
     $admin = User::factory()->create(['role' => UserRole::Admin]);
     $this->actingAs($admin)->get('/id')->assertOk();

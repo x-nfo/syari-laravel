@@ -18,6 +18,7 @@ use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 class HomeController extends Controller
 {
@@ -227,17 +228,37 @@ class HomeController extends Controller
         ]);
     }
 
-    public function underConstruction(): Response
+    public function underConstruction(Request $request): SymfonyResponse
     {
         $settings = SiteSetting::current();
+        $locale = app()->getLocale();
 
-        return Inertia::render('storefront/under-construction', [
+        // Inertia XHR: force a full-page visit so the 503 document renders without Inertia's error modal.
+        if ($request->header('X-Inertia')) {
+            return Inertia::location(route('storefront.under-construction', ['lang' => $locale]));
+        }
+
+        $response = Inertia::render('storefront/under-construction', [
+            'locale' => $locale,
             'storeName' => $settings->store_name ?: 'Karima Syari',
-            'maintenanceTitle' => $settings->maintenance_title ?: 'Segera Hadir',
-            'maintenanceMessage' => $settings->maintenance_message ?: 'Kami sedang menyiapkan koleksi dan pengalaman belanja terbaru untuk Anda.',
+            'logoUrl' => $settings->logoUrl(),
+            'maintenanceTitle' => $settings->maintenanceTitle($locale),
+            'maintenanceMessage' => $settings->maintenanceMessage($locale),
             'countdownDate' => $settings->countdown_date?->toIso8601String(),
             'whatsappUrl' => $settings->whatsappUrl(),
-        ]);
+            'instagramUrl' => $settings->instagram_url,
+            'tiktokUrl' => $settings->tiktok_url,
+            'csHours' => $settings->cs_hours,
+        ])->toResponse($request);
+
+        $response->headers->set('X-Robots-Tag', 'noindex, nofollow');
+
+        if ($settings->under_construction) {
+            $response->setStatusCode(SymfonyResponse::HTTP_SERVICE_UNAVAILABLE);
+            $response->headers->set('Retry-After', (string) $settings->retryAfterSeconds());
+        }
+
+        return $response;
     }
 
     /**
