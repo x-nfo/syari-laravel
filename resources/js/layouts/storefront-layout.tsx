@@ -336,6 +336,10 @@ export default function StorefrontLayout({
 
     const supportLinks = [
         {
+            label: locale === 'en' ? 'Track Order' : 'Lacak Pesanan',
+            href: `/${locale}/track-order`,
+        },
+        {
             label: locale === 'en' ? 'How to Buy' : 'Cara Belanja',
             href: `/${locale}/how-to-buy`,
         },
