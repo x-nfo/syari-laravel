@@ -217,11 +217,10 @@ test('customer cancel endpoint stores reason and rejects payment_submitted order
     expect($submittedOrder->refresh()->state)->toBe(OrderState::PaymentSubmitted);
 });
 
-test('under construction mode redirects visitors but allows admins', function (): void {
+test('under construction mode serves 503 to visitors but allows admins', function (): void {
     SiteSetting::current()->update(['under_construction' => true]);
 
-    $this->get('/id')->assertRedirect('/id/under-construction');
-    $this->get('/id/under-construction')
+    $this->get('/id')
         ->assertStatus(503)
         ->assertHeader('Retry-After');
 

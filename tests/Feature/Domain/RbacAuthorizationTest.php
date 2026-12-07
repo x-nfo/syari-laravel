@@ -390,8 +390,8 @@ test('staff with panel access bypass under construction mode and spatie route mi
     $marketing = User::factory()->create(['role' => UserRole::Customer]);
     app(RbacService::class)->syncUserRoles($marketing, [SystemRole::ContentMarketing->value]);
 
-    // Customer is redirected to under-construction; staff can preview storefront
-    $this->actingAs($customer)->get('/id')->assertRedirect('/id/under-construction');
+    // Customer sees the maintenance page on the requested URL; staff can preview the storefront
+    $this->actingAs($customer)->get('/id')->assertStatus(503);
     $this->actingAs($marketing)->get('/id')->assertOk();
 
     // Spatie middleware aliases are registered in bootstrap/app.php

@@ -195,8 +195,7 @@ class HandleInertiaRequests extends Middleware
             || ! $isStorefrontRoute
             || str_starts_with($routeName, 'storefront.cart')
             || str_starts_with($routeName, 'storefront.checkout')
-            || str_starts_with($routeName, 'storefront.account')
-            || $routeName === 'storefront.under-construction';
+            || str_starts_with($routeName, 'storefront.account');
 
         if (! $isExcludedFromPopup) {
             $popup = PopupBanner::activeForPage(isHomePage: $routeName === 'storefront.home');

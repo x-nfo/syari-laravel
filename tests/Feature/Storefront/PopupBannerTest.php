@@ -97,9 +97,7 @@ test('popup banner follows storefront scope, checkout exclusions, deterministic 
         ->assertOk()
         ->assertInertia(fn ($page) => $page->where('activePopupBanner', null));
 
-    $this->get('/id/under-construction')
-        ->assertOk()
-        ->assertInertia(fn ($page) => $page->where('activePopupBanner', null));
+    $this->get('/id/under-construction')->assertOk();
 
     // Switching primary popup to home_only hides it on Collection/Product (falls back to secondary all_storefront popup)
     $primaryPopup->update(['show_on_pages' => 'home_only']);

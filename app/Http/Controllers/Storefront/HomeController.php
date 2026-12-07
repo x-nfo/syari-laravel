@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Storefront;
 
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\SetStorefrontLocale;
 use App\Models\Article;
 use App\Models\FeaturedCollection;
 use App\Models\HeroBanner;
@@ -11,7 +12,6 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\PromoBanner;
 use App\Models\Promotion;
-use App\Models\SiteSetting;
 use App\Services\CollectionFilterService;
 use App\Services\PromotionService;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
@@ -228,37 +228,9 @@ class HomeController extends Controller
         ]);
     }
 
-    public function underConstruction(Request $request): SymfonyResponse
+    public function underConstruction(): SymfonyResponse
     {
-        $settings = SiteSetting::current();
-        $locale = app()->getLocale();
-
-        // Inertia XHR: force a full-page visit so the 503 document renders without Inertia's error modal.
-        if ($request->header('X-Inertia')) {
-            return Inertia::location(route('storefront.under-construction', ['lang' => $locale]));
-        }
-
-        $response = Inertia::render('storefront/under-construction', [
-            'locale' => $locale,
-            'storeName' => $settings->store_name ?: 'Karima Syari',
-            'logoUrl' => $settings->logoUrl(),
-            'maintenanceTitle' => $settings->maintenanceTitle($locale),
-            'maintenanceMessage' => $settings->maintenanceMessage($locale),
-            'countdownDate' => $settings->countdown_date?->toIso8601String(),
-            'whatsappUrl' => $settings->whatsappUrl(),
-            'instagramUrl' => $settings->instagram_url,
-            'tiktokUrl' => $settings->tiktok_url,
-            'csHours' => $settings->cs_hours,
-        ])->toResponse($request);
-
-        $response->headers->set('X-Robots-Tag', 'noindex, nofollow');
-
-        if ($settings->under_construction) {
-            $response->setStatusCode(SymfonyResponse::HTTP_SERVICE_UNAVAILABLE);
-            $response->headers->set('Retry-After', (string) $settings->retryAfterSeconds());
-        }
-
-        return $response;
+        return SetStorefrontLocale::maintenanceResponse();
     }
 
     /**
