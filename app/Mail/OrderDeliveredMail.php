@@ -30,7 +30,6 @@ class OrderDeliveredMail extends Mailable implements ShouldQueue
 
     public function content(): Content
     {
-        $baseUrl = rtrim((string) config('app.url', 'https://karimasyari.com'), '/');
         $locale = $this->order->locale ?: 'id';
 
         return new Content(

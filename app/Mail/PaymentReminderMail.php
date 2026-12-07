@@ -32,7 +32,6 @@ class PaymentReminderMail extends Mailable implements ShouldQueue
     public function content(): Content
     {
         $settings = SiteSetting::current();
-        $baseUrl = rtrim((string) config('app.url', 'https://karimasyari.com'), '/');
         $locale = $this->order->locale ?: 'id';
 
         return new Content(

@@ -64,6 +64,8 @@ class SendPaymentRemindersCommand extends Command
                 continue;
             }
 
+            $claimed = 0;
+
             try {
                 // Atomic idempotency guard: claim reminder slot before queueing mail
                 $claimed = Order::query()
@@ -80,6 +82,11 @@ class SendPaymentRemindersCommand extends Command
                 Mail::to($order->customer_email)->queue(new PaymentReminderMail($order));
                 $sentCount++;
             } catch (Throwable $e) {
+                // Release the claimed slot on failure so the next run retries instead of losing the reminder forever
+                if ($claimed > 0) {
+                    Order::query()->whereKey($order->id)->update(['payment_reminder_sent_at' => null]);
+                }
+
                 $failedCount++;
                 Log::error('Failed to queue payment reminder email', [
                     'order_id' => $order->id,

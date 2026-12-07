@@ -5,10 +5,10 @@ namespace App\Listeners;
 use App\Events\PaymentReceiptUploaded;
 use App\Models\SiteSetting;
 use App\Services\WhatsAppService;
-use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Contracts\Queue\ShouldQueueAfterCommit;
 use Illuminate\Queue\InteractsWithQueue;
 
-class SendAdminPaymentReceiptWhatsApp implements ShouldQueue
+class SendAdminPaymentReceiptWhatsApp implements ShouldQueueAfterCommit
 {
     use InteractsWithQueue;
 

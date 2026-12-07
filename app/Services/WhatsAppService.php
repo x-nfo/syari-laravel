@@ -4,6 +4,7 @@ namespace App\Services;
 
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use RuntimeException;
 use Throwable;
 
 class WhatsAppService
@@ -11,7 +12,9 @@ class WhatsAppService
     /**
      * Send a WhatsApp message through the configured gateway.
      *
-     * Failures are logged and swallowed so the main application flow is never interrupted.
+     * Returns false when the gateway or target phone is not configured, so callers
+     * can skip silently. Throws when a configured send actually fails so queued
+     * listeners retry via the queue instead of losing the notification.
      */
     public function send(string $phone, string $message): bool
     {
@@ -20,6 +23,12 @@ class WhatsAppService
         $target = $this->normalizePhone($phone);
 
         if ($token === '' || $endpoint === '' || $target === '') {
+            Log::warning('WhatsApp notification skipped: gateway or target not configured.', [
+                'has_token' => $token !== '',
+                'has_endpoint' => $endpoint !== '',
+                'has_target' => $target !== '',
+            ]);
+
             return false;
         }
 
@@ -33,26 +42,26 @@ class WhatsAppService
                     'target' => $target,
                     'message' => $message,
                 ]);
-
-            if (! $response->successful()) {
-                Log::warning('WhatsApp notification failed to send.', [
-                    'target' => $target,
-                    'status' => $response->status(),
-                    'body' => $response->body(),
-                ]);
-
-                return false;
-            }
-
-            return true;
         } catch (Throwable $e) {
             Log::error('WhatsApp notification threw an exception.', [
                 'target' => $target,
                 'error' => $e->getMessage(),
             ]);
 
-            return false;
+            throw new RuntimeException('WhatsApp notification failed: '.$e->getMessage(), 0, $e);
         }
+
+        if (! $response->successful()) {
+            Log::warning('WhatsApp notification failed to send.', [
+                'target' => $target,
+                'status' => $response->status(),
+                'body' => $response->body(),
+            ]);
+
+            throw new RuntimeException("WhatsApp notification failed with HTTP status {$response->status()}.");
+        }
+
+        return true;
     }
 
     private function normalizePhone(string $phone): string
