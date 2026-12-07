@@ -713,6 +713,18 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
                                 onChange={(e) =>
                                     setCouponInput(e.target.value.toUpperCase())
                                 }
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        if (
+                                            !applyingCoupon &&
+                                            couponInput.trim() !== ''
+                                        ) {
+                                            applyCouponCode();
+                                        }
+                                    }
+                                }}
                                 placeholder={
                                     locale === 'en'
                                         ? 'Coupon code'
