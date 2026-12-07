@@ -19,6 +19,7 @@ use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 
 class AdminPanelProvider extends PanelProvider
@@ -34,6 +35,17 @@ class AdminPanelProvider extends PanelProvider
             ->brandLogo(fn (): string|Htmlable => SiteSetting::current()->logoUrl() ?? view('filament.brand.logo'))
             ->darkModeBrandLogo(fn (): ?string => SiteSetting::current()->logoWhiteUrl())
             ->brandLogoHeight('2rem')
+            ->favicon(static function (): string {
+                try {
+                    if (! Schema::hasTable('site_settings')) {
+                        return SiteSetting::faviconFallbackUrl();
+                    }
+
+                    return SiteSetting::current()->faviconUrl();
+                } catch (\Throwable) {
+                    return SiteSetting::faviconFallbackUrl();
+                }
+            })
             ->renderHook(PanelsRenderHook::SIMPLE_LAYOUT_START, fn () => view('filament.brand.auth-logo'))
             ->login(AdminLogin::class)
             ->authGuard('web')

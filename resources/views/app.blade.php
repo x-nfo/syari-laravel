@@ -13,7 +13,14 @@
     $siteName = $siteSetting?->store_name ?: config('app.name', 'Karima Syari');
     $canonicalUrl = url()->current();
     $ogImageUrl = $siteSetting?->seoOgImageUrl();
-    $customFaviconUrl = $siteSetting?->faviconUrl();
+    $customFaviconUrl = $siteSetting?->customFaviconUrl();
+    $faviconUrl = $siteSetting?->faviconUrl() ?? \App\Models\SiteSetting::faviconFallbackUrl();
+    $faviconIcoUrl = \App\Models\SiteSetting::faviconAssetUrl('favicon.ico');
+    $faviconSvgUrl = \App\Models\SiteSetting::faviconAssetUrl('favicon.svg');
+    $favicon16Url = \App\Models\SiteSetting::faviconAssetUrl('favicon-16x16.png');
+    $favicon32Url = \App\Models\SiteSetting::faviconAssetUrl('favicon-32x32.png');
+    $appleTouchIconUrl = \App\Models\SiteSetting::faviconAssetUrl('apple-touch-icon.png');
+    $webmanifestUrl = \App\Models\SiteSetting::faviconAssetUrl('site.webmanifest');
     $gaId = $siteSetting?->google_analytics_id;
     $pixelId = $siteSetting?->meta_pixel_id;
     $validGaId = is_string($gaId) && preg_match('/^G-[A-Z0-9]+$/i', $gaId) === 1 ? $gaId : null;
@@ -70,12 +77,15 @@
         </style>
 
         @if ($customFaviconUrl)
-            <link rel="icon" href="{{ $customFaviconUrl }}">
+            <link rel="icon" href="{{ $faviconUrl }}">
         @else
-            <link rel="icon" href="/favicon.ico" sizes="any">
-            <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-            <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+            <link rel="icon" href="{{ $faviconIcoUrl }}" sizes="any">
+            <link rel="icon" type="image/svg+xml" href="{{ $faviconSvgUrl }}">
+            <link rel="icon" type="image/png" sizes="32x32" href="{{ $favicon32Url }}">
+            <link rel="icon" type="image/png" sizes="16x16" href="{{ $favicon16Url }}">
         @endif
+        <link rel="apple-touch-icon" sizes="180x180" href="{{ $appleTouchIconUrl }}">
+        <link rel="manifest" href="{{ $webmanifestUrl }}">
 
         @fonts
 

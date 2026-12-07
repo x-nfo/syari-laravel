@@ -113,6 +113,8 @@ class SiteSetting extends Model
 
     public const string CACHE_KEY = 'site_settings:current:v5';
 
+    public const string FAVICON_FALLBACK_DIRECTORY = 'images/favicon';
+
     private const int CACHE_TTL_SECONDS = 3600;
 
     protected static function booted(): void
@@ -263,9 +265,81 @@ class SiteSetting extends Model
         return MediaHelper::url($this->footer_logo_path) ?? $this->logoUrl();
     }
 
-    public function faviconUrl(): ?string
+    /**
+     * Raw uploaded favicon URL, before any static fallback is applied.
+     */
+    public function customFaviconUrl(): ?string
     {
         return MediaHelper::url($this->favicon_path);
+    }
+
+    /**
+     * Dynamic favicon when configured, otherwise a static file from public/images/favicon.
+     * The version query string prevents browsers from keeping an outdated favicon.
+     */
+    public function faviconUrl(): string
+    {
+        $custom = $this->customFaviconUrl();
+
+        if ($custom !== null) {
+            return self::appendVersion($custom, $this->faviconVersion());
+        }
+
+        return self::faviconFallbackUrl();
+    }
+
+    public function faviconVersion(): string
+    {
+        $timestamp = $this->updated_at?->getTimestamp() ?? 0;
+
+        return $timestamp.'-'.substr(sha1((string) $this->favicon_path), 0, 8);
+    }
+
+    /**
+     * Resolve a static favicon from public/images/favicon, then public/ root.
+     */
+    public static function faviconAssetUrl(string $file): string
+    {
+        return self::existingFaviconAssetUrl($file)
+            ?? asset(self::FAVICON_FALLBACK_DIRECTORY.'/'.$file);
+    }
+
+    /**
+     * Primary static fallback, preferring favicon.ico from public/images/favicon.
+     */
+    public static function faviconFallbackUrl(): string
+    {
+        foreach (['favicon.ico', 'favicon.svg', 'favicon-32x32.png'] as $candidate) {
+            $url = self::existingFaviconAssetUrl($candidate);
+
+            if ($url !== null) {
+                return $url;
+            }
+        }
+
+        return asset(self::FAVICON_FALLBACK_DIRECTORY.'/favicon.ico');
+    }
+
+    private static function existingFaviconAssetUrl(string $file): ?string
+    {
+        foreach ([self::FAVICON_FALLBACK_DIRECTORY.'/'.$file, $file] as $relativePath) {
+            $absolutePath = public_path($relativePath);
+
+            if (is_file($absolutePath)) {
+                return self::appendVersion(asset($relativePath), (string) filemtime($absolutePath));
+            }
+        }
+
+        return null;
+    }
+
+    private static function appendVersion(string $url, string $version): string
+    {
+        if ($version === '') {
+            return $url;
+        }
+
+        return $url.(str_contains($url, '?') ? '&' : '?').'v='.rawurlencode($version);
     }
 
     public function seoOgImageUrl(): ?string
