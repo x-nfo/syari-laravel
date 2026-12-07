@@ -11,6 +11,7 @@ use App\Models\Asset;
 use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\Collection;
+use App\Models\ColorSwatch;
 use App\Models\Facet;
 use App\Models\FacetValue;
 use App\Models\FeaturedCollection;
@@ -452,7 +453,7 @@ class VendureMigrationService
                     'product_id' => $productId,
                     'code' => $code,
                     'name' => $this->localisedLabel($trans['name'] ?? [], $label),
-                    'display_type' => in_array($code, ['color', 'colour'], true) ? 'color_swatch' : 'pill',
+                    'display_type' => $this->isColorDimension($code, $label) ? 'color_swatch' : 'pill',
                 ],
             );
             $groupMap[$vid] = $group->id;
@@ -1562,6 +1563,19 @@ class VendureMigrationService
         };
     }
 
+    /**
+     * A dimension is a colour picker when Vendure tags it "color"/"colour" or when it has no code but
+     * a "Color"/"Warna" label (legacy groups store the name only).
+     */
+    private function isColorDimension(string $code, string $label): bool
+    {
+        if (in_array(strtolower($code), ['color', 'colour'], true)) {
+            return true;
+        }
+
+        return in_array(strtolower(trim($label)), ['color', 'colour', 'warna'], true);
+    }
+
     private function optionValueLabel(string $code): string
     {
         if (str_starts_with($code, '#')) {
@@ -1709,7 +1723,7 @@ class VendureMigrationService
                 $label = $this->localisedLabel($groupTranslations[$gid]['name'] ?? [], $this->optionGroupLabel($code));
                 $groupsByProduct[(string) ($row->productId ?? '')][$gid] = [
                     'name' => $label['en'],
-                    'display_type' => in_array($code, ['color', 'colour'], true) ? 'color_swatch' : 'pill',
+                    'display_type' => $this->isColorDimension($code, $label['en']) ? 'color_swatch' : 'pill',
                     'values' => $valuesByGroup[$gid] ?? [],
                 ];
             }
@@ -1849,12 +1863,91 @@ class VendureMigrationService
         $assetMap = $this->migrateAssets($source, $sourceConnection);
         $collectionMap = $this->migrateCollections($source, $sourceConnection, $assetMap);
         $facetMap = $this->migrateFacets($source, $sourceConnection);
+        $swatchCount = $this->migrateColorSwatches($source, $sourceConnection);
 
         return [
             'assets' => count($assetMap),
             'collections' => count($collectionMap),
             'facet_values' => count($facetMap),
+            'color_swatches' => $swatchCount,
         ];
+    }
+
+    /**
+     * Vendure keeps the hex code in product_option.code while the readable label lives in the
+     * translation. Seed the ColorSwatch master from that pair so the CSV importer (which only carries
+     * the label) can still resolve color_hex. Existing curated swatches are never overwritten.
+     *
+     * @return int number of swatches created
+     */
+    private function migrateColorSwatches(ConnectionInterface $source, string $conn): int
+    {
+        $schema = Schema::connection($conn);
+        if (! $schema->hasTable('product_option') || ! $schema->hasTable('product_option_translation')) {
+            return 0;
+        }
+
+        $translations = $this->loadTranslations($source, $conn, 'product_option_translation');
+
+        // Aggregate every hex variant that shares a label (e.g. "Dusty Pink" has 3 tones).
+        $hexesByCode = [];
+        foreach ($source->table('product_option')->orderBy('id')->get() as $row) {
+            $code = trim((string) ($row->code ?? ''));
+            $hexes = $this->hexesFromCode($code);
+            if ($hexes === []) {
+                continue;
+            }
+
+            $label = $this->firstFilled($translations[(string) $row->id]['name'] ?? []) ?? $code;
+            $slug = Str::slug($label);
+            if ($slug === '') {
+                continue;
+            }
+
+            $hexesByCode[$slug]['label'] ??= $label;
+            foreach ($hexes as $hex) {
+                $hexesByCode[$slug]['hexes'][$hex] = true;
+            }
+        }
+
+        $sort = (int) ColorSwatch::query()->max('sort_order');
+        $created = 0;
+
+        foreach ($hexesByCode as $slug => $item) {
+            $colors = array_keys($item['hexes']);
+            if (ColorSwatch::query()->where('code', $slug)->exists()) {
+                continue;
+            }
+
+            ColorSwatch::query()->create([
+                'code' => $slug,
+                'name' => $item['label'],
+                'hex' => $colors[0],
+                'colors' => $colors,
+                'sort_order' => ++$sort,
+            ]);
+            $created++;
+        }
+
+        return $created;
+    }
+
+    /**
+     * Vendure colour codes come as a single hex or a "/"-separated multi-tone list ("#d9c8a8/#b89f86").
+     *
+     * @return list<string>
+     */
+    private function hexesFromCode(string $code): array
+    {
+        $hexes = [];
+        foreach (explode('/', $code) as $part) {
+            $hex = ColorSwatch::sanitizeHex($part);
+            if ($hex !== null) {
+                $hexes[$hex] = true;
+            }
+        }
+
+        return array_keys($hexes);
     }
 
     /**
