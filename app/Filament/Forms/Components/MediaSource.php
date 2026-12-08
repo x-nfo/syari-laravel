@@ -3,8 +3,10 @@
 namespace App\Filament\Forms\Components;
 
 use App\Models\Asset;
+use App\Services\Media\SvgSanitizer;
 use App\Support\MediaHelper;
 use Closure;
+use Filament\Forms\Components\BaseFileUpload;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Toggle;
@@ -14,6 +16,7 @@ use Filament\Schemas\Components\Utilities\Set;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Storage;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Throwable;
 
 /**
@@ -37,6 +40,16 @@ final class MediaSource
         'image/webp',
         'image/avif',
         'image/gif',
+    ];
+
+    /**
+     * Logo/branding uploads also accept SVG and ICO, matching the previous FileUpload image() rules.
+     */
+    public const BRANDING_MIME_TYPES = [
+        ...self::IMAGE_MIME_TYPES,
+        'image/svg+xml',
+        'image/vnd.microsoft.icon',
+        'image/x-icon',
     ];
 
     private const VIDEO_MIME_TYPES = [
@@ -72,6 +85,24 @@ final class MediaSource
             ->acceptedFileTypes($acceptedFileTypes ?? self::IMAGE_MIME_TYPES)
             ->visible(fn (Get $get): bool => (bool) $get("{$assetField}_use_upload"))
             ->dehydrated(fn (Get $get): bool => (bool) $get("{$assetField}_use_upload"))
+            ->saveUploadedFileUsing(static function (BaseFileUpload $component, TemporaryUploadedFile $file): ?string {
+                if (strtolower((string) $file->getMimeType()) !== SvgSanitizer::MIME) {
+                    return $component->saveUploadedFile($file);
+                }
+
+                $clean = app(SvgSanitizer::class)->sanitize(
+                    (string) file_get_contents((string) $file->getRealPath()),
+                );
+
+                $path = trim($component->getDirectory() ?? '', '/').'/'.$component->getUploadedFileNameForStorage($file);
+
+                abort_unless(Storage::disk($component->getDiskName())->put($path, $clean, [
+                    'visibility' => 'public',
+                    'mimetype' => SvgSanitizer::MIME,
+                ]), 500, 'Gagal menyimpan file SVG.');
+
+                return $path;
+            })
             ->afterStateUpdated(function (?string $state, Set $set) use ($assetField): void {
                 if (filled($state)) {
                     $set($assetField, null);

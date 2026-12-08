@@ -17,9 +17,13 @@ use Spatie\Activitylog\Support\LogOptions;
  * @property string|null $store_tagline_id
  * @property string|null $store_tagline_en
  * @property string|null $logo_path
+ * @property int|null $logo_asset_id
  * @property string|null $logo_white_path
+ * @property int|null $logo_white_asset_id
  * @property string|null $footer_logo_path
+ * @property int|null $footer_logo_asset_id
  * @property string|null $favicon_path
+ * @property int|null $favicon_asset_id
  * @property bool $announcement_enabled
  * @property string|null $announcement_text_id
  * @property string|null $announcement_text_en
@@ -64,9 +68,13 @@ use Spatie\Activitylog\Support\LogOptions;
     'store_tagline_id',
     'store_tagline_en',
     'logo_path',
+    'logo_asset_id',
     'logo_white_path',
+    'logo_white_asset_id',
     'footer_logo_path',
+    'footer_logo_asset_id',
     'favicon_path',
+    'favicon_asset_id',
     'announcement_enabled',
     'announcement_text_id',
     'announcement_text_en',
@@ -111,7 +119,7 @@ class SiteSetting extends Model
 {
     use LogsActivity;
 
-    public const string CACHE_KEY = 'site_settings:current:v5';
+    public const string CACHE_KEY = 'site_settings:current:v6';
 
     public const string FAVICON_FALLBACK_DIRECTORY = 'images/favicon';
 
@@ -179,6 +187,8 @@ class SiteSetting extends Model
             $cached = $fresh->getAttributes();
             Cache::put(self::CACHE_KEY, $cached, self::CACHE_TTL_SECONDS);
 
+            self::hydrateMediaAssets($fresh);
+
             return $fresh;
         }
 
@@ -189,12 +199,65 @@ class SiteSetting extends Model
         $setting->setRawAttributes($attributes, true);
         $setting->exists = true;
 
+        self::hydrateMediaAssets($setting);
+
         return $setting;
+    }
+
+    /**
+     * Eager-load every linked Asset in one query so logo/favicon URL helpers
+     * do not fire a lazy query each on every storefront request.
+     *
+     * The result is memoized in a request-scoped container binding keyed by the
+     * linked ids, so repeated SiteSetting::current() calls in one request share
+     * a single query and never see a stale asset after the ids change.
+     */
+    /**
+     * Memoized per process so repeated SiteSetting::current() calls in one
+     * request share a single query. Reset by clearCache() whenever settings
+     * or assets change, so stale rows never survive a save.
+     *
+     * @var array<string, array<int, Asset>>
+     */
+    private static array $memoizedAssets = [];
+
+    private static function hydrateMediaAssets(self $setting): void
+    {
+        $assetKeys = [
+            'logo_asset_id' => 'logoAsset',
+            'logo_white_asset_id' => 'logoWhiteAsset',
+            'footer_logo_asset_id' => 'footerLogoAsset',
+            'favicon_asset_id' => 'faviconAsset',
+            'image_asset_id' => 'imageAsset',
+        ];
+
+        $ids = array_values(array_unique(array_filter(array_map(
+            static fn (string $column): ?int => $setting->getAttribute($column) !== null ? (int) $setting->getAttribute($column) : null,
+            array_keys($assetKeys),
+        ))));
+
+        if ($ids === []) {
+            return;
+        }
+
+        $key = implode(',', $ids);
+
+        /** @var array<int, Asset> $assets */
+        $assets = self::$memoizedAssets[$key] ??= Asset::query()->whereIn('id', $ids)->get()->keyBy('id')->all();
+
+        foreach ($assetKeys as $column => $relation) {
+            $id = $setting->getAttribute($column);
+
+            $setting->setRelation($relation, $id !== null ? ($assets[(int) $id] ?? null) : null);
+        }
     }
 
     public static function clearCache(): void
     {
+        self::$memoizedAssets = [];
+
         Cache::forget(self::CACHE_KEY);
+        Cache::forget('site_settings:current:v5');
         Cache::forget('site_settings:current:v4');
         Cache::forget('site_settings:current:v3');
         Cache::forget('site_settings:current:v2');
@@ -245,7 +308,7 @@ class SiteSetting extends Model
 
     public function logoUrl(): ?string
     {
-        return MediaHelper::url($this->logo_path);
+        return $this->logoAsset?->url() ?? MediaHelper::url($this->logo_path);
     }
 
     /**
@@ -254,7 +317,9 @@ class SiteSetting extends Model
      */
     public function logoWhiteUrl(): ?string
     {
-        return MediaHelper::url($this->logo_white_path) ?? $this->logoUrl();
+        return $this->logoWhiteAsset?->url()
+            ?? MediaHelper::url($this->logo_white_path)
+            ?? $this->logoUrl();
     }
 
     /**
@@ -262,7 +327,9 @@ class SiteSetting extends Model
      */
     public function footerLogoUrl(): ?string
     {
-        return MediaHelper::url($this->footer_logo_path) ?? $this->logoUrl();
+        return $this->footerLogoAsset?->url()
+            ?? MediaHelper::url($this->footer_logo_path)
+            ?? $this->logoUrl();
     }
 
     /**
@@ -270,7 +337,7 @@ class SiteSetting extends Model
      */
     public function customFaviconUrl(): ?string
     {
-        return MediaHelper::url($this->favicon_path);
+        return $this->faviconAsset?->url() ?? MediaHelper::url($this->favicon_path);
     }
 
     /**
@@ -292,7 +359,7 @@ class SiteSetting extends Model
     {
         $timestamp = $this->updated_at?->getTimestamp() ?? 0;
 
-        return $timestamp.'-'.substr(sha1((string) $this->favicon_path), 0, 8);
+        return $timestamp.'-'.substr(sha1((string) ($this->favicon_path.$this->favicon_asset_id)), 0, 8);
     }
 
     /**
@@ -357,6 +424,38 @@ class SiteSetting extends Model
     public function imageAsset(): BelongsTo
     {
         return $this->belongsTo(Asset::class, 'image_asset_id');
+    }
+
+    /**
+     * @return BelongsTo<Asset, $this>
+     */
+    public function logoAsset(): BelongsTo
+    {
+        return $this->belongsTo(Asset::class, 'logo_asset_id');
+    }
+
+    /**
+     * @return BelongsTo<Asset, $this>
+     */
+    public function logoWhiteAsset(): BelongsTo
+    {
+        return $this->belongsTo(Asset::class, 'logo_white_asset_id');
+    }
+
+    /**
+     * @return BelongsTo<Asset, $this>
+     */
+    public function footerLogoAsset(): BelongsTo
+    {
+        return $this->belongsTo(Asset::class, 'footer_logo_asset_id');
+    }
+
+    /**
+     * @return BelongsTo<Asset, $this>
+     */
+    public function faviconAsset(): BelongsTo
+    {
+        return $this->belongsTo(Asset::class, 'favicon_asset_id');
     }
 
     public function announcementText(string $locale): string

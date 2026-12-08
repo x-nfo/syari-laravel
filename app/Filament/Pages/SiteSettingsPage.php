@@ -20,6 +20,7 @@ use Filament\Pages\Page;
 use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\EmbeddedSchema;
 use Filament\Schemas\Components\Form;
+use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Html;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Tabs;
@@ -126,39 +127,62 @@ class SiteSettingsPage extends Page
                                             ->label('Store Tagline (English)')
                                             ->placeholder('Refined syari essentials crafted with grace and comfort.')
                                             ->maxLength(255),
-                                        FileUpload::make('logo_path')
-                                            ->label('Logo Header — Versi Berwarna (Opsional)')
-                                            ->helperText('Tampil saat header sudah solid setelah digulir, serta di menu mobile. Kosongkan untuk memakai logo default.')
-                                            ->image()
-                                            ->disk($disk)
-                                            ->directory('branding')
-                                            ->visibility('public')
-                                            ->maxSize(2048),
-                                        FileUpload::make('logo_white_path')
-                                            ->label('Logo Header — Versi Putih (Opsional)')
-                                            ->helperText('Tampil saat header transparan di atas hero beranda sebelum digulir. Kosongkan untuk memakai logo header berwarna.')
-                                            ->image()
-                                            ->disk($disk)
-                                            ->directory('branding')
-                                            ->visibility('public')
-                                            ->maxSize(2048),
-                                        FileUpload::make('footer_logo_path')
-                                            ->label('Logo Footer (Opsional)')
-                                            ->helperText('Gunakan versi terang/putih jika footer berwarna gelap. Kosongkan untuk memakai logo header berwarna.')
-                                            ->image()
-                                            ->disk($disk)
-                                            ->directory('branding')
-                                            ->visibility('public')
-                                            ->maxSize(2048)
-                                            ->columnSpanFull(),
-                                        FileUpload::make('favicon_path')
-                                            ->label('Favicon (Opsional)')
-                                            ->helperText('Rekomendasi PNG persegi 64×64 atau 128×128 px.')
-                                            ->image()
-                                            ->disk($disk)
-                                            ->directory('branding')
-                                            ->visibility('public')
-                                            ->maxSize(1024),
+                                        Group::make([
+                                            ...MediaSource::make(
+                                                pathField: 'logo_path',
+                                                assetField: 'logo_asset_id',
+                                                label: 'Logo Header — Versi Berwarna',
+                                                directory: 'branding',
+                                                uploadLabel: 'Unggah Logo Baru',
+                                                relation: 'logoAsset',
+                                                acceptedFileTypes: MediaSource::BRANDING_MIME_TYPES,
+                                                maxSize: 2048,
+                                                imageEditor: false,
+                                                fileHelperText: 'Tampil saat header sudah solid setelah digulir, serta di menu mobile. Kosongkan untuk memakai logo default.',
+                                            ),
+                                        ]),
+                                        Group::make([
+                                            ...MediaSource::make(
+                                                pathField: 'logo_white_path',
+                                                assetField: 'logo_white_asset_id',
+                                                label: 'Logo Header — Versi Putih',
+                                                directory: 'branding',
+                                                uploadLabel: 'Unggah Logo Baru',
+                                                relation: 'logoWhiteAsset',
+                                                acceptedFileTypes: MediaSource::BRANDING_MIME_TYPES,
+                                                maxSize: 2048,
+                                                imageEditor: false,
+                                                fileHelperText: 'Tampil saat header transparan di atas hero beranda sebelum digulir. Kosongkan untuk memakai logo header berwarna.',
+                                            ),
+                                        ]),
+                                        Group::make([
+                                            ...MediaSource::make(
+                                                pathField: 'footer_logo_path',
+                                                assetField: 'footer_logo_asset_id',
+                                                label: 'Logo Footer',
+                                                directory: 'branding',
+                                                uploadLabel: 'Unggah Logo Baru',
+                                                relation: 'footerLogoAsset',
+                                                acceptedFileTypes: MediaSource::BRANDING_MIME_TYPES,
+                                                maxSize: 2048,
+                                                imageEditor: false,
+                                                fileHelperText: 'Gunakan versi terang/putih jika footer berwarna gelap. Kosongkan untuk memakai logo header berwarna.',
+                                            ),
+                                        ])->columnSpanFull(),
+                                        Group::make([
+                                            ...MediaSource::make(
+                                                pathField: 'favicon_path',
+                                                assetField: 'favicon_asset_id',
+                                                label: 'Favicon',
+                                                directory: 'branding',
+                                                uploadLabel: 'Unggah Favicon Baru',
+                                                relation: 'faviconAsset',
+                                                acceptedFileTypes: MediaSource::BRANDING_MIME_TYPES,
+                                                maxSize: 1024,
+                                                imageEditor: false,
+                                                fileHelperText: 'Rekomendasi PNG persegi 64×64 atau 128×128 px.',
+                                            ),
+                                        ]),
                                     ]),
 
                                 Section::make('Announcement Bar (Banner Atas Header)')

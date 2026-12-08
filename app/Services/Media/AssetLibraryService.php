@@ -35,10 +35,18 @@ class AssetLibraryService
         'image/webp' => 'webp',
         'image/gif' => 'gif',
         'image/avif' => 'avif',
+        'image/svg+xml' => 'svg',
         'video/mp4' => 'mp4',
         'video/webm' => 'webm',
         'application/pdf' => 'pdf',
     ];
+
+    /**
+     * SVG files are executable markup, so every upload is rewritten through the
+     * sanitizer before it reaches the disk. Anything the sanitizer cannot parse
+     * is rejected rather than stored raw.
+     */
+    private const string SVG_MIME = 'image/svg+xml';
 
     public function __construct(private readonly AssetPreviewGenerator $previews) {}
 
@@ -146,7 +154,13 @@ class AssetLibraryService
             'banner promo' => DB::table('promo_banners')->where('image_asset_id', $asset->id)->count(),
             'pop-up banner' => DB::table('popup_banners')->where('image_asset_id', $asset->id)->count(),
             'artikel' => DB::table('articles')->where('featured_image_asset_id', $asset->id)->count(),
-            'pengaturan situs' => DB::table('site_settings')->where('image_asset_id', $asset->id)->count(),
+            'pengaturan situs' => DB::table('site_settings')
+                ->where('image_asset_id', $asset->id)
+                ->orWhere('logo_asset_id', $asset->id)
+                ->orWhere('logo_white_asset_id', $asset->id)
+                ->orWhere('footer_logo_asset_id', $asset->id)
+                ->orWhere('favicon_asset_id', $asset->id)
+                ->count(),
         ], static fn (int $count): bool => $count > 0);
     }
 
@@ -204,9 +218,38 @@ class AssetLibraryService
         }
 
         $filename = $base.'-'.Str::lower(Str::random(8)).'.'.$extension;
+
+        if ($mime === self::SVG_MIME) {
+            return $this->storeSanitizedSvg($file, $disk, $cleanDir, $filename);
+        }
+
         $path = $file->storeAs($cleanDir, $filename, $disk);
 
         if (! is_string($path) || $path === '') {
+            throw new RuntimeException("Gagal menyimpan file aset ke disk [{$disk}].");
+        }
+
+        return $path;
+    }
+
+    /**
+     * Write an SVG only after the sanitizer has stripped scripting, event
+     * handlers and remote references. A file that cannot be sanitized is
+     * rejected instead of being stored as-is.
+     */
+    private function storeSanitizedSvg(UploadedFile $file, string $disk, string $directory, string $filename): string
+    {
+        $raw = (string) file_get_contents((string) $file->getRealPath());
+
+        $clean = app(SvgSanitizer::class)->sanitize($raw);
+
+        $path = $directory.'/'.$filename;
+        $written = Storage::disk($disk)->put($path, $clean, [
+            'visibility' => 'public',
+            'mimetype' => SvgSanitizer::MIME,
+        ]);
+
+        if ($written === false) {
             throw new RuntimeException("Gagal menyimpan file aset ke disk [{$disk}].");
         }
 

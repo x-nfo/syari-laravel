@@ -19,13 +19,14 @@ class AssetForm
         return $schema->components([
             FileUpload::make('file')
                 ->label('File Aset')
-                ->helperText('Gambar JPG, PNG, WEBP, AVIF, GIF, video MP4/WEBM, atau dokumen PDF. Video maksimal 50 MB.')
+                ->helperText('Gambar JPG, PNG, WEBP, AVIF, GIF, SVG, video MP4/WEBM, atau dokumen PDF. Video maksimal 50 MB.')
                 ->acceptedFileTypes([
                     'image/jpeg',
                     'image/png',
                     'image/webp',
                     'image/avif',
                     'image/gif',
+                    'image/svg+xml',
                     'video/mp4',
                     'video/webm',
                     'application/pdf',
