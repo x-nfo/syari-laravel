@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -96,10 +97,14 @@ final class MediaSource
 
                 $path = trim($component->getDirectory() ?? '', '/').'/'.$component->getUploadedFileNameForStorage($file);
 
-                abort_unless(Storage::disk($component->getDiskName())->put($path, $clean, [
+                $written = Storage::disk($component->getDiskName())->put($path, $clean, [
                     'visibility' => 'public',
                     'mimetype' => SvgSanitizer::MIME,
-                ]), 500, 'Gagal menyimpan file SVG.');
+                ]);
+
+                if ($written === false) {
+                    throw new RuntimeException('Gagal menyimpan file SVG.');
+                }
 
                 return $path;
             })
