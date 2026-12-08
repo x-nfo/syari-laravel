@@ -87,9 +87,6 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
     );
     const [loadingShipping, setLoadingShipping] = useState(false);
     const [shippingError, setShippingError] = useState<string | null>(null);
-    const [shippingValidationError, setShippingValidationError] = useState<
-        string | null
-    >(null);
     const [couponInput, setCouponInput] = useState(cart.coupon_code ?? '');
     const [applyingCoupon, setApplyingCoupon] = useState(false);
     const destDebounceRef = useRef<number | null>(null);
@@ -140,7 +137,6 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
         setLoadingShipping(false);
         setShippingOptions([]);
         setShippingError(null);
-        setShippingValidationError(null);
         form.clearErrors(
             'rajaongkir_destination_id',
             'shipping_courier',
@@ -161,7 +157,11 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
             return;
         }
         prevWeightRef.current = summary.total_weight;
+        const destinationId = Number(form.data.rajaongkir_destination_id);
         resetShippingSelection();
+        if (destinationId > 0) {
+            void fetchShippingOptions(destinationId);
+        }
     }, [summary.total_weight]);
 
     function formatRajaOngkirError(
@@ -170,8 +170,8 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
     ): string {
         if (errorCode === 'rate_limited') {
             return locale === 'en'
-                ? 'RajaOngkir daily search quota has been reached. You may fill in your city and postal code manually above, then proceed or confirm shipping via WhatsApp.'
-                : 'Kuota harian pencarian RajaOngkir sedang tercapai. Anda tetap dapat mengisi kota & kode pos secara manual di atas, lalu lanjutkan pesanan atau konfirmasi ongkir via WhatsApp.';
+                ? 'RajaOngkir daily quota has been reached, so shipping rates cannot be loaded right now. Please try again later or contact us via WhatsApp to confirm your order.'
+                : 'Kuota harian RajaOngkir telah tercapai, sehingga tarif ongkir tidak dapat dimuat saat ini. Silakan coba lagi nanti atau hubungi kami via WhatsApp untuk konfirmasi pesanan Anda.';
         }
 
         if (fallbackMessage) {
@@ -197,7 +197,11 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
             resetShippingSelection(true);
         } else {
             setShippingError(null);
-            setShippingValidationError(null);
+            form.clearErrors(
+                'rajaongkir_destination_id',
+                'shipping_courier',
+                'shipping_service',
+            );
         }
 
         if (destDebounceRef.current !== null) {
@@ -233,6 +237,10 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
                     message?: string;
                 };
 
+                if (destAbortRef.current !== controller) {
+                    return;
+                }
+
                 if (!res.ok || json.error_code) {
                     setDestinations([]);
                     setDestError(
@@ -244,6 +252,9 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
                 setHasSearchedDest(true);
             } catch (err) {
                 if (err instanceof DOMException && err.name === 'AbortError') {
+                    return;
+                }
+                if (destAbortRef.current !== controller) {
                     return;
                 }
                 setDestinations([]);
@@ -277,6 +288,10 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
             postal_code: dest.zip_code || prev.postal_code,
         }));
 
+        void fetchShippingOptions(dest.id);
+    }
+
+    async function fetchShippingOptions(destinationId: number) {
         const controller = new AbortController();
         costAbortRef.current = controller;
         setLoadingShipping(true);
@@ -294,7 +309,7 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
                 },
                 signal: controller.signal,
                 body: JSON.stringify({
-                    destination: dest.id,
+                    destination: destinationId,
                     weight: summary.total_weight,
                 }),
             });
@@ -303,6 +318,11 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
                 error_code?: string;
                 message?: string;
             };
+
+            if (costAbortRef.current !== controller) {
+                return;
+            }
+
             if (!res.ok || json.error_code) {
                 setShippingOptions([]);
                 setShippingError(
@@ -313,6 +333,9 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
             }
         } catch (err) {
             if (err instanceof DOMException && err.name === 'AbortError') {
+                return;
+            }
+            if (costAbortRef.current !== controller) {
                 return;
             }
             setShippingOptions([]);
@@ -379,11 +402,7 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
                 opt.service === form.data.shipping_service,
         );
 
-        if (
-            !matchedOption ||
-            !Number.isFinite(form.data.shipping_cost) ||
-            form.data.shipping_cost < 0
-        ) {
+        if (!matchedOption || form.data.shipping_cost !== matchedOption.cost) {
             return locale === 'en'
                 ? 'Selected shipping service is outdated or invalid. Please choose a shipping option again.'
                 : 'Pilihan kurir tidak valid atau sudah usang. Silakan pilih ulang layanan pengiriman.';
@@ -396,7 +415,7 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
         e.preventDefault();
         const errorMessage = validateShippingSelection();
         if (errorMessage !== null) {
-            setShippingValidationError(errorMessage);
+            form.setError('shipping_courier', errorMessage);
             shippingSectionRef.current?.scrollIntoView({
                 behavior: 'smooth',
                 block: 'center',
@@ -416,16 +435,19 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
             return;
         }
 
-        setShippingValidationError(null);
+        form.clearErrors(
+            'rajaongkir_destination_id',
+            'shipping_courier',
+            'shipping_service',
+        );
         form.post(`/${locale}/checkout`);
     }
 
-    const backendShippingError =
+    const activeShippingError =
         form.errors.rajaongkir_destination_id ||
         form.errors.shipping_courier ||
         form.errors.shipping_service ||
         null;
-    const activeShippingError = shippingValidationError ?? backendShippingError;
     const hasSelectedShipping =
         form.data.shipping_courier.trim() !== '' &&
         form.data.shipping_service.trim() !== '';
@@ -618,7 +640,7 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
                             className={`rounded-lg border p-6 transition-colors ${
                                 activeShippingError
                                     ? 'border-rose-400 bg-rose-50/20 ring-1 ring-rose-200 dark:border-rose-700 dark:bg-rose-950/10 dark:ring-rose-900/40'
-                                    : 'border-karima-base dark:border-neutral-800'
+                                    : 'border-karima-base dark:border-karima-gold/20'
                             }`}
                         >
                             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -633,7 +655,7 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
                                             : 'Pilih Pengiriman'}
                                     </span>
                                 </h2>
-                                <span className="text-xs font-medium text-karima-ink/65 dark:text-neutral-400">
+                                <span className="text-xs font-medium text-karima-ink/65 dark:text-karima-base/60">
                                     {locale === 'en'
                                         ? `Weight: ${summary.total_weight} g`
                                         : `Berat: ${summary.total_weight} gr`}
@@ -670,16 +692,16 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
                                             ? 'Search district / city (min. 3 chars)...'
                                             : 'Cari kecamatan / kota (min. 3 huruf)...'
                                     }
-                                    className={`w-full rounded border px-3 py-2.5 text-sm transition-colors focus:ring-2 focus:ring-karima-brand/30 focus:outline-none dark:bg-neutral-900 dark:text-neutral-100 ${
+                                    className={`w-full rounded border px-3 py-2.5 text-sm text-karima-ink transition-colors focus:ring-2 focus:ring-karima-brand/30 focus:outline-none ${
                                         Boolean(activeShippingError) &&
                                         form.data.rajaongkir_destination_id.trim() ===
                                             ''
                                             ? 'border-rose-400 focus:border-rose-500'
-                                            : 'border-karima-accent/30 focus:border-karima-brand dark:border-neutral-700'
+                                            : 'border-karima-accent/30 focus:border-karima-brand'
                                     }`}
                                 />
                                 {destinations.length > 0 && (
-                                    <ul className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded border border-karima-base bg-white shadow-lg dark:border-neutral-700 dark:bg-neutral-900">
+                                    <ul className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded border border-karima-base bg-white shadow-lg">
                                         {destinations.map((dest) => (
                                             <li key={dest.id}>
                                                 <button
@@ -689,7 +711,7 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
                                                             dest,
                                                         )
                                                     }
-                                                    className="w-full px-4 py-2 text-left text-sm hover:bg-karima-base dark:text-neutral-100 dark:hover:bg-neutral-800"
+                                                    className="w-full px-4 py-2 text-left text-sm text-karima-ink hover:bg-karima-base"
                                                 >
                                                     {dest.label}
                                                 </button>
@@ -700,7 +722,7 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
                             </div>
 
                             {loadingDestinations && (
-                                <p className="mt-2 text-xs text-karima-ink/60 dark:text-neutral-400">
+                                <p className="mt-2 text-xs text-karima-ink/60 dark:text-karima-base/60">
                                     {locale === 'en'
                                         ? 'Searching destinations...'
                                         : 'Mencari alamat tujuan...'}
@@ -718,7 +740,7 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
                                 hasSearchedDest &&
                                 destinations.length === 0 &&
                                 destQuery.trim().length >= 3 && (
-                                    <p className="mt-2 text-xs text-karima-ink/60 dark:text-neutral-400">
+                                    <p className="mt-2 text-xs text-karima-ink/60 dark:text-karima-base/60">
                                         {locale === 'en'
                                             ? 'No matching destination found. Try another district or city keyword.'
                                             : 'Alamat tujuan tidak ditemukan. Coba kata kunci kecamatan atau kota lain.'}
@@ -726,7 +748,7 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
                                 )}
 
                             {loadingShipping && (
-                                <p className="mt-3 text-xs font-medium text-karima-ink/70 dark:text-neutral-300">
+                                <p className="mt-3 text-xs font-medium text-karima-ink/70 dark:text-karima-base/70">
                                     {locale === 'en'
                                         ? 'Calculating shipping rates...'
                                         : 'Menghitung ongkos kirim...'}
@@ -763,12 +785,12 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
                                             <label
                                                 key={opt.id}
                                                 htmlFor={inputId}
-                                                className={`flex w-full cursor-pointer items-start justify-between gap-3 rounded-lg border-2 p-3.5 transition-all focus-within:ring-2 focus-within:ring-karima-brand focus-within:ring-offset-2 sm:items-center sm:p-4 dark:focus-within:ring-karima-gold dark:focus-within:ring-offset-neutral-950 ${
+                                                className={`flex w-full cursor-pointer items-start justify-between gap-3 rounded-lg border-2 p-3.5 transition-all focus-within:ring-2 focus-within:ring-karima-brand focus-within:ring-offset-2 sm:items-center sm:p-4 ${
                                                     isSelected
-                                                        ? 'border-karima-brand bg-karima-brand/5 shadow-sm ring-1 ring-karima-brand/20 dark:border-karima-gold dark:bg-karima-gold/10 dark:ring-karima-gold/30'
+                                                        ? 'border-karima-brand bg-karima-brand/5 shadow-sm ring-1 ring-karima-brand/20'
                                                         : activeShippingError
-                                                          ? 'border-rose-300 bg-white hover:border-karima-brand hover:bg-karima-base/20 dark:border-rose-800/80 dark:bg-neutral-900 dark:hover:border-karima-gold'
-                                                          : 'border-karima-base bg-white hover:border-karima-accent/60 hover:bg-karima-base/20 dark:border-neutral-700 dark:bg-neutral-900 dark:hover:border-neutral-500'
+                                                          ? 'border-rose-300 bg-white hover:border-karima-brand hover:bg-karima-base/20'
+                                                          : 'border-karima-base bg-white hover:border-karima-accent/60 hover:bg-karima-base/20'
                                                 }`}
                                             >
                                                 <div className="flex min-w-0 flex-1 items-start gap-3 sm:items-center">
@@ -787,9 +809,6 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
                                                             isSelected
                                                         }
                                                         onChange={() => {
-                                                            setShippingValidationError(
-                                                                null,
-                                                            );
                                                             form.clearErrors(
                                                                 'rajaongkir_destination_id',
                                                                 'shipping_courier',
@@ -815,8 +834,8 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
                                                         aria-hidden="true"
                                                         className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition-colors sm:mt-0 ${
                                                             isSelected
-                                                                ? 'border-karima-brand bg-karima-brand text-white dark:border-karima-gold dark:bg-karima-gold dark:text-neutral-950'
-                                                                : 'border-karima-ink/35 bg-white dark:border-neutral-500 dark:bg-neutral-800'
+                                                                ? 'border-karima-brand bg-karima-brand text-white'
+                                                                : 'border-karima-ink/35 bg-white'
                                                         }`}
                                                     >
                                                         {isSelected && (
@@ -825,16 +844,16 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
                                                     </span>
                                                     <div className="min-w-0 flex-1">
                                                         <div className="flex flex-wrap items-center gap-1.5">
-                                                            <span className="text-sm font-semibold text-karima-ink dark:text-neutral-100">
+                                                            <span className="text-sm font-semibold text-karima-ink">
                                                                 {
                                                                     opt.courier_name
                                                                 }
                                                             </span>
-                                                            <span className="rounded bg-karima-base px-2 py-0.5 text-xs font-semibold text-karima-brand dark:bg-neutral-800 dark:text-karima-gold">
+                                                            <span className="rounded bg-karima-base px-2 py-0.5 text-xs font-semibold text-karima-brand">
                                                                 {opt.service}
                                                             </span>
                                                             {isSelected && (
-                                                                <span className="rounded-full bg-karima-brand px-2 py-0.5 text-[10px] font-semibold tracking-wider text-white uppercase dark:bg-karima-gold dark:text-neutral-950">
+                                                                <span className="rounded-full bg-karima-brand px-2 py-0.5 text-[10px] font-semibold tracking-wider text-white uppercase">
                                                                     {locale ===
                                                                     'en'
                                                                         ? 'Selected'
@@ -842,7 +861,7 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
                                                                 </span>
                                                             )}
                                                         </div>
-                                                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-karima-ink/65 dark:text-neutral-400">
+                                                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-karima-ink/65">
                                                             {opt.description &&
                                                                 opt.description.toLowerCase() !==
                                                                     opt.service.toLowerCase() && (
@@ -853,7 +872,7 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
                                                                     </span>
                                                                 )}
                                                             {opt.etd && (
-                                                                <span className="font-medium text-karima-ink/80 dark:text-neutral-300">
+                                                                <span className="font-medium text-karima-ink/80">
                                                                     {locale ===
                                                                     'en'
                                                                         ? `Est. ${opt.etd}`
@@ -863,7 +882,7 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
                                                         </div>
                                                     </div>
                                                 </div>
-                                                <span className="shrink-0 text-right text-sm font-bold text-karima-brand sm:text-base dark:text-karima-gold">
+                                                <span className="shrink-0 text-right text-sm font-bold text-karima-brand sm:text-base">
                                                     {formatIdr(opt.cost)}
                                                 </span>
                                             </label>
@@ -1155,11 +1174,6 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
                         >
                             {locale === 'en' ? 'Place Order' : 'Buat Pesanan'}
                         </button>
-                        {activeShippingError && (
-                            <p className="mt-2 text-center text-xs font-medium text-rose-600 dark:text-rose-400">
-                                {activeShippingError}
-                            </p>
-                        )}
                     </div>
                 </form>
             </div>
