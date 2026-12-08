@@ -13,11 +13,21 @@
                     <tr>
                         <td style="background-color:#7B4A2F;height:4px;font-size:0;line-height:0;">&nbsp;</td>
                     </tr>
+                    @php
+                        $siteSetting = \App\Models\SiteSetting::current();
+                        $logoUrl = $siteSetting?->logoUrl();
+                    @endphp
                     <tr>
                         <td align="center" style="padding:20px 30px 10px;">
-                            <a href="{{ config('app.url') }}" style="text-decoration:none;color:#7B4A2F;font-family:Georgia,serif;font-size:24px;font-weight:600;letter-spacing:2px;">
-                                KARIMA SYARI
-                            </a>
+                            @if (filled($logoUrl))
+                                <a href="{{ config('app.url') }}" style="text-decoration:none;">
+                                    <img src="{{ $logoUrl }}" alt="Karima Syari" width="180" style="display:inline-block;max-width:180px;height:auto;border:0;outline:none;text-decoration:none;" />
+                                </a>
+                            @else
+                                <a href="{{ config('app.url') }}" style="text-decoration:none;color:#7B4A2F;font-family:Georgia,serif;font-size:24px;font-weight:600;letter-spacing:2px;">
+                                    KARIMA SYARI
+                                </a>
+                            @endif
                         </td>
                     </tr>
                     <tr>
