@@ -135,23 +135,33 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
         idempotency_key: idempotencyKeyRef.current,
     });
 
-    useEffect(() => {
-        if (prevWeightRef.current === summary.total_weight) {
-            return;
-        }
-        prevWeightRef.current = summary.total_weight;
-
+    function resetShippingSelection(clearDestination = false) {
         costAbortRef.current?.abort();
+        setLoadingShipping(false);
         setShippingOptions([]);
         setShippingError(null);
         setShippingValidationError(null);
+        form.clearErrors(
+            'rajaongkir_destination_id',
+            'shipping_courier',
+            'shipping_service',
+        );
         form.setData((prev) => ({
             ...prev,
+            ...(clearDestination ? { rajaongkir_destination_id: '' } : {}),
             shipping_courier: '',
             shipping_service: '',
             shipping_cost: 0,
             shipping_etd: '',
         }));
+    }
+
+    useEffect(() => {
+        if (prevWeightRef.current === summary.total_weight) {
+            return;
+        }
+        prevWeightRef.current = summary.total_weight;
+        resetShippingSelection();
     }, [summary.total_weight]);
 
     function formatRajaOngkirError(
@@ -176,26 +186,18 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
     function searchDestinations(keyword: string) {
         setDestQuery(keyword);
         setDestError(null);
-        setShippingError(null);
-        setShippingValidationError(null);
-        costAbortRef.current?.abort();
-        setLoadingShipping(false);
 
         if (
             form.data.rajaongkir_destination_id !== '' ||
             form.data.shipping_courier !== '' ||
             form.data.shipping_service !== '' ||
-            shippingOptions.length > 0
+            shippingOptions.length > 0 ||
+            loadingShipping
         ) {
-            setShippingOptions([]);
-            form.setData((prev) => ({
-                ...prev,
-                rajaongkir_destination_id: '',
-                shipping_courier: '',
-                shipping_service: '',
-                shipping_cost: 0,
-                shipping_etd: '',
-            }));
+            resetShippingSelection(true);
+        } else {
+            setShippingError(null);
+            setShippingValidationError(null);
         }
 
         if (destDebounceRef.current !== null) {
@@ -261,25 +263,18 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
             destDebounceRef.current = null;
         }
         destAbortRef.current?.abort();
-        costAbortRef.current?.abort();
 
         setDestinations([]);
         setHasSearchedDest(false);
         setDestError(null);
-        setShippingError(null);
-        setShippingValidationError(null);
-        setShippingOptions([]);
         setDestQuery(dest.label);
+        resetShippingSelection();
         form.setData((prev) => ({
             ...prev,
             rajaongkir_destination_id: String(dest.id),
             city: dest.city_name || prev.city || dest.label,
             province: dest.province_name || prev.province,
             postal_code: dest.zip_code || prev.postal_code,
-            shipping_courier: '',
-            shipping_service: '',
-            shipping_cost: 0,
-            shipping_etd: '',
         }));
 
         const controller = new AbortController();
