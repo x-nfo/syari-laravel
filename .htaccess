@@ -1,0 +1,32 @@
+# Document root = Laravel repo root (temporary structure until restructure).
+# Deny by default: only files mirrored under public/ and Laravel routes are served.
+# shortcut: whole app inside docroot, this root .htaccess is the only guard; restructure per DEPLOYMENT_AND_CUTOVER.md section 3 when possible
+
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Root -> Laravel front controller
+    RewriteRule ^$ public/index.php [L]
+
+    # Real file mirrored under public/ (build assets, favicon, images) -> serve it
+    RewriteCond %{DOCUMENT_ROOT}/public%{REQUEST_URI} -f
+    RewriteRule ^(.*)$ public/$1 [L]
+
+    # Real file or dir outside public/ (.env, .git, app/, vendor/, storage/) -> forbidden
+    RewriteCond %{REQUEST_URI} !^/public/
+    RewriteCond %{REQUEST_FILENAME} -f [OR]
+    RewriteCond %{REQUEST_FILENAME} -d
+    RewriteRule ^ - [F]
+
+    # Everything else -> Laravel front controller
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^ public/index.php [L]
+</IfModule>
+
+# Belt and suspenders for sensitive files
+<FilesMatch "^\.env|composer\.(json|lock)|artisan$">
+    Require all denied
+</FilesMatch>
