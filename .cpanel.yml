@@ -1,14 +1,14 @@
 ---
 deployment:
-  tasks:
-    - export PUBLICPATH=/home/gamismus/staging.gamismuslimah.com
-    - export DEPLOYPATH="$PWD"
-    - export PHP=/usr/local/bin/php
-    - 'test -x "$PHP" || { echo "PHP binary not found: $PHP"; exit 1; }'
-    - cd "$DEPLOYPATH" && "$PHP" artisan filament:assets
-    - rm -rf "$PUBLICPATH/build"
-    - cd "$DEPLOYPATH/public" && tar cf - --exclude=./storage --exclude=./hot --exclude=./index.php . | tar xf - -C "$PUBLICPATH"
-    - test -L "$PUBLICPATH/storage" && rm -f "$PUBLICPATH/storage" || true
-    - test -e "$PUBLICPATH/storage" || ln -sfn "$DEPLOYPATH/storage/app/public" "$PUBLICPATH/storage"
-    - cd "$DEPLOYPATH" && "$PHP" artisan cache:clear
-    - cd "$DEPLOYPATH" && "$PHP" artisan optimize
+    tasks:
+        - export PUBLICPATH=/home/gamismus/staging.gamismuslimah.com
+        - export DEPLOYPATH="$PWD"
+        - export PHP=/usr/local/bin/php
+        - 'test -x "$PHP" || { echo "PHP binary not found: $PHP"; exit 1; }'
+        - cd "$DEPLOYPATH" && "$PHP" artisan filament:assets
+        - rm -rf "$PUBLICPATH/build"
+        - cd "$DEPLOYPATH/public" && tar cf - --exclude=./storage --exclude=./hot --exclude=./index.php . | tar xf - -C "$PUBLICPATH"
+        - test -L "$PUBLICPATH/storage" && rm -f "$PUBLICPATH/storage" || true
+        - test -e "$PUBLICPATH/storage" || ln -sfn "$DEPLOYPATH/storage/app/public" "$PUBLICPATH/storage"
+        - cd "$DEPLOYPATH" && "$PHP" artisan cache:clear
+        - cd "$DEPLOYPATH" && "$PHP" artisan optimize
