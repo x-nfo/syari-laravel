@@ -27,6 +27,6 @@ Options -Indexes
 </IfModule>
 
 # Belt and suspenders for sensitive files
-<FilesMatch "^\.env|composer\.(json|lock)|artisan$">
+<FilesMatch "^\.env|^\.ht|composer\.(json|lock)|artisan$">
     Require all denied
 </FilesMatch>
