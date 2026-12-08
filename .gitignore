@@ -2,7 +2,6 @@
 /docs-private
 /bootstrap/ssr
 /node_modules
-/public/build
 /public/build.zip
 /public/css/filament
 /public/fonts-manifest.dev.json

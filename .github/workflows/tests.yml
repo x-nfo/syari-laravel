@@ -19,6 +19,19 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Lint deploy script
+        run: |
+          python3 -c "import yaml" 2>/dev/null || pip install pyyaml
+          python3 - <<'PY' > deploy.sh
+          import sys, yaml
+          tasks = yaml.safe_load(open('.cpanel.yml'))['deployment']['tasks']
+          for i, t in enumerate(tasks):
+              if not isinstance(t, str):
+                  sys.exit(f'task {i} is not a string: {t!r}')
+          print('\n'.join(tasks))
+          PY
+          bash -n deploy.sh
+
       - name: Setup PHP
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
         with:

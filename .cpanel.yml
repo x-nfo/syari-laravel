@@ -1,0 +1,14 @@
+---
+deployment:
+  tasks:
+    - export PUBLICPATH=/home/gamismus/staging.gamismuslimah.com
+    - export DEPLOYPATH="$PWD"
+    - export PHP=/opt/cpanel/ea-php85/root/usr/bin/php
+    - 'test -x "$PHP" || { echo "PHP binary not found: $PHP"; exit 1; }'
+    - cd "$DEPLOYPATH" && "$PHP" artisan filament:assets
+    - rsync -a --delete "$DEPLOYPATH/public/build/" "$PUBLICPATH/build/"
+    - rsync -a --exclude=build --exclude=index.php --exclude=storage --exclude=hot "$DEPLOYPATH/public/" "$PUBLICPATH/"
+    - test -L "$PUBLICPATH/storage" && rm -f "$PUBLICPATH/storage" || true
+    - test -e "$PUBLICPATH/storage" || ln -sfn "$DEPLOYPATH/storage/app/public" "$PUBLICPATH/storage"
+    - cd "$DEPLOYPATH" && "$PHP" artisan cache:clear
+    - cd "$DEPLOYPATH" && "$PHP" artisan optimize
