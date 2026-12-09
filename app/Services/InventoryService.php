@@ -67,14 +67,41 @@ class InventoryService
             return null;
         }
 
+        $totalDeducted = (int) abs((int) StockMovement::query()
+            ->where('product_variant_id', $lockedVariant->id)
+            ->where('reference_type', Order::class)
+            ->where('reference_id', $order->id)
+            ->where('type', StockMovementType::OrderPlaced)
+            ->sum('quantity_delta'));
+
+        $alreadyRestored = (int) StockMovement::query()
+            ->where('product_variant_id', $lockedVariant->id)
+            ->where('reference_type', Order::class)
+            ->where('reference_id', $order->id)
+            ->whereIn('type', [StockMovementType::OrderCancelled, StockMovementType::OrderExpired])
+            ->sum('quantity_delta');
+
+        if ($totalDeducted > 0) {
+            $remainingRestorable = max(0, $totalDeducted - $alreadyRestored);
+            if ($remainingRestorable === 0) {
+                return null;
+            }
+
+            $effectiveQuantity = min($quantity, $remainingRestorable);
+        } elseif ($alreadyRestored > 0) {
+            return null;
+        } else {
+            $effectiveQuantity = $quantity;
+        }
+
         $before = $lockedVariant->stock_on_hand;
-        $after = $before + $quantity;
+        $after = $before + $effectiveQuantity;
         $lockedVariant->update(['stock_on_hand' => $after]);
 
         return StockMovement::query()->create([
             'product_variant_id' => $lockedVariant->id,
             'type' => $type,
-            'quantity_delta' => $quantity,
+            'quantity_delta' => $effectiveQuantity,
             'stock_before' => $before,
             'stock_after' => $after,
             'reference_type' => Order::class,
