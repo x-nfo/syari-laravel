@@ -212,25 +212,27 @@ export default function CheckoutConfirmation({
 
         return Math.max(0, target - estimatedServerNow);
     });
-    const [graceRemainingMs, setGraceRemainingMs] = useState<number | null>(() => {
-        if (!isAwaitingPayment || !order.payment_expires_at_iso) {
-            return null;
-        }
+    const [graceRemainingMs, setGraceRemainingMs] = useState<number | null>(
+        () => {
+            if (!isAwaitingPayment || !order.payment_expires_at_iso) {
+                return null;
+            }
 
-        const target = Date.parse(order.payment_expires_at_iso);
-        if (Number.isNaN(target)) {
-            return null;
-        }
+            const target = Date.parse(order.payment_expires_at_iso);
+            if (Number.isNaN(target)) {
+                return null;
+            }
 
-        const serverNow = order.server_now_iso
-            ? Date.parse(order.server_now_iso)
-            : Number.NaN;
-        const estimatedServerNow = Number.isNaN(serverNow)
-            ? Date.now()
-            : serverNow;
+            const serverNow = order.server_now_iso
+                ? Date.parse(order.server_now_iso)
+                : Number.NaN;
+            const estimatedServerNow = Number.isNaN(serverNow)
+                ? Date.now()
+                : serverNow;
 
-        return Math.max(0, target + 5 * 60 * 1000 - estimatedServerNow);
-    });
+            return Math.max(0, target + 5 * 60 * 1000 - estimatedServerNow);
+        },
+    );
 
     useEffect(() => {
         if (!isAwaitingPayment || !order.payment_expires_at_iso) {
@@ -868,117 +870,121 @@ export default function CheckoutConfirmation({
                         </div>
                     )}
 
-                    {isAwaitingPayment && canUploadReceipt && !isDeadlineExpired && (
-                        <form
-                            onSubmit={submitReceipt}
-                            className="mt-8 rounded-lg border border-karima-base p-6"
-                        >
-                            <h2 className="font-serif text-xl text-karima-brand">
-                                {locale === 'en'
-                                    ? 'Upload Transfer Receipt'
-                                    : 'Unggah Bukti Transfer'}
-                            </h2>
-                            <input
-                                ref={receiptInputRef}
-                                id="receipt-upload"
-                                type="file"
-                                accept="image/*,.pdf"
-                                required
-                                onChange={(e) =>
-                                    receiptForm.setData(
-                                        'receipt',
-                                        e.target.files?.[0] ?? null,
-                                    )
-                                }
-                                className="sr-only"
-                            />
-                            <label
-                                htmlFor="receipt-upload"
-                                className={`mt-4 flex cursor-pointer flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed px-4 py-8 text-center transition-colors ${
-                                    receiptFile
-                                        ? 'border-karima-brand bg-karima-base/40'
-                                        : 'border-karima-base hover:border-karima-brand hover:bg-karima-base/40'
-                                }`}
+                    {isAwaitingPayment &&
+                        canUploadReceipt &&
+                        !isDeadlineExpired && (
+                            <form
+                                onSubmit={submitReceipt}
+                                className="mt-8 rounded-lg border border-karima-base p-6"
                             >
-                                {receiptPreview ? (
-                                    <img
-                                        src={receiptPreview}
-                                        alt={
-                                            locale === 'en'
-                                                ? 'Receipt preview'
-                                                : 'Pratinjau bukti transfer'
-                                        }
-                                        className="max-h-40 rounded object-contain"
-                                    />
-                                ) : (
-                                    <Upload
-                                        aria-hidden="true"
-                                        className="h-7 w-7 text-karima-brand"
-                                    />
-                                )}
-                                {receiptFile ? (
-                                    <span className="text-xs font-semibold text-karima-ink/80">
-                                        {receiptFile.name}
-                                        <span className="block text-[11px] font-normal text-karima-ink/50">
-                                            {formatBytes(receiptFile.size)} •{' '}
-                                            {locale === 'en'
-                                                ? 'click to replace'
-                                                : 'klik untuk ganti'}
-                                        </span>
-                                    </span>
-                                ) : (
-                                    <span className="text-sm text-karima-ink/70">
-                                        {locale === 'en'
-                                            ? 'Click to choose an image or PDF'
-                                            : 'Klik untuk pilih gambar atau PDF'}
-                                        <span className="mt-1 block text-[11px] text-karima-ink/45">
-                                            JPG, PNG, WEBP, PDF
-                                        </span>
-                                    </span>
-                                )}
-                            </label>
-                            {receiptFile && (
-                                <button
-                                    type="button"
-                                    onClick={clearReceipt}
-                                    className="mt-2 text-xs text-red-600 underline hover:text-red-800"
-                                >
+                                <h2 className="font-serif text-xl text-karima-brand">
                                     {locale === 'en'
-                                        ? 'Remove file'
-                                        : 'Hapus berkas'}
-                                </button>
-                            )}
-                            {receiptForm.errors.receipt && (
-                                <p className="mt-2 text-xs text-red-600">
-                                    {receiptForm.errors.receipt}
-                                </p>
-                            )}
-                            <div className="mt-4 flex flex-wrap items-center gap-3">
-                                <button
-                                    type="submit"
-                                    disabled={
-                                        receiptForm.processing || !receiptFile
+                                        ? 'Upload Transfer Receipt'
+                                        : 'Unggah Bukti Transfer'}
+                                </h2>
+                                <input
+                                    ref={receiptInputRef}
+                                    id="receipt-upload"
+                                    type="file"
+                                    accept="image/*,.pdf"
+                                    required
+                                    onChange={(e) =>
+                                        receiptForm.setData(
+                                            'receipt',
+                                            e.target.files?.[0] ?? null,
+                                        )
                                     }
-                                    className="rounded bg-karima-brand px-6 py-2.5 text-xs font-semibold tracking-widest text-white uppercase hover:bg-karima-accent disabled:cursor-not-allowed disabled:opacity-50"
+                                    className="sr-only"
+                                />
+                                <label
+                                    htmlFor="receipt-upload"
+                                    className={`mt-4 flex cursor-pointer flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed px-4 py-8 text-center transition-colors ${
+                                        receiptFile
+                                            ? 'border-karima-brand bg-karima-base/40'
+                                            : 'border-karima-base hover:border-karima-brand hover:bg-karima-base/40'
+                                    }`}
                                 >
-                                    {receiptForm.processing
-                                        ? locale === 'en'
-                                            ? 'Uploading…'
-                                            : 'Mengunggah…'
-                                        : locale === 'en'
-                                          ? 'Submit Payment Proof'
-                                          : 'Kirim Bukti Pembayaran'}
-                                </button>
-                                {hasRejectionReason && (
-                                    <span className="text-xs text-karima-ink/60">
+                                    {receiptPreview ? (
+                                        <img
+                                            src={receiptPreview}
+                                            alt={
+                                                locale === 'en'
+                                                    ? 'Receipt preview'
+                                                    : 'Pratinjau bukti transfer'
+                                            }
+                                            className="max-h-40 rounded object-contain"
+                                        />
+                                    ) : (
+                                        <Upload
+                                            aria-hidden="true"
+                                            className="h-7 w-7 text-karima-brand"
+                                        />
+                                    )}
+                                    {receiptFile ? (
+                                        <span className="text-xs font-semibold text-karima-ink/80">
+                                            {receiptFile.name}
+                                            <span className="block text-[11px] font-normal text-karima-ink/50">
+                                                {formatBytes(receiptFile.size)}{' '}
+                                                •{' '}
+                                                {locale === 'en'
+                                                    ? 'click to replace'
+                                                    : 'klik untuk ganti'}
+                                            </span>
+                                        </span>
+                                    ) : (
+                                        <span className="text-sm text-karima-ink/70">
+                                            {locale === 'en'
+                                                ? 'Click to choose an image or PDF'
+                                                : 'Klik untuk pilih gambar atau PDF'}
+                                            <span className="mt-1 block text-[11px] text-karima-ink/45">
+                                                JPG, PNG, WEBP, PDF
+                                            </span>
+                                        </span>
+                                    )}
+                                </label>
+                                {receiptFile && (
+                                    <button
+                                        type="button"
+                                        onClick={clearReceipt}
+                                        className="mt-2 text-xs text-red-600 underline hover:text-red-800"
+                                    >
                                         {locale === 'en'
-                                            ? `Remaining upload attempts: ${Math.max(0, maxReceiptUploads - receiptUploadCount)} of ${maxReceiptUploads}`
-                                            : `Sisa kesempatan unggah: ${Math.max(0, maxReceiptUploads - receiptUploadCount)} dari ${maxReceiptUploads}`}
-                                    </span>
+                                            ? 'Remove file'
+                                            : 'Hapus berkas'}
+                                    </button>
                                 )}
-                            </div>
-                        </form>
-                    )}
+                                {receiptForm.errors.receipt && (
+                                    <p className="mt-2 text-xs text-red-600">
+                                        {receiptForm.errors.receipt}
+                                    </p>
+                                )}
+                                <div className="mt-4 flex flex-wrap items-center gap-3">
+                                    <button
+                                        type="submit"
+                                        disabled={
+                                            receiptForm.processing ||
+                                            !receiptFile
+                                        }
+                                        className="rounded bg-karima-brand px-6 py-2.5 text-xs font-semibold tracking-widest text-white uppercase hover:bg-karima-accent disabled:cursor-not-allowed disabled:opacity-50"
+                                    >
+                                        {receiptForm.processing
+                                            ? locale === 'en'
+                                                ? 'Uploading…'
+                                                : 'Mengunggah…'
+                                            : locale === 'en'
+                                              ? 'Submit Payment Proof'
+                                              : 'Kirim Bukti Pembayaran'}
+                                    </button>
+                                    {hasRejectionReason && (
+                                        <span className="text-xs text-karima-ink/60">
+                                            {locale === 'en'
+                                                ? `Remaining upload attempts: ${Math.max(0, maxReceiptUploads - receiptUploadCount)} of ${maxReceiptUploads}`
+                                                : `Sisa kesempatan unggah: ${Math.max(0, maxReceiptUploads - receiptUploadCount)} dari ${maxReceiptUploads}`}
+                                        </span>
+                                    )}
+                                </div>
+                            </form>
+                        )}
 
                     {/* Cancel Order (subtle link; opens confirmation dialog) */}
                     {order.can_cancel && (
