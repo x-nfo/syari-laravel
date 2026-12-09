@@ -42,9 +42,9 @@ class PaymentReminderMail extends Mailable implements ShouldQueue
                 'bankName' => $settings->bank_name,
                 'bankAccountNumber' => $settings->bank_account_number,
                 'bankAccountHolder' => $settings->bank_account_holder,
-                'paymentExpiresAt' => $this->order->formattedPaymentExpiresAt(),
+                'paymentExpiresAt' => $this->order->formattedPaymentExpiresAt($locale),
                 'paymentInstructions' => $settings->paymentInstructions($locale),
-                'confirmUrl' => URL::signedRoute('storefront.checkout.confirmation', ['lang' => $locale, 'orderCode' => $this->order->code]),
+                'confirmUrl' => URL::temporarySignedRoute('storefront.checkout.confirmation', now()->addDays(3), ['lang' => $locale, 'orderCode' => $this->order->code]),
             ],
         );
     }

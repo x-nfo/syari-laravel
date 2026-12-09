@@ -102,7 +102,7 @@ class OrdersTable
                             return '-';
                         }
 
-                        return $record->formattedPaymentExpiresAt() ?? '-';
+                        return $record->formattedPaymentExpiresAt('id') ?? '-';
                     })
                     ->color(static function (Order $record): ?string {
                         if ($record->state !== OrderState::AwaitingPayment) {

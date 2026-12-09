@@ -246,6 +246,16 @@ class SiteSettingsPage extends Page
                                             ->required()
                                             ->helperText('Setiap pesanan menyimpan snapshot jatuh tempo sendiri saat checkout, sehingga perubahan nilai ini hanya berlaku untuk pesanan baru (default: 24 jam).')
                                             ->live(onBlur: true),
+                                        TextInput::make('payment_reminder_hours_before')
+                                            ->label('Waktu Pengingat Pembayaran')
+                                            ->suffix('jam sebelum jatuh tempo')
+                                            ->numeric()
+                                            ->minValue(1)
+                                            ->maxValue(48)
+                                            ->default(3)
+                                            ->required()
+                                            ->helperText('Email pengingat otomatis dikirim sekali saat sisa batas waktu pembayaran mencapai nilai ini (default: 3 jam).')
+                                            ->columnSpanFull(),
                                         Textarea::make('payment_instructions_id')
                                             ->label('Catatan / Instruksi Transfer Tambahan (Indonesia)')
                                             ->placeholder('Contoh: Mohon transfer sesuai nominal hingga digit terakhir dan unggah bukti transfer pada halaman konfirmasi.')

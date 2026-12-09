@@ -9,6 +9,7 @@ use App\Models\Order;
 use App\Models\ProductVariant;
 use App\Models\Promotion;
 use App\Models\User;
+use Closure;
 use DomainException;
 use Illuminate\Support\Facades\DB;
 
@@ -24,6 +25,8 @@ class CancelOrderAction
      * - Locks the Order row inside a transaction first to prevent double-cancellation / double-restock race conditions.
      * - Enforces finite-state machine rules (blocks shipped/delivered/already-cancelled/refunded orders).
      * - Locks variants in deterministic ID order to avoid deadlocks and restores tracked inventory via InventoryService.
+     *
+     * @param  (Closure(Order): void)|null  $lockedGuard
      */
     public function execute(
         Order $order,
@@ -32,15 +35,20 @@ class CancelOrderAction
         string $reason = 'Cancelled by customer',
         bool $byAdmin = false,
         StockMovementType $movementType = StockMovementType::OrderCancelled,
+        ?Closure $lockedGuard = null,
     ): Order {
         $trimmedReason = trim($reason) !== '' ? trim($reason) : 'Cancelled by customer';
 
-        $cancelled = DB::transaction(function () use ($order, $actor, $sessionId, $trimmedReason, $byAdmin, $movementType): Order {
+        $cancelled = DB::transaction(function () use ($order, $actor, $sessionId, $trimmedReason, $byAdmin, $movementType, $lockedGuard): Order {
             /** @var Order $lockedOrder */
             $lockedOrder = Order::query()
                 ->whereKey($order->id)
                 ->lockForUpdate()
                 ->firstOrFail();
+
+            if ($lockedGuard !== null) {
+                $lockedGuard($lockedOrder);
+            }
 
             if (! $byAdmin) {
                 if (! $lockedOrder->isOwnedBy($actor, $sessionId)) {

@@ -284,13 +284,42 @@ class Order extends Model
         return $this->state === OrderState::AwaitingPayment;
     }
 
-    public function formattedPaymentExpiresAt(): ?string
+    public function remainingPaymentSeconds(?CarbonInterface $now = null): ?int
+    {
+        if ($this->state !== OrderState::AwaitingPayment) {
+            return null;
+        }
+
+        $deadline = $this->effectivePaymentExpiresAt();
+        if ($deadline === null) {
+            return null;
+        }
+
+        $reference = $now !== null ? CarbonImmutable::instance($now) : CarbonImmutable::now();
+
+        return max(0, (int) $reference->diffInSeconds($deadline, false));
+    }
+
+    public function formattedPaymentExpiresAt(?string $locale = null): ?string
     {
         $deadline = $this->effectivePaymentExpiresAt();
+        if ($deadline === null) {
+            return null;
+        }
 
-        return $deadline !== null
-            ? $deadline->setTimezone('Asia/Jakarta')->format('d M Y, H:i').' WIB'
-            : null;
+        $timezone = (string) config('app.timezone', 'Asia/Jakarta');
+        $localized = $deadline->setTimezone($timezone);
+        $effectiveLocale = $locale ?: ($this->locale ?: 'id');
+        $tzLabel = $timezone === 'Asia/Jakarta'
+            ? ($effectiveLocale === 'en' ? 'WIB (UTC+7)' : 'WIB')
+            : $localized->format('T');
+
+        $localized = $deadline->setTimezone($timezone)->locale($effectiveLocale);
+        $formatted = $localized instanceof CarbonInterface
+            ? $localized->translatedFormat('d M Y, H:i')
+            : $deadline->setTimezone($timezone)->format('d M Y, H:i');
+
+        return $formatted.' '.$tzLabel;
     }
 
     public function isOwnedBy(?User $user, ?string $sessionId = null): bool

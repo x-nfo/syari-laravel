@@ -39,7 +39,7 @@ class PaymentReceiptRejectedMail extends Mailable implements ShouldQueue
                 'order' => $this->order,
                 'reason' => $this->reason,
                 'locale' => $locale,
-                'paymentExpiresAt' => $this->order->formattedPaymentExpiresAt(),
+                'paymentExpiresAt' => $this->order->formattedPaymentExpiresAt($locale),
                 'confirmUrl' => URL::signedRoute('storefront.checkout.confirmation', ['lang' => $locale, 'orderCode' => $this->order->code]),
             ],
         );

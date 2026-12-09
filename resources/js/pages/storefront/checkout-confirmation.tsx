@@ -49,6 +49,9 @@ interface ConfirmationProps {
         placed_at: string;
         payment_expires_at?: string | null;
         payment_expires_at_iso?: string | null;
+        server_now_iso?: string | null;
+        remaining_payment_seconds?: number | null;
+        is_within_payment_grace?: boolean;
         is_payment_expired?: boolean;
         paid_at: string | null;
         processing_at: string | null;
@@ -196,13 +199,43 @@ export default function CheckoutConfirmation({
         }
 
         const target = Date.parse(order.payment_expires_at_iso);
+        if (Number.isNaN(target)) {
+            return null;
+        }
 
-        return Number.isNaN(target) ? null : Math.max(0, target - Date.now());
+        const serverNow = order.server_now_iso
+            ? Date.parse(order.server_now_iso)
+            : Number.NaN;
+        const estimatedServerNow = Number.isNaN(serverNow)
+            ? Date.now()
+            : serverNow;
+
+        return Math.max(0, target - estimatedServerNow);
+    });
+    const [graceRemainingMs, setGraceRemainingMs] = useState<number | null>(() => {
+        if (!isAwaitingPayment || !order.payment_expires_at_iso) {
+            return null;
+        }
+
+        const target = Date.parse(order.payment_expires_at_iso);
+        if (Number.isNaN(target)) {
+            return null;
+        }
+
+        const serverNow = order.server_now_iso
+            ? Date.parse(order.server_now_iso)
+            : Number.NaN;
+        const estimatedServerNow = Number.isNaN(serverNow)
+            ? Date.now()
+            : serverNow;
+
+        return Math.max(0, target + 5 * 60 * 1000 - estimatedServerNow);
     });
 
     useEffect(() => {
         if (!isAwaitingPayment || !order.payment_expires_at_iso) {
             setRemainingMs(null);
+            setGraceRemainingMs(null);
 
             return;
         }
@@ -210,19 +243,30 @@ export default function CheckoutConfirmation({
         const target = Date.parse(order.payment_expires_at_iso);
         if (Number.isNaN(target)) {
             setRemainingMs(null);
+            setGraceRemainingMs(null);
 
             return;
         }
 
+        const serverNow = order.server_now_iso
+            ? Date.parse(order.server_now_iso)
+            : Number.NaN;
+        const clockOffsetMs = Number.isNaN(serverNow)
+            ? 0
+            : serverNow - Date.now();
+        const graceTarget = target + 5 * 60 * 1000;
+
         const update = () => {
-            setRemainingMs(Math.max(0, target - Date.now()));
+            const synchronizedNow = Date.now() + clockOffsetMs;
+            setRemainingMs(Math.max(0, target - synchronizedNow));
+            setGraceRemainingMs(Math.max(0, graceTarget - synchronizedNow));
         };
 
         update();
         const timer = window.setInterval(update, 1000);
 
         return () => window.clearInterval(timer);
-    }, [isAwaitingPayment, order.payment_expires_at_iso]);
+    }, [isAwaitingPayment, order.payment_expires_at_iso, order.server_now_iso]);
 
     useEffect(() => {
         if (!receiptFile || !receiptFile.type.startsWith('image/')) {
@@ -240,7 +284,16 @@ export default function CheckoutConfirmation({
     const isDeadlineExpired =
         isAwaitingPayment &&
         (Boolean(order.is_payment_expired) ||
-            (remainingMs !== null && remainingMs <= 0));
+            (graceRemainingMs !== null && graceRemainingMs <= 0));
+
+    const isInGraceWindow =
+        isAwaitingPayment &&
+        !isDeadlineExpired &&
+        (Boolean(order.is_within_payment_grace) ||
+            (remainingMs !== null &&
+                remainingMs <= 0 &&
+                graceRemainingMs !== null &&
+                graceRemainingMs > 0));
 
     function clearReceipt() {
         receiptForm.setData('receipt', null);
@@ -552,6 +605,12 @@ export default function CheckoutConfirmation({
                                                     ? 'Payment deadline has passed'
                                                     : 'Batas waktu pembayaran telah berakhir'}
                                             </span>
+                                        ) : isInGraceWindow ? (
+                                            <span>
+                                                {locale === 'en'
+                                                    ? 'Grace period for uploading transfer proof'
+                                                    : 'Masa tenggang unggah bukti transfer'}
+                                            </span>
                                         ) : order.payment_expires_at ? (
                                             <span>
                                                 {locale === 'en'
@@ -567,6 +626,20 @@ export default function CheckoutConfirmation({
                                         )}
                                     </div>
                                     {!isDeadlineExpired &&
+                                        isInGraceWindow &&
+                                        graceRemainingMs !== null && (
+                                            <span className="font-mono text-sm font-bold tracking-wider">
+                                                {locale === 'en'
+                                                    ? 'Grace time left: '
+                                                    : 'Sisa masa tenggang: '}
+                                                {formatRemainingTime(
+                                                    graceRemainingMs,
+                                                    locale,
+                                                )}
+                                            </span>
+                                        )}
+                                    {!isDeadlineExpired &&
+                                        !isInGraceWindow &&
                                         remainingMs !== null && (
                                             <span className="font-mono text-sm font-bold tracking-wider">
                                                 {locale === 'en'
@@ -795,7 +868,7 @@ export default function CheckoutConfirmation({
                         </div>
                     )}
 
-                    {isAwaitingPayment && canUploadReceipt && (
+                    {isAwaitingPayment && canUploadReceipt && !isDeadlineExpired && (
                         <form
                             onSubmit={submitReceipt}
                             className="mt-8 rounded-lg border border-karima-base p-6"

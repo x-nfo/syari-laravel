@@ -22,14 +22,12 @@ Schedule::command('karima:sync-promotions')
 Schedule::command('karima:expire-unpaid-orders')
     ->everyFiveMinutes()
     ->timezone('Asia/Jakarta')
-    ->withoutOverlapping()
-    ->onOneServer();
+    ->withoutOverlapping(10);
 
 Schedule::command('karima:send-payment-reminders')
     ->everyFifteenMinutes()
     ->timezone('Asia/Jakarta')
-    ->withoutOverlapping()
-    ->onOneServer();
+    ->withoutOverlapping(15);
 
 Schedule::command('karima:cleanup-catalog-transfers --days=7')
     ->dailyAt('03:30')

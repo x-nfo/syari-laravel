@@ -17,8 +17,13 @@ use App\Models\User;
 use App\Services\BankTransferService;
 use App\Services\CartService;
 use App\Services\CheckoutService;
+use App\Services\InventoryService;
 use App\Services\OrderTransitionService;
+use Carbon\CarbonImmutable;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 
@@ -297,4 +302,194 @@ test('storefront confirmation and account history expose payment deadline props'
             ->component('storefront/account')
             ->where('orders.0.payment_expires_at', $order->formattedPaymentExpiresAt())
             ->where('orders.0.is_payment_expired', false));
+});
+
+test('expire command skips orders updated concurrently after selection before lockForUpdate', function (): void {
+    Mail::fake();
+
+    $customer = User::factory()->create(['role' => UserRole::Customer]);
+
+    [$receiptRaceOrder, $variantReceipt] = makeOrderForPaymentExpiry($customer, stock: 10, quantity: 2, suffix: 'toctou-receipt');
+    $receiptRaceOrder->update([
+        'placed_at' => now()->subHours(25),
+        'payment_expires_at' => now()->subMinutes(Order::PAYMENT_GRACE_MINUTES + 10),
+    ]);
+
+    [$extendRaceOrder, $variantExtend] = makeOrderForPaymentExpiry($customer, stock: 10, quantity: 3, suffix: 'toctou-extend');
+    $extendRaceOrder->update([
+        'placed_at' => now()->subHours(25),
+        'payment_expires_at' => now()->subMinutes(Order::PAYMENT_GRACE_MINUTES + 10),
+    ]);
+
+    // Simulate concurrent DB commits happening between lazyById hydration and CancelOrderAction lockForUpdate()
+    Event::listen('eloquent.retrieved: '.Order::class, static function (Order $hydrated) use ($receiptRaceOrder, $extendRaceOrder): void {
+        if ($hydrated->id === $receiptRaceOrder->id) {
+            DB::table('orders')->where('id', $receiptRaceOrder->id)->update([
+                'state' => OrderState::PaymentSubmitted->value,
+                'payment_receipt_path' => 'payment-receipts/concurrent-proof.jpg',
+                'payment_receipt_uploaded_at' => now(),
+            ]);
+        }
+
+        if ($hydrated->id === $extendRaceOrder->id) {
+            DB::table('orders')->where('id', $extendRaceOrder->id)->update([
+                'payment_expires_at' => now()->addHours(12),
+            ]);
+        }
+    });
+
+    try {
+        $this->artisan('karima:expire-unpaid-orders')->assertSuccessful();
+    } finally {
+        Event::forget('eloquent.retrieved: '.Order::class);
+    }
+
+    expect($receiptRaceOrder->refresh()->state)->toBe(OrderState::PaymentSubmitted)
+        ->and($variantReceipt->refresh()->stock_on_hand)->toBe(8)
+        ->and($extendRaceOrder->refresh()->state)->toBe(OrderState::AwaitingPayment)
+        ->and($variantExtend->refresh()->stock_on_hand)->toBe(7)
+        ->and(StockMovement::query()->where('type', StockMovementType::OrderExpired)->whereIn('reference_id', [$receiptRaceOrder->id, $extendRaceOrder->id])->count())->toBe(0);
+});
+
+test('payment expiry and reminder schedules use bounded overlap locks for cPanel cron', function (): void {
+    $events = collect(app(Schedule::class)->events());
+
+    $expireEvent = $events->first(static fn ($event): bool => str_contains((string) $event->command, 'karima:expire-unpaid-orders'));
+    $reminderEvent = $events->first(static fn ($event): bool => str_contains((string) $event->command, 'karima:send-payment-reminders'));
+
+    expect($expireEvent)->not->toBeNull()
+        ->and($expireEvent->withoutOverlapping)->toBeTrue()
+        ->and($expireEvent->expiresAt)->toBe(10)
+        ->and($expireEvent->onOneServer)->toBeFalse()
+        ->and($reminderEvent)->not->toBeNull()
+        ->and($reminderEvent->withoutOverlapping)->toBeTrue()
+        ->and($reminderEvent->expiresAt)->toBe(15)
+        ->and($reminderEvent->onOneServer)->toBeFalse();
+});
+
+test('inventory restoreForOrder is idempotent at the StockMovement ledger level', function (): void {
+    Mail::fake();
+
+    [$order, $variant] = makeOrderForPaymentExpiry(stock: 10, quantity: 3, suffix: 'idemp-ledger');
+    $order->update(['payment_expires_at' => now()->subHour()]);
+
+    expect($variant->refresh()->stock_on_hand)->toBe(7);
+
+    $this->artisan('karima:expire-unpaid-orders')->assertSuccessful();
+    expect($variant->refresh()->stock_on_hand)->toBe(10);
+
+    DB::transaction(function () use ($order, $variant): void {
+        $lockedVariant = ProductVariant::query()->whereKey($variant->id)->lockForUpdate()->firstOrFail();
+        $duplicate = app(InventoryService::class)->restoreForOrder(
+            lockedVariant: $lockedVariant,
+            quantity: 3,
+            order: $order->refresh(),
+            type: StockMovementType::OrderExpired,
+        );
+
+        expect($duplicate)->toBeNull();
+    });
+
+    expect($variant->refresh()->stock_on_hand)->toBe(10)
+        ->and(StockMovement::query()->where('type', StockMovementType::OrderExpired)->where('reference_id', $order->id)->count())->toBe(1);
+});
+
+test('storefront confirmation and account sync grace-window expiry state and server clock offset', function (): void {
+    Mail::fake();
+
+    $customer = User::factory()->create(['role' => UserRole::Customer]);
+    [$graceOrder] = makeOrderForPaymentExpiry($customer, suffix: 'ui-grace');
+    $graceOrder->update(['payment_expires_at' => now()->subMinutes(2)]);
+
+    $this->actingAs($customer)
+        ->get("/id/checkout/confirmation/{$graceOrder->code}")
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('order.can_upload_receipt', true)
+            ->where('order.is_within_payment_grace', true)
+            ->where('order.is_payment_expired', false)
+            ->where('order.remaining_payment_seconds', 0)
+            ->whereType('order.server_now_iso', 'string'));
+
+    $this->actingAs($customer)
+        ->get('/id/account/history')
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('orders.0.is_payment_expired', false)
+            ->whereType('orders.0.server_now_iso', 'string'));
+
+    $graceOrder->update(['payment_expires_at' => now()->subMinutes(Order::PAYMENT_GRACE_MINUTES + 1)]);
+
+    $this->actingAs($customer)
+        ->get("/id/checkout/confirmation/{$graceOrder->code}")
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('order.can_upload_receipt', false)
+            ->where('order.is_within_payment_grace', false)
+            ->where('order.is_payment_expired', true));
+});
+
+test('reminder command uses SiteSetting hours, supports 30-minute flash sales, and uses temporary signed URLs', function (): void {
+    Mail::fake();
+
+    SiteSetting::current()->update(['payment_reminder_hours_before' => 4]);
+
+    // 1. Standard order 3.5h from expiry -> eligible because SiteSetting is 4h
+    [$configuredOrder] = makeOrderForPaymentExpiry(suffix: 'rem-cfg');
+    $configuredOrder->update([
+        'placed_at' => now()->subHours(20),
+        'payment_expires_at' => now()->addMinutes(210),
+    ]);
+
+    // 2. Flash-sale 30m order at 16m elapsed -> eligible (past half of 30m window)
+    [$flashEligible] = makeOrderForPaymentExpiry(suffix: 'rem-flash-ok');
+    $flashEligible->update([
+        'placed_at' => now()->subMinutes(16),
+        'payment_expires_at' => now()->addMinutes(14),
+    ]);
+
+    // 3. Flash-sale 30m order at 2m elapsed -> skipped (must not spam right after checkout)
+    [$flashTooFresh] = makeOrderForPaymentExpiry(suffix: 'rem-flash-fresh');
+    $flashTooFresh->update([
+        'placed_at' => now()->subMinutes(2),
+        'payment_expires_at' => now()->addMinutes(28),
+    ]);
+
+    $this->artisan('karima:send-payment-reminders')->assertSuccessful();
+
+    Mail::assertQueued(PaymentReminderMail::class, 2);
+    Mail::assertQueued(PaymentReminderMail::class, function (PaymentReminderMail $mail) use ($configuredOrder): bool {
+        if (! $mail->hasTo($configuredOrder->customer_email)) {
+            return false;
+        }
+
+        $confirmUrl = (string) ($mail->content()->with['confirmUrl'] ?? '');
+
+        return str_contains($confirmUrl, 'expires=') && str_contains($confirmUrl, 'signature=');
+    });
+
+    expect($configuredOrder->refresh()->payment_reminder_sent_at)->not->toBeNull()
+        ->and($flashEligible->refresh()->payment_reminder_sent_at)->not->toBeNull()
+        ->and($flashTooFresh->refresh()->payment_reminder_sent_at)->toBeNull();
+});
+
+test('order payment deadline formatting respects locale and AwaitingPaymentMail uses order snapshot hours', function (): void {
+    Mail::fake();
+    SiteSetting::current()->update(['payment_expiry_hours' => 24]);
+
+    $customer = User::factory()->create(['role' => UserRole::Customer]);
+    [$orderEn] = makeOrderForPaymentExpiry($customer, locale: 'en', suffix: 'fmt-en');
+    $orderEn->update([
+        'placed_at' => CarbonImmutable::parse('2026-12-09 10:00:00', 'Asia/Jakarta'),
+        'payment_expires_at' => CarbonImmutable::parse('2026-12-10 10:00:00', 'Asia/Jakarta'),
+    ]);
+
+    expect($orderEn->formattedPaymentExpiresAt('en'))->toBe('10 Dec 2026, 10:00 WIB (UTC+7)')
+        ->and($orderEn->formattedPaymentExpiresAt('id'))->toBe('10 Des 2026, 10:00 WIB');
+
+    SiteSetting::current()->update(['payment_expiry_hours' => 6]);
+    $mail = new AwaitingPaymentMail($orderEn->fresh());
+
+    expect($mail->content()->with['paymentExpiryHours'])->toBe(24)
+        ->and($mail->content()->with['paymentExpiresAt'])->toBe('10 Dec 2026, 10:00 WIB (UTC+7)');
 });

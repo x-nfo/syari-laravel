@@ -43,6 +43,10 @@ class AwaitingPaymentMail extends Mailable implements ShouldQueue
             ])
             : null;
 
+        $snapshotHours = $this->order->placed_at !== null && $this->order->payment_expires_at !== null
+            ? max(1, (int) round($this->order->placed_at->diffInHours($this->order->payment_expires_at)))
+            : max(1, $settings->payment_expiry_hours ?: 24);
+
         return new Content(
             view: 'emails.awaiting-payment',
             with: [
@@ -51,8 +55,8 @@ class AwaitingPaymentMail extends Mailable implements ShouldQueue
                 'bankName' => $settings->bank_name,
                 'bankAccountNumber' => $settings->bank_account_number,
                 'bankAccountHolder' => $settings->bank_account_holder,
-                'paymentExpiryHours' => $settings->payment_expiry_hours ?: 24,
-                'paymentExpiresAt' => $this->order->formattedPaymentExpiresAt(),
+                'paymentExpiryHours' => $snapshotHours,
+                'paymentExpiresAt' => $this->order->formattedPaymentExpiresAt($locale),
                 'paymentInstructions' => $settings->paymentInstructions($locale),
                 'confirmUrl' => URL::temporarySignedRoute('storefront.checkout.confirmation', now()->addDays(7), ['lang' => $locale, 'orderCode' => $this->order->code]),
                 'activationUrl' => $activationUrl,
