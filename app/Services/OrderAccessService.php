@@ -57,6 +57,16 @@ class OrderAccessService
     {
         $ids = $this->trackedIds($request);
         $ids[$order->id] = true;
+
+        // Keep only the most recent 10 tracked orders so the session payload
+        // cannot grow without bound.
+        if (count($ids) > 10) {
+            $ids = array_slice($ids, -10, null, true);
+        }
+
+        // The grant is a privilege step: rotate the id so a planted session
+        // cookie cannot be reused against it. Session data is preserved.
+        $request->session()->regenerate();
         $request->session()->put(self::SESSION_KEY, $ids);
     }
 
@@ -77,8 +87,10 @@ class OrderAccessService
 
         $ids = [];
 
-        foreach ($raw as $value) {
-            $id = (int) $value;
+        // The session payload maps order id => true, so the ids live in the keys.
+        // Iterating the values would collapse every entry to (int) true === 1.
+        foreach (array_keys($raw) as $key) {
+            $id = (int) $key;
             if ($id > 0) {
                 $ids[$id] = true;
             }

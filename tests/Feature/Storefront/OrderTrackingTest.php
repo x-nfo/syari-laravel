@@ -2,8 +2,11 @@
 
 use App\Enums\OrderState;
 use App\Models\Order;
+use App\Models\SiteSetting;
 use App\Models\User;
+use App\Services\OrderAccessService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 
 uses(RefreshDatabase::class);
 
@@ -192,4 +195,134 @@ test('guest lookup is rate limited per ip', function (): void {
         'order_code' => 'KRM-ANY',
         'email' => 'track@example.com',
     ])->assertStatus(429);
+});
+
+test('lookup is also limited per submitted order code', function (): void {
+    for ($i = 0; $i < 3; $i++) {
+        $this->post('/id/track-order', [
+            'order_code' => 'KRM-ONE',
+            'email' => 'track@example.com',
+        ]);
+    }
+
+    // Still inside the 5/min IP bucket, but the per-code bucket is exhausted.
+    $this->post('/id/track-order', [
+        'order_code' => 'KRM-ONE',
+        'email' => 'track@example.com',
+    ])->assertStatus(429);
+});
+
+test('imported orders carrying the public placeholder email are not trackable', function (): void {
+    $order = guestOrder(['customer_email' => Order::LEGACY_PLACEHOLDER_EMAIL]);
+
+    $this->from('/id/track-order')
+        ->post('/id/track-order', [
+            'order_code' => $order->code,
+            'email' => Order::LEGACY_PLACEHOLDER_EMAIL,
+        ])
+        ->assertSessionHasErrors('order_code');
+
+    $this->get("/id/checkout/confirmation/{$order->code}")->assertRedirect();
+});
+
+test('a caller without a grant cannot cancel the order', function (): void {
+    $order = guestOrder();
+
+    $this->post("/id/checkout/confirmation/{$order->code}/cancel", [
+        'cancel_reason' => 'Bukan pesanan saya',
+    ])->assertSessionHas('error');
+
+    $order->refresh();
+    expect($order->state)->toBe(OrderState::AwaitingPayment)
+        ->and($order->cancel_reason)->toBeNull();
+});
+
+test('a caller without a grant cannot confirm delivery', function (): void {
+    $order = guestOrder([
+        'state' => OrderState::Shipped,
+        'paid_at' => now(),
+        'shipped_at' => now(),
+        'shipping_courier' => 'jne',
+        'shipping_service' => 'REG',
+    ]);
+
+    $this->post("/id/checkout/confirmation/{$order->code}/confirm-delivery")
+        ->assertSessionHas('error');
+
+    expect($order->refresh()->state)->toBe(OrderState::Shipped);
+});
+
+test('order pages never report the order code to analytics', function (): void {
+    SiteSetting::current()->update([
+        'google_analytics_id' => 'G-KARIMA1234',
+        'meta_pixel_id' => '123456789012345',
+    ]);
+
+    $order = guestOrder();
+
+    $this->post('/id/track-order', [
+        'order_code' => $order->code,
+        'email' => 'track@example.com',
+    ])->assertRedirect();
+
+    // Control: other pages still load the trackers.
+    $this->get('/id')->assertSee('googletagmanager.com', false);
+
+    $this->get("/id/checkout/confirmation/{$order->code}")
+        ->assertOk()
+        ->assertDontSee('googletagmanager.com', false)
+        ->assertDontSee('connect.facebook.net', false);
+});
+
+test('prefilled order code from the query string is bounded to 64 characters', function (): void {
+    $longCode = str_repeat('A', 200);
+
+    $this->get('/id/track-order?code='.$longCode)
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('prefilledCode', str_repeat('A', 64)));
+});
+
+test('tracking one order grants that order only, never an earlier one', function (): void {
+    // The first order in the table is id 1, which is what a buggy grant map
+    // collapses every lookup to.
+    $earlier = guestOrder();
+    $order = guestOrder();
+
+    $this->post('/id/track-order', [
+        'order_code' => $order->code,
+        'email' => 'track@example.com',
+    ])->assertRedirect("/id/checkout/confirmation/{$order->code}");
+
+    // The tracked order itself opens, with PII and actions.
+    $this->get("/id/checkout/confirmation/{$order->code}")
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('order.code', $order->code)
+            ->where('order.can_cancel', true));
+
+    // The earlier order must stay closed.
+    $this->get("/id/checkout/confirmation/{$earlier->code}")->assertRedirect();
+});
+
+test('only the ten most recent tracked orders stay in the session', function (): void {
+    $store = app('session.store');
+    $store->start();
+
+    $request = Request::create('/');
+    $request->setLaravelSession($store);
+
+    $access = app(OrderAccessService::class);
+    $orders = collect(range(1, 12))->map(fn (): Order => guestOrder());
+
+    foreach ($orders as $order) {
+        $access->grant($request, $order);
+    }
+
+    /** @var array<int, true> $tracked */
+    $tracked = $store->get(OrderAccessService::SESSION_KEY);
+
+    expect($tracked)->toHaveCount(10)
+        ->and($tracked)->toHaveKey($orders->last()->id)
+        ->and($tracked)->not->toHaveKey($orders->first()->id);
 });

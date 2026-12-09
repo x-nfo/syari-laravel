@@ -119,8 +119,12 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('newsletter', static fn (Request $request) => Limit::perMinute(5)
             ->by((string) $request->ip()));
 
-        RateLimiter::for('track-order', static fn (Request $request) => Limit::perMinute(5)
-            ->by((string) $request->ip()));
+        // Two buckets: per IP (distributed guessing) and per submitted code
+        // (repeated attempts against one order).
+        RateLimiter::for('track-order', static fn (Request $request) => [
+            Limit::perMinute(5)->by('ip:'.$request->ip()),
+            Limit::perMinute(3)->by('code:'.$request->ip().'|'.strtoupper(trim((string) $request->input('order_code')))),
+        ]);
 
         RateLimiter::for('account-write', static fn (Request $request) => Limit::perMinute(15)
             ->by($request->user()?->getAuthIdentifier() ?? $request->ip()));

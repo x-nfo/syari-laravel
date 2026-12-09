@@ -868,7 +868,7 @@ class VendureMigrationService
                 [
                     'code' => $code,
                     'user_id' => $userId,
-                    'customer_email' => $user !== null ? $user->email : 'legacy@karimasyari.com',
+                    'customer_email' => $user !== null ? $user->email : Order::LEGACY_PLACEHOLDER_EMAIL,
                     'customer_name' => $resolvedName !== '' ? $resolvedName : 'Pelanggan',
                     'customer_phone' => is_string($resolvedPhone) && $resolvedPhone !== '' ? $resolvedPhone : null,
                     'state' => $state,
