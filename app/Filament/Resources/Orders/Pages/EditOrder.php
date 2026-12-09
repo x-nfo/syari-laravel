@@ -376,7 +376,7 @@ class EditOrder extends EditRecord
                     $order = $this->getRecord();
                     Gate::authorize('update', $order);
 
-                    $address = is_array($order->shipping_address) ? $order->shipping_address : [];
+                    $address = $order->shipping_address;
                     $destinationId = (int) ($address['rajaongkir_destination_id'] ?? $address['destination_id'] ?? 0);
 
                     if ($destinationId <= 0) {

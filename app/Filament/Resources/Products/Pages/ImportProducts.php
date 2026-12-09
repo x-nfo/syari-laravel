@@ -248,7 +248,7 @@ class ImportProducts extends Page
             ImportProductsJob::dispatch($transfer->id);
 
             Notification::make()
-                ->title('Import Masuk Antrean Horizon')
+                ->title('Import Masuk Antrean')
                 ->body("Sebanyak {$totalRows} baris sedang diproses di latar belakang. Pantau progres pada tabel riwayat di bawah.")
                 ->info()
                 ->send();

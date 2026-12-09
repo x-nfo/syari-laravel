@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use App\Data\ShippingQuoteResult;
 use App\Enums\OrderState;
-use App\Enums\PermissionName;
 use App\Enums\UserRole;
 use App\Filament\Resources\Orders\Pages\EditOrder;
 use App\Models\Order;

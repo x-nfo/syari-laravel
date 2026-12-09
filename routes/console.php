@@ -53,3 +53,7 @@ Schedule::command('model:prune', ['--model' => [ShippingRateCache::class]])
     ->timezone('Asia/Jakarta')
     ->withoutOverlapping()
     ->onOneServer();
+
+Schedule::command('queue:work --queue=default,catalog-transfers --stop-when-empty --tries=3 --max-time=50')
+    ->everyMinute()
+    ->withoutOverlapping(15);

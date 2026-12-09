@@ -72,7 +72,7 @@
                         </label>
                         <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
                             <input type="checkbox" wire:model="runAsync" class="rounded border-gray-300 text-primary-600 focus:ring-primary-500" />
-                            <span>Proses di latar belakang via Horizon (otomatis jika &gt; 500 baris)</span>
+                            <span>Proses di latar belakang via Queue (otomatis jika &gt; 500 baris)</span>
                         </label>
                     </div>
                 </div>

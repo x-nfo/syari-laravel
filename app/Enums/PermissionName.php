@@ -8,7 +8,6 @@ enum PermissionName: string
     case PanelAccess = 'panel.access';
     case DashboardViewRevenue = 'dashboard.view_revenue';
     case DashboardViewOperations = 'dashboard.view_operations';
-    case HorizonView = 'horizon.view';
     case ActivityLogView = 'activity_log.view';
 
     // Orders (Penjualan)
@@ -127,7 +126,6 @@ enum PermissionName: string
             self::PanelAccess => 'Akses Panel Admin',
             self::DashboardViewRevenue => 'Lihat Omzet di Dashboard',
             self::DashboardViewOperations => 'Lihat Ringkasan Operasional Dashboard',
-            self::HorizonView => 'Akses Laravel Horizon (Queue)',
             self::ActivityLogView => 'Lihat Audit Log Aktivitas',
 
             self::OrdersView => 'Lihat Pesanan',
@@ -239,7 +237,6 @@ enum PermissionName: string
             self::PanelAccess,
             self::DashboardViewRevenue,
             self::DashboardViewOperations,
-            self::HorizonView,
             self::ActivityLogView => 'Panel & Monitoring',
 
             self::OrdersView,
