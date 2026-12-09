@@ -7,6 +7,7 @@ use App\Enums\StockMovementType;
 use App\Models\Order;
 use App\Models\SiteSetting;
 use App\Services\CancelOrderAction;
+use DomainException;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Log;
@@ -62,6 +63,7 @@ class ExpireUnpaidOrdersCommand extends Command
 
         $matchedCount = 0;
         $cancelledCount = 0;
+        $skippedRaceCount = 0;
         $failedCount = 0;
 
         foreach ($query->lazyById(100) as $order) {
@@ -84,8 +86,46 @@ class ExpireUnpaidOrdersCommand extends Command
                     reason: $reason,
                     byAdmin: true,
                     movementType: StockMovementType::OrderExpired,
+                    lockedGuard: static function (Order $lockedOrder) use ($explicitOverrideHours, $graceCutoff, $legacyCutoff): void {
+                        if ($lockedOrder->state !== OrderState::AwaitingPayment) {
+                            throw new DomainException('Order is no longer awaiting payment.');
+                        }
+
+                        if ($lockedOrder->payment_receipt_path !== null && $lockedOrder->payment_receipt_path !== '') {
+                            throw new DomainException('Order already has a payment receipt.');
+                        }
+
+                        if ($explicitOverrideHours !== null) {
+                            $anchor = $lockedOrder->placed_at ?? $lockedOrder->created_at;
+                            if ($anchor === null || $anchor->greaterThan($legacyCutoff)) {
+                                throw new DomainException('Order is not past override expiry cutoff.');
+                            }
+
+                            return;
+                        }
+
+                        if ($lockedOrder->payment_expires_at !== null) {
+                            if ($lockedOrder->payment_expires_at->greaterThan($graceCutoff)) {
+                                throw new DomainException('Order deadline was extended or is still in grace period.');
+                            }
+
+                            return;
+                        }
+
+                        $anchor = $lockedOrder->placed_at ?? $lockedOrder->created_at;
+                        if ($anchor === null || $anchor->greaterThan($legacyCutoff)) {
+                            throw new DomainException('Legacy order is not past expiry cutoff.');
+                        }
+                    },
                 );
                 $cancelledCount++;
+            } catch (DomainException $e) {
+                $skippedRaceCount++;
+                Log::info('Skipped auto-expire due to concurrent order update', [
+                    'order_id' => $order->id,
+                    'order_code' => $order->code,
+                    'reason' => $e->getMessage(),
+                ]);
             } catch (Throwable $e) {
                 $failedCount++;
                 Log::error('Failed to auto-expire unpaid order', [
@@ -112,6 +152,7 @@ class ExpireUnpaidOrdersCommand extends Command
         Log::info('Auto-expired unpaid orders batch finished', [
             'matched' => $matchedCount,
             'cancelled' => $cancelledCount,
+            'skipped_race' => $skippedRaceCount,
             'failed' => $failedCount,
             'override_hours' => $explicitOverrideHours,
         ]);
