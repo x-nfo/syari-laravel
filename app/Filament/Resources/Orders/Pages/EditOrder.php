@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Orders\Pages;
 
+use App\Data\ShippingQuoteResult;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Filament\Resources\Orders\Schemas\OrderForm;
 use App\Models\Address;
@@ -10,12 +11,15 @@ use App\Models\User;
 use App\Services\BankTransferService;
 use App\Services\CancelOrderAction;
 use App\Services\OrderTransitionService;
+use App\Services\RajaOngkirService;
+use App\Services\TaxService;
 use DomainException;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
+use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Facades\Gate;
 
 class EditOrder extends EditRecord
@@ -357,6 +361,122 @@ class EditOrder extends EditRecord
                             ->danger()
                             ->send();
                     }
+                }),
+
+            Action::make('recalculateShipping')
+                ->label('Hitung Ulang Ongkir')
+                ->icon(Heroicon::OutlinedTruck)
+                ->color('gray')
+                ->requiresConfirmation()
+                ->modalHeading('Hitung Ulang Ongkos Kirim Order')
+                ->modalDescription('Sistem akan mengecek tarif terbaru berdasarkan alamat tujuan dan total berat item order.')
+                ->visible(fn (): bool => $this->record instanceof Order && Gate::allows('update', $this->record))
+                ->action(function (): void {
+                    /** @var Order $order */
+                    $order = $this->getRecord();
+                    Gate::authorize('update', $order);
+
+                    $address = is_array($order->shipping_address) ? $order->shipping_address : [];
+                    $destinationId = (int) ($address['rajaongkir_destination_id'] ?? $address['destination_id'] ?? 0);
+
+                    if ($destinationId <= 0) {
+                        Notification::make()
+                            ->title('Tujuan Pengiriman Belum Lengkap')
+                            ->body('Order ini belum memiliki ID kecamatan/kota tujuan untuk menghitung ongkos kirim.')
+                            ->danger()
+                            ->send();
+
+                        return;
+                    }
+
+                    $order->loadMissing('items.variant.product');
+                    $weightGrams = 0;
+                    foreach ($order->items as $item) {
+                        if ($item->variant !== null) {
+                            $weightGrams += $item->variant->effectiveWeight() * $item->quantity;
+                        }
+                    }
+
+                    if ($weightGrams <= 0) {
+                        Notification::make()
+                            ->title('Berat Order Tidak Valid')
+                            ->body('Total berat item order bernilai 0 gram. Periksa data berat produk atau varian terlebih dahulu.')
+                            ->danger()
+                            ->send();
+
+                        return;
+                    }
+
+                    $quote = app(RajaOngkirService::class)->quoteAllCouriers($destinationId, $weightGrams);
+
+                    if ($quote->isError()) {
+                        Notification::make()
+                            ->title('Gagal Menghitung Ongkos Kirim')
+                            ->body($quote->userMessage ?? 'Terjadi gangguan pada layanan ekspedisi.')
+                            ->danger()
+                            ->send();
+
+                        return;
+                    }
+
+                    if ($quote->isEmpty()) {
+                        Notification::make()
+                            ->title('Layanan Kurir Tidak Tersedia')
+                            ->body($quote->userMessage ?? 'Tidak ada layanan kurir untuk rute tujuan order ini.')
+                            ->warning()
+                            ->send();
+
+                        return;
+                    }
+
+                    $matched = collect($quote->options)->first(function (array $option) use ($order): bool {
+                        return $option['courier_code'] === strtolower((string) $order->shipping_courier)
+                            && $option['service'] === (string) $order->shipping_service;
+                    }) ?? $quote->options[0];
+
+                    $tax = app(TaxService::class)->calculate(
+                        subtotal: (int) $order->subtotal,
+                        productDiscount: 0,
+                        orderDiscount: (int) $order->discount_total,
+                        shippingTotal: $matched['cost'],
+                        shippingDiscount: 0,
+                    );
+
+                    $order->update([
+                        'shipping_courier' => $matched['courier_code'],
+                        'shipping_service' => $matched['service'],
+                        'shipping_etd' => $matched['etd'],
+                        'shipping_total' => $matched['cost'],
+                        'tax_total' => $tax['tax_total'],
+                        'grand_total' => $tax['grand_total'],
+                    ]);
+
+                    $this->refreshFormData([
+                        'shipping_courier',
+                        'shipping_service',
+                        'shipping_etd',
+                        'shipping_total',
+                        'tax_total',
+                        'grand_total',
+                    ]);
+
+                    $formattedCost = number_format($matched['cost'], 0, ',', '.');
+
+                    if ($quote->status === ShippingQuoteResult::STATUS_STALE_FALLBACK) {
+                        Notification::make()
+                            ->title('Ongkir Diperbarui (Data Cache Cadangan)')
+                            ->body("Layanan ekspedisi sedang gangguan. Tarif {$matched['courier_name']} {$matched['service']} (Rp {$formattedCost}) diambil dari cache lama.")
+                            ->warning()
+                            ->send();
+
+                        return;
+                    }
+
+                    Notification::make()
+                        ->title('Ongkos Kirim Berhasil Diperbarui')
+                        ->body("Menggunakan {$matched['courier_name']} {$matched['service']} sebesar Rp {$formattedCost}.")
+                        ->success()
+                        ->send();
                 }),
         ];
     }

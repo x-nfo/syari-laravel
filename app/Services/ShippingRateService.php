@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Enums\PermissionName;
+use App\Enums\UserRole;
 use App\Models\ShippingRateCache;
+use App\Models\User;
+use Filament\Notifications\Notification;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
@@ -25,15 +29,23 @@ class ShippingRateService
 
     private const int LOCK_TTL_SECONDS = 10;
 
-    private const int LOCK_WAIT_SECONDS = 5;
+    private const int LOCK_WAIT_SECONDS = 4;
 
-    private const int HTTP_TIMEOUT_SECONDS = 8;
+    private const int HTTP_TIMEOUT_SECONDS = 5;
 
-    private const int HTTP_RETRIES = 2;
+    private const int HTTP_RETRIES = 1;
+
+    private const int FAILURE_THRESHOLD = 3;
+
+    private const int FAILURE_WINDOW_SECONDS = 600;
+
+    private const int ADMIN_ALERT_COOLDOWN_SECONDS = 900;
 
     private ?string $lastErrorCode = null;
 
     private ?string $lastErrorMessage = null;
+
+    private bool $usedStaleFallback = false;
 
     public function lastErrorCode(): ?string
     {
@@ -45,8 +57,13 @@ class ShippingRateService
         return $this->lastErrorMessage;
     }
 
+    public function usedStaleFallback(): bool
+    {
+        return $this->usedStaleFallback;
+    }
+
     /**
-     * Resolve shipping rates through driver cache, database cache, then API.
+     * Resolve shipping rates through driver cache, database cache, then external shipping API.
      *
      * @return array<int, array<string, mixed>>
      */
@@ -54,9 +71,16 @@ class ShippingRateService
     {
         $this->lastErrorCode = null;
         $this->lastErrorMessage = null;
+        $this->usedStaleFallback = false;
 
         if ($this->apiKey() === '') {
-            $this->recordError('missing_api_key', 'RajaOngkir API key belum dikonfigurasi.');
+            Log::error('ShippingRateService missing API key configuration', [
+                'courier' => $courier,
+            ]);
+            $this->recordError(
+                'service_unconfigured',
+                'Layanan perhitungan ongkos kirim belum tersedia. Silakan hubungi admin untuk konfirmasi ongkir.',
+            );
 
             return [];
         }
@@ -98,9 +122,14 @@ class ShippingRateService
 
                     return $this->fetchAndStore($cacheKey, $origin, $destination, $weightGrams, $courierCode);
                 });
-        } catch (LockTimeoutException) {
-            // Another request holds the lock past the wait window: serve stale data instead of queuing.
-            $rates = $this->staleFallback($cacheKey, $courierCode);
+        } catch (LockTimeoutException $e) {
+            Log::warning('ShippingRateService cache lock timeout', [
+                'cache_key' => $cacheKey,
+                'courier' => $courierCode,
+                'exception' => $e->getMessage(),
+            ]);
+
+            $rates = $this->staleFallback($cacheKey, $courierCode, 'lock_timeout');
         }
 
         return $rates ?? [];
@@ -148,14 +177,28 @@ class ShippingRateService
                 return [];
             }
 
-            $this->recordError('api_error', $this->metaMessage($response) ?? 'Permintaan ke RajaOngkir gagal.');
+            Log::error('ShippingRateService invalid payload structure', [
+                'courier' => $courierCode,
+                'origin' => $origin,
+                'destination' => $destination,
+                'weight_grams' => $weightGrams,
+                'http_status' => $response->status(),
+                'body' => $response->body(),
+            ]);
 
-            return $this->staleFallback($cacheKey, $courierCode);
+            $this->recordFailureAndMaybeAlert('invalid_response', $courierCode);
+            $this->recordError(
+                'upstream_unavailable',
+                'Layanan cek ongkos kirim sedang mengalami gangguan. Silakan coba lagi atau hubungi admin.',
+            );
+
+            return $this->staleFallback($cacheKey, $courierCode, 'invalid_response');
         }
 
-        $this->recordUpstreamError($response, $courierCode);
+        $errorCode = $this->recordUpstreamError($response, $courierCode, $origin, $destination, $weightGrams);
+        $this->recordFailureAndMaybeAlert($errorCode, $courierCode);
 
-        return $this->staleFallback($cacheKey, $courierCode);
+        return $this->staleFallback($cacheKey, $courierCode, $errorCode);
     }
 
     private function requestRates(string $origin, string $destination, int $weightGrams, string $courierCode): ?Response
@@ -164,8 +207,9 @@ class ShippingRateService
             return Http::asForm()
                 ->withHeaders(['key' => $this->apiKey()])
                 ->baseUrl((string) config('services.rajaongkir.base_url'))
+                ->connectTimeout(3)
                 ->timeout(self::HTTP_TIMEOUT_SECONDS)
-                ->retry(self::HTTP_RETRIES, 300, when: self::shouldRetry(...), throw: false)
+                ->retry(self::HTTP_RETRIES, 250, when: self::shouldRetry(...), throw: false)
                 ->post('/calculate/domestic-cost', [
                     'origin' => $origin,
                     'destination' => $destination,
@@ -173,7 +217,35 @@ class ShippingRateService
                     'courier' => $courierCode,
                 ]);
         } catch (ConnectionException $e) {
-            Log::warning("ShippingRateService getRates ({$courierCode}) connection error", [
+            Log::error('ShippingRateService connection exception', [
+                'courier' => $courierCode,
+                'origin' => $origin,
+                'destination' => $destination,
+                'weight_grams' => $weightGrams,
+                'exception' => $e::class,
+                'message' => $e->getMessage(),
+            ]);
+
+            return null;
+        } catch (RequestException $e) {
+            Log::error('ShippingRateService request exception', [
+                'courier' => $courierCode,
+                'origin' => $origin,
+                'destination' => $destination,
+                'weight_grams' => $weightGrams,
+                'http_status' => $e->response->status(),
+                'body' => $e->response->body(),
+                'message' => $e->getMessage(),
+            ]);
+
+            return $e->response;
+        } catch (Throwable $e) {
+            Log::error('ShippingRateService unexpected exception', [
+                'courier' => $courierCode,
+                'origin' => $origin,
+                'destination' => $destination,
+                'weight_grams' => $weightGrams,
+                'exception' => $e::class,
                 'message' => $e->getMessage(),
             ]);
 
@@ -232,7 +304,7 @@ class ShippingRateService
      *
      * @return array<int, array<string, mixed>>|null
      */
-    private function staleFallback(string $cacheKey, string $courierCode): ?array
+    private function staleFallback(string $cacheKey, string $courierCode, string $reason): ?array
     {
         $stale = ShippingRateCache::query()->where('cache_key', $cacheKey)->first();
 
@@ -240,24 +312,41 @@ class ShippingRateService
             return null;
         }
 
-        // Stale data keeps checkout alive, so the upstream error must not trigger a short-circuit upstream.
+        $this->usedStaleFallback = true;
         $this->lastErrorCode = null;
         $this->lastErrorMessage = null;
 
-        Log::warning("ShippingRateService getRates ({$courierCode}) served stale fallback", [
+        Log::warning('ShippingRateService served stale fallback cache', [
+            'courier' => $courierCode,
             'cache_key' => $cacheKey,
-            'expires_at' => $stale->expires_at->toIso8601String(),
+            'reason' => $reason,
+            'expired_at' => $stale->expires_at->toIso8601String(),
         ]);
+
+        $this->notifyAdminsIfNeeded(
+            title: 'Sistem Ongkir Beralih ke Mode Tarif Cadangan',
+            body: "Layanan ekspedisi gagal diakses ({$reason}). Sistem menggunakan cache tarif lama untuk menjaga proses checkout.",
+            dedupeKey: 'shipping:alert:stale_fallback',
+            isDanger: false,
+        );
 
         return $stale->payload ?? [];
     }
 
-    private function recordUpstreamError(?Response $response, string $courierCode): void
-    {
+    private function recordUpstreamError(
+        ?Response $response,
+        string $courierCode,
+        string $origin,
+        string $destination,
+        int $weightGrams,
+    ): string {
         if ($response === null) {
-            $this->recordError('connection_error', 'Tidak dapat terhubung ke layanan RajaOngkir.');
+            $this->recordError(
+                'connection_error',
+                'Layanan cek ongkos kirim sedang sibuk atau lambat merespons. Silakan coba lagi atau hubungi admin untuk perhitungan manual.',
+            );
 
-            return;
+            return 'connection_error';
         }
 
         $status = $response->status();
@@ -265,31 +354,80 @@ class ShippingRateService
         $errorCode = match (true) {
             $status === 429 => 'rate_limited',
             $status === 401 || $status === 403 => 'unauthorized',
+            $status >= 500 => 'upstream_unavailable',
             default => 'api_error',
         };
 
-        $friendlyMessage = match ($errorCode) {
-            'rate_limited' => 'Kuota harian API RajaOngkir telah tercapai. Silakan coba lagi nanti.',
-            'unauthorized' => 'API key RajaOngkir tidak valid atau tidak memiliki akses.',
-            default => 'Layanan RajaOngkir sedang mengalami gangguan.',
+        $sanitizedMessage = match ($errorCode) {
+            'rate_limited' => 'Layanan cek ongkos kirim sedang padat. Silakan coba beberapa saat lagi atau hubungi admin untuk konfirmasi ongkir.',
+            'unauthorized', 'upstream_unavailable', 'api_error' => 'Layanan cek ongkos kirim sedang mengalami gangguan sementara. Silakan coba lagi atau hubungi admin.',
         };
 
-        $this->recordError($errorCode, $friendlyMessage);
+        $this->recordError($errorCode, $sanitizedMessage);
 
-        Log::warning("ShippingRateService getRates ({$courierCode}) upstream error", [
+        Log::error('ShippingRateService upstream HTTP error', [
+            'courier' => $courierCode,
+            'origin' => $origin,
+            'destination' => $destination,
+            'weight_grams' => $weightGrams,
             'http_status' => $status,
             'error_code' => $errorCode,
-            'api_message' => $this->metaMessage($response),
+            'response_body' => $response->body(),
         ]);
+
+        return $errorCode;
     }
 
-    private function metaMessage(Response $response): ?string
+    private function recordFailureAndMaybeAlert(string $errorCode, string $courierCode): void
     {
-        $payload = $response->json();
-        $meta = is_array($payload) && is_array($payload['meta'] ?? null) ? $payload['meta'] : [];
-        $message = $meta['message'] ?? null;
+        $counterKey = 'shipping:failures:count';
+        $failures = (int) Cache::get($counterKey, 0) + 1;
+        Cache::put($counterKey, $failures, self::FAILURE_WINDOW_SECONDS);
 
-        return is_string($message) ? $message : null;
+        if ($failures < self::FAILURE_THRESHOLD) {
+            return;
+        }
+
+        $this->notifyAdminsIfNeeded(
+            title: 'Gangguan Berulang pada Layanan Cek Ongkir',
+            body: "Terjadi {$failures} kali kegagalan berturut-turut dalam 10 menit terakhir (kode: {$errorCode}, kurir: {$courierCode}). Periksa log server.",
+            dedupeKey: "shipping:alert:repeated:{$errorCode}",
+            isDanger: true,
+        );
+    }
+
+    private function notifyAdminsIfNeeded(string $title, string $body, string $dedupeKey, bool $isDanger): void
+    {
+        if (! Cache::add($dedupeKey, true, self::ADMIN_ALERT_COOLDOWN_SECONDS)) {
+            return;
+        }
+
+        $admins = User::query()
+            ->where('role', UserRole::Admin)
+            ->get();
+
+        $authorized = $admins->filter(static function (User $user): bool {
+            return $user->hasPermission(PermissionName::ShippingView)
+                || $user->hasPermission(PermissionName::ShippingUpdate);
+        });
+
+        $recipients = $authorized->isNotEmpty() ? $authorized : $admins;
+
+        if ($recipients->isEmpty()) {
+            return;
+        }
+
+        $notification = Notification::make()
+            ->title($title)
+            ->body($body);
+
+        if ($isDanger) {
+            $notification->danger();
+        } else {
+            $notification->warning();
+        }
+
+        $notification->sendToDatabase($recipients);
     }
 
     private function recordError(string $code, string $message): void
