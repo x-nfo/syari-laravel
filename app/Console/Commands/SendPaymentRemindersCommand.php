@@ -5,6 +5,8 @@ namespace App\Console\Commands;
 use App\Enums\OrderState;
 use App\Mail\PaymentReminderMail;
 use App\Models\Order;
+use App\Models\SiteSetting;
+use Carbon\CarbonInterface;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -13,7 +15,7 @@ use Throwable;
 class SendPaymentRemindersCommand extends Command
 {
     protected $signature = 'karima:send-payment-reminders
-        {--hours-before=3 : Send reminder when remaining payment window is at or below this many hours}
+        {--hours-before= : Send reminder when remaining payment window is at or below this many hours (defaults to SiteSetting)}
         {--min-age-minutes=60 : Minimum order age in minutes before sending a reminder}
         {--dry-run : List eligible orders without sending emails or updating timestamps}';
 
@@ -22,9 +24,10 @@ class SendPaymentRemindersCommand extends Command
     public function handle(): int
     {
         $hoursBeforeOption = $this->option('hours-before');
+        $configuredHoursBefore = max(1, SiteSetting::current()->payment_reminder_hours_before ?: 3);
         $hoursBefore = is_numeric($hoursBeforeOption) && (int) $hoursBeforeOption > 0
             ? (int) $hoursBeforeOption
-            : 3;
+            : $configuredHoursBefore;
 
         $minAgeOption = $this->option('min-age-minutes');
         $minAgeMinutes = is_numeric($minAgeOption) && (int) $minAgeOption >= 0
@@ -34,7 +37,6 @@ class SendPaymentRemindersCommand extends Command
         $dryRun = (bool) $this->option('dry-run');
         $now = now();
         $windowEnd = $now->copy()->addHours($hoursBefore);
-        $minPlacedBefore = $now->copy()->subMinutes($minAgeMinutes);
 
         $query = Order::query()
             ->where('state', OrderState::AwaitingPayment)
@@ -42,19 +44,17 @@ class SendPaymentRemindersCommand extends Command
             ->whereNull('payment_reminder_sent_at')
             ->whereNotNull('payment_expires_at')
             ->where('payment_expires_at', '>', $now)
-            ->where('payment_expires_at', '<=', $windowEnd)
-            ->where(static function ($q) use ($minPlacedBefore): void {
-                $q->where('placed_at', '<=', $minPlacedBefore)
-                    ->orWhere(static function ($nested) use ($minPlacedBefore): void {
-                        $nested->whereNull('placed_at')->where('created_at', '<=', $minPlacedBefore);
-                    });
-            });
+            ->where('payment_expires_at', '<=', $windowEnd);
 
         $matchedCount = 0;
         $sentCount = 0;
         $failedCount = 0;
 
         foreach ($query->lazyById(100) as $order) {
+            if (! $this->hasReachedReminderAge($order, $now, $minAgeMinutes)) {
+                continue;
+            }
+
             $matchedCount++;
 
             if ($dryRun) {
@@ -73,6 +73,7 @@ class SendPaymentRemindersCommand extends Command
                     ->where('state', OrderState::AwaitingPayment)
                     ->whereNull('payment_receipt_path')
                     ->whereNull('payment_reminder_sent_at')
+                    ->where('payment_expires_at', '>', now())
                     ->update(['payment_reminder_sent_at' => now()]);
 
                 if ($claimed === 0) {
@@ -119,5 +120,36 @@ class SendPaymentRemindersCommand extends Command
         $this->info("Queued {$sentCount} payment reminder email(s).");
 
         return self::SUCCESS;
+    }
+
+    private function hasReachedReminderAge(Order $order, CarbonInterface $now, int $minAgeMinutes): bool
+    {
+        if ($minAgeMinutes <= 0) {
+            return true;
+        }
+
+        $anchor = $order->placed_at ?? $order->created_at;
+        if ($anchor === null) {
+            return true;
+        }
+
+        $elapsedMinutes = $anchor->diffInMinutes($now, false);
+        if ($elapsedMinutes >= $minAgeMinutes) {
+            return true;
+        }
+
+        $deadline = $order->payment_expires_at;
+        if ($deadline === null) {
+            return false;
+        }
+
+        // Short-lived deadlines (such as 30-minute flash sales) cannot satisfy a 60-minute
+        // minimum age; remind once at least half of their payment window has elapsed.
+        $totalWindowMinutes = $anchor->diffInMinutes($deadline, false);
+        if ($totalWindowMinutes > 0 && $totalWindowMinutes <= $minAgeMinutes) {
+            return $elapsedMinutes >= (int) ceil($totalWindowMinutes / 2);
+        }
+
+        return false;
     }
 }

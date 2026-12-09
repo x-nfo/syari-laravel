@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Storefront;
 
+use App\Enums\OrderState;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Settings\PasswordUpdateRequest;
 use App\Models\Address;
@@ -240,8 +241,10 @@ class AccountController extends Controller
                 'shipping_tracking_number' => $order->shipping_tracking_number,
                 'grand_total' => $order->grand_total,
                 'placed_at' => $order->placed_at?->setTimezone('Asia/Jakarta')->format('d M Y, H:i').' WIB',
-                'payment_expires_at' => $order->state->value === 'awaiting_payment' ? $order->formattedPaymentExpiresAt() : null,
-                'is_payment_expired' => $order->isPaymentExpired(),
+                'payment_expires_at' => $order->state === OrderState::AwaitingPayment ? $order->formattedPaymentExpiresAt($lang) : null,
+                'payment_expires_at_iso' => $order->state === OrderState::AwaitingPayment ? $order->effectivePaymentExpiresAt()?->toIso8601String() : null,
+                'server_now_iso' => now()->toIso8601String(),
+                'is_payment_expired' => $order->isPaymentExpired(graceMinutes: Order::PAYMENT_GRACE_MINUTES),
             ])
             ->all();
 

@@ -114,7 +114,7 @@ class OrderForm
 
                                 $extra = [];
                                 if ($record->state === OrderState::AwaitingPayment && $record->effectivePaymentExpiresAt() !== null) {
-                                    $deadlineLabel = e((string) $record->formattedPaymentExpiresAt());
+                                    $deadlineLabel = e((string) $record->formattedPaymentExpiresAt('id'));
                                     if ($record->isPaymentExpired()) {
                                         $extra[] = "<div style=\"margin-top:6px;color:#b91c1c;\"><strong>Status Batas Bayar:</strong> Melewati jatuh tempo ({$deadlineLabel}) — akan segera dibatalkan otomatis atau perpanjang via tombol di kanan atas.</div>";
                                     } else {

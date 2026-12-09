@@ -124,7 +124,7 @@ class EditOrder extends EditRecord
                         $this->refreshFormData(['payment_expires_at', 'payment_reminder_sent_at']);
 
                         Notification::make()
-                            ->title("Batas bayar #{$order->code} diperpanjang s.d. {$updated->formattedPaymentExpiresAt()}")
+                            ->title("Batas bayar #{$order->code} diperpanjang s.d. {$updated->formattedPaymentExpiresAt('id')}")
                             ->success()
                             ->send();
                     } catch (DomainException $e) {
@@ -171,7 +171,7 @@ class EditOrder extends EditRecord
                         $this->refreshFormData(['state', 'payment_receipt_path', 'payment_rejection_reason', 'payment_expires_at']);
 
                         Notification::make()
-                            ->title("Bukti transfer #{$order->code} ditolak — batas unggah ulang s.d. {$updated->formattedPaymentExpiresAt()}")
+                            ->title("Bukti transfer #{$order->code} ditolak — batas unggah ulang s.d. {$updated->formattedPaymentExpiresAt('id')}")
                             ->warning()
                             ->send();
                     } catch (DomainException $e) {

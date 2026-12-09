@@ -38,6 +38,7 @@ use Spatie\Activitylog\Support\LogOptions;
  * @property string $bank_account_number
  * @property string $bank_account_holder
  * @property int $payment_expiry_hours
+ * @property int $payment_reminder_hours_before
  * @property string|null $payment_instructions_id
  * @property string|null $payment_instructions_en
  * @property bool $tax_enabled
@@ -89,6 +90,7 @@ use Spatie\Activitylog\Support\LogOptions;
     'bank_account_number',
     'bank_account_holder',
     'payment_expiry_hours',
+    'payment_reminder_hours_before',
     'payment_instructions_id',
     'payment_instructions_en',
     'tax_enabled',
@@ -119,7 +121,7 @@ class SiteSetting extends Model
 {
     use LogsActivity;
 
-    public const string CACHE_KEY = 'site_settings:current:v6';
+    public const string CACHE_KEY = 'site_settings:current:v7';
 
     public const string FAVICON_FALLBACK_DIRECTORY = 'images/favicon';
 
@@ -138,6 +140,10 @@ class SiteSetting extends Model
 
             if ($setting->payment_expiry_hours < 1) {
                 $setting->payment_expiry_hours = 24;
+            }
+
+            if ($setting->payment_reminder_hours_before < 1) {
+                $setting->payment_reminder_hours_before = 3;
             }
 
             $setting->tax_name = trim((string) ($setting->tax_name ?: 'PPN'));
@@ -174,6 +180,7 @@ class SiteSetting extends Model
                 'bank_account_number' => (string) config('services.karima.bank_account_number', '7106130177'),
                 'bank_account_holder' => (string) config('services.karima.bank_account_holder', 'Karina Purbasari'),
                 'payment_expiry_hours' => 24,
+                'payment_reminder_hours_before' => 3,
                 'tax_enabled' => false,
                 'tax_name' => 'PPN',
                 'tax_rate' => 11.00,
@@ -257,6 +264,7 @@ class SiteSetting extends Model
         self::$memoizedAssets = [];
 
         Cache::forget(self::CACHE_KEY);
+        Cache::forget('site_settings:current:v6');
         Cache::forget('site_settings:current:v5');
         Cache::forget('site_settings:current:v4');
         Cache::forget('site_settings:current:v3');
@@ -540,6 +548,7 @@ class SiteSetting extends Model
                 'bank_account_number',
                 'bank_account_holder',
                 'payment_expiry_hours',
+                'payment_reminder_hours_before',
                 'tax_enabled',
                 'tax_name',
                 'tax_rate',
@@ -567,6 +576,7 @@ class SiteSetting extends Model
             'under_construction' => 'boolean',
             'countdown_date' => 'datetime',
             'payment_expiry_hours' => 'integer',
+            'payment_reminder_hours_before' => 'integer',
             'tax_enabled' => 'boolean',
             'tax_rate' => 'float',
             'tax_inclusive' => 'boolean',
