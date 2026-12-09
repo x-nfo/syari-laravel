@@ -25,6 +25,8 @@
     $pixelId = $siteSetting?->meta_pixel_id;
     $validGaId = is_string($gaId) && preg_match('/^G-[A-Z0-9]+$/i', $gaId) === 1 ? $gaId : null;
     $validPixelId = is_string($pixelId) && preg_match('/^\d{5,20}$/', $pixelId) === 1 ? $pixelId : null;
+    // Order codes in the URL are bearer secrets: never send them to analytics.
+    $hideAnalytics = request()->routeIs('storefront.checkout.confirmation', 'storefront.checkout.success', 'storefront.track-order');
 @endphp
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" @class(['dark' => ($appearance ?? 'system') == 'dark'])>
@@ -89,7 +91,7 @@
 
         @fonts
 
-        @if ($validGaId)
+        @if ($validGaId && ! $hideAnalytics)
             <script async src="https://www.googletagmanager.com/gtag/js?id={{ urlencode($validGaId) }}"></script>
             <script>
                 window.dataLayer = window.dataLayer || [];
@@ -99,7 +101,7 @@
             </script>
         @endif
 
-        @if ($validPixelId)
+        @if ($validPixelId && ! $hideAnalytics)
             <script>
                 !function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?
                 n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;

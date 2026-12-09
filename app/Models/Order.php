@@ -121,6 +121,13 @@ class Order extends Model
      */
     public const int PAYMENT_GRACE_MINUTES = 5;
 
+    /**
+     * Email written by the legacy Vendure ETL for orders whose customer did not
+     * map to a user. It is public, so it can never act as the second factor on
+     * the guest tracking form.
+     */
+    public const string LEGACY_PLACEHOLDER_EMAIL = 'legacy@karimasyari.com';
+
     /** @var array<string, mixed> */
     protected $attributes = [
         'state' => 'awaiting_payment',
