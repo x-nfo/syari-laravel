@@ -35,6 +35,10 @@ yarn-error.log
 /.agents
 /.amp
 /.claude
+DEPLOYMENT_AND_CUTOVER.md
+MIGRATION_PLAN_VENDURE.md
+UPDATE_FROM_GITHUB_CPANEL.md
+VERIFICATION_HARNESS.md
 /.codex
 /.cursor
 /.factory
