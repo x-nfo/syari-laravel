@@ -99,9 +99,6 @@ test('finance role enforces least-privilege access across resources, actions, wi
     $this->get('/admin/roles')->assertForbidden();
     $this->get('/admin/users')->assertForbidden();
 
-    // Horizon gate denied for finance
-    expect(Gate::forUser($finance)->allows('viewHorizon'))->toBeFalse();
-
     // Dashboard widget shows Revenue stat for finance
     expect(KarimaStatsOverview::canView())->toBeTrue();
     Livewire::test(KarimaStatsOverview::class)

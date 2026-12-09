@@ -15,7 +15,6 @@ class RolePolicy
         PermissionName::RolesCreate->value,
         PermissionName::RolesUpdate->value,
         PermissionName::RolesDelete->value,
-        PermissionName::HorizonView->value,
     ];
 
     public function viewAny(User $user): bool

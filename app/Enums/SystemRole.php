@@ -28,7 +28,7 @@ enum SystemRole: string
     public function description(): string
     {
         return match ($this) {
-            self::SuperAdmin => 'Akses penuh ke seluruh sistem, termasuk pengaturan RBAC, pengguna, dan monitoring Horizon.',
+            self::SuperAdmin => 'Akses penuh ke seluruh sistem, termasuk pengaturan RBAC, pengguna, dan audit aktivitas.',
             self::StoreManager => 'Mengelola seluruh operasional toko, penjualan, katalog, stok, konten, dan laporan tanpa mengubah konfigurasi RBAC.',
             self::OrderFulfillment => 'Memproses pesanan terbayar, menginput nomor resi pengiriman, menyelesaikan pengiriman, dan memantau stok.',
             self::Finance => 'Memverifikasi bukti transfer, menolak bukti tidak valid, menandai refund, melihat omzet, dan mengekspor laporan pesanan.',

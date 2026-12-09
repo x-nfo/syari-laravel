@@ -85,7 +85,7 @@ class ListProducts extends ListRecords
                         ->label('Sertakan varian nonaktif')
                         ->default(true),
                     Toggle::make('run_async')
-                        ->label('Jalankan di latar belakang (Horizon Queue)')
+                        ->label('Jalankan di latar belakang (Background Queue)')
                         ->helperText('Otomatis aktif jika estimasi data lebih dari '.ProductExportService::SYNC_VARIANT_THRESHOLD.' varian.')
                         ->default(false),
                 ])
