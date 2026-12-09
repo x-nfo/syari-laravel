@@ -1,6 +1,11 @@
 import { Head, router, useForm, usePage } from '@inertiajs/react';
 import { AlertCircle, Check, Tag, Truck, X } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { toast } from 'sonner';
+import {
+    ShippingStatusAlert,
+    type ShippingQuoteStatus,
+} from '@/components/storefront/shipping-status-alert';
 import {
     formatIdr,
     formatTaxRate,
@@ -86,10 +91,13 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
         [],
     );
     const [loadingShipping, setLoadingShipping] = useState(false);
+    const [shippingStatus, setShippingStatus] =
+        useState<ShippingQuoteStatus>('idle');
     const [shippingError, setShippingError] = useState<string | null>(null);
     const [couponInput, setCouponInput] = useState(cart.coupon_code ?? '');
     const [applyingCoupon, setApplyingCoupon] = useState(false);
     const destDebounceRef = useRef<number | null>(null);
+    const costDebounceRef = useRef<number | null>(null);
     const destAbortRef = useRef<AbortController | null>(null);
     const costAbortRef = useRef<AbortController | null>(null);
     const shippingSectionRef = useRef<HTMLElement | null>(null);
@@ -137,6 +145,7 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
         setLoadingShipping(false);
         setShippingOptions([]);
         setShippingError(null);
+        setShippingStatus('idle');
         form.clearErrors(
             'rajaongkir_destination_id',
             'shipping_courier',
@@ -159,19 +168,31 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
         prevWeightRef.current = summary.total_weight;
         const destinationId = Number(form.data.rajaongkir_destination_id);
         resetShippingSelection();
-        if (destinationId > 0) {
-            void fetchShippingOptions(destinationId);
+        if (costDebounceRef.current !== null) {
+            window.clearTimeout(costDebounceRef.current);
+            costDebounceRef.current = null;
         }
+        if (destinationId > 0) {
+            costDebounceRef.current = window.setTimeout(() => {
+                void fetchShippingOptions(destinationId);
+            }, 400);
+        }
+
+        return () => {
+            if (costDebounceRef.current !== null) {
+                window.clearTimeout(costDebounceRef.current);
+            }
+        };
     }, [summary.total_weight]);
 
-    function formatRajaOngkirError(
+    function formatShippingError(
         errorCode: string | undefined,
         fallbackMessage?: string,
     ): string {
         if (errorCode === 'rate_limited') {
             return locale === 'en'
-                ? 'RajaOngkir daily quota has been reached, so shipping rates cannot be loaded right now. Please try again later or contact us via WhatsApp to confirm your order.'
-                : 'Kuota harian RajaOngkir telah tercapai, sehingga tarif ongkir tidak dapat dimuat saat ini. Silakan coba lagi nanti atau hubungi kami via WhatsApp untuk konfirmasi pesanan Anda.';
+                ? 'Shipping rate service is currently busy. Please try again shortly or contact our admin to confirm shipping manually.'
+                : 'Layanan cek ongkos kirim sedang padat. Silakan coba beberapa saat lagi atau hubungi admin untuk konfirmasi ongkir manual.';
         }
 
         if (fallbackMessage) {
@@ -179,8 +200,8 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
         }
 
         return locale === 'en'
-            ? 'Unable to load RajaOngkir data right now. Please try again shortly.'
-            : 'Gagal memuat data RajaOngkir saat ini. Silakan coba beberapa saat lagi.';
+            ? 'Unable to load shipping rates right now. Please try again shortly or contact admin.'
+            : 'Layanan cek ongkos kirim sedang mengalami gangguan sementara. Silakan coba lagi atau hubungi admin.';
     }
 
     function searchDestinations(keyword: string) {
@@ -244,7 +265,7 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
                 if (!res.ok || json.error_code) {
                     setDestinations([]);
                     setDestError(
-                        formatRajaOngkirError(json.error_code, json.message),
+                        formatShippingError(json.error_code, json.message),
                     );
                 } else {
                     setDestinations(json.data ?? []);
@@ -259,7 +280,7 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
                 }
                 setDestinations([]);
                 setHasSearchedDest(true);
-                setDestError(formatRajaOngkirError(undefined));
+                setDestError(formatShippingError(undefined));
             } finally {
                 if (destAbortRef.current === controller) {
                     setLoadingDestinations(false);
@@ -292,9 +313,40 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
     }
 
     async function fetchShippingOptions(destinationId: number) {
+        if (!destinationId || destinationId <= 0) {
+            setShippingOptions([]);
+            setShippingStatus('error');
+            const msg =
+                locale === 'en'
+                    ? 'Please select your shipping district or city first.'
+                    : 'Kota atau kecamatan tujuan pengiriman belum dipilih.';
+            setShippingError(msg);
+            toast.warning(msg);
+            return;
+        }
+
+        if (!summary.total_weight || summary.total_weight <= 0) {
+            setShippingOptions([]);
+            setShippingStatus('error');
+            const msg =
+                locale === 'en'
+                    ? 'Cart shipping weight is invalid. Please check your cart items.'
+                    : 'Berat keranjang belanja tidak valid atau bernilai nol.';
+            setShippingError(msg);
+            toast.error(msg);
+            return;
+        }
+
+        costAbortRef.current?.abort();
         const controller = new AbortController();
         costAbortRef.current = controller;
+        const timeoutId = window.setTimeout(() => {
+            controller.abort(new DOMException('Request timeout', 'TimeoutError'));
+        }, 5500);
+
         setLoadingShipping(true);
+        setShippingStatus('loading');
+        setShippingError(null);
         try {
             const csrf =
                 document.querySelector<HTMLMetaElement>(
@@ -314,6 +366,7 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
                 }),
             });
             const json = (await res.json()) as {
+                status?: 'ok' | 'stale_fallback' | 'empty' | 'error';
                 options?: ShippingOption[];
                 error_code?: string;
                 message?: string;
@@ -323,24 +376,71 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
                 return;
             }
 
-            if (!res.ok || json.error_code) {
+            if (!res.ok || json.status === 'error' || json.error_code) {
                 setShippingOptions([]);
-                setShippingError(
-                    formatRajaOngkirError(json.error_code, json.message),
+                setShippingStatus('error');
+                const errMsg = formatShippingError(
+                    json.error_code,
+                    json.message,
                 );
-            } else {
-                setShippingOptions(json.options ?? []);
-            }
-        } catch (err) {
-            if (err instanceof DOMException && err.name === 'AbortError') {
+                setShippingError(errMsg);
+                toast.error(errMsg);
                 return;
             }
+
+            const nextOptions = json.options ?? [];
+            setShippingOptions(nextOptions);
+
+            if (json.status === 'empty' || nextOptions.length === 0) {
+                setShippingStatus('empty');
+                const emptyMsg =
+                    json.message ??
+                    (locale === 'en'
+                        ? 'No courier services are available for this route. Please try another area or contact admin.'
+                        : 'Tidak ada layanan kurir yang tersedia untuk rute tujuan ini. Silakan pilih kecamatan lain atau hubungi admin.');
+                setShippingError(emptyMsg);
+                toast.warning(emptyMsg);
+                return;
+            }
+
+            if (json.status === 'stale_fallback') {
+                setShippingStatus('stale_fallback');
+                const staleMsg =
+                    json.message ??
+                    (locale === 'en'
+                        ? 'Showing cached shipping rates while the courier service is busy.'
+                        : 'Tarif pengiriman ditampilkan dari data cadangan sementara karena layanan ekspedisi sedang sibuk.');
+                setShippingError(staleMsg);
+                toast.warning(staleMsg);
+                return;
+            }
+
+            setShippingStatus('ok');
+            setShippingError(null);
+            toast.success(
+                locale === 'en'
+                    ? 'Shipping rates updated.'
+                    : 'Tarif ongkos kirim berhasil diperbarui.',
+            );
+        } catch (err) {
             if (costAbortRef.current !== controller) {
                 return;
             }
+            if (err instanceof DOMException && err.name === 'AbortError') {
+                return;
+            }
             setShippingOptions([]);
-            setShippingError(formatRajaOngkirError(undefined));
+            setShippingStatus('error');
+            const timeoutOrNetMsg =
+                err instanceof DOMException && err.name === 'TimeoutError'
+                    ? locale === 'en'
+                        ? 'Shipping rate request timed out. Please try again or contact admin for manual calculation.'
+                        : 'Waktu pengecekan ongkos kirim habis. Silakan coba lagi atau hubungi admin untuk perhitungan manual.'
+                    : formatShippingError(undefined);
+            setShippingError(timeoutOrNetMsg);
+            toast.error(timeoutOrNetMsg);
         } finally {
+            window.clearTimeout(timeoutId);
             if (costAbortRef.current === controller) {
                 setLoadingShipping(false);
             }
@@ -747,19 +847,18 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
                                     </p>
                                 )}
 
-                            {loadingShipping && (
-                                <p className="mt-3 text-xs font-medium text-karima-ink/70 dark:text-karima-base/70">
-                                    {locale === 'en'
-                                        ? 'Calculating shipping rates...'
-                                        : 'Menghitung ongkos kirim...'}
-                                </p>
-                            )}
-
-                            {shippingError && (
-                                <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
-                                    {shippingError}
-                                </div>
-                            )}
+                            <ShippingStatusAlert
+                                status={shippingStatus}
+                                message={shippingError}
+                                locale={locale}
+                                whatsappUrl={siteSettings.whatsapp_url}
+                                onRetry={() => {
+                                    const destId = Number(
+                                        form.data.rajaongkir_destination_id,
+                                    );
+                                    void fetchShippingOptions(destId);
+                                }}
+                            />
 
                             {shippingOptions.length > 0 && (
                                 <div

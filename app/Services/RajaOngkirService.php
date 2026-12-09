@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Data\ShippingQuoteResult;
 use App\Models\Cart;
 use App\Models\SiteSetting;
 use Illuminate\Http\Client\ConnectionException;
@@ -145,7 +146,8 @@ class RajaOngkirService
 
         $apiKey = $this->apiKey();
         if ($apiKey === '') {
-            $this->recordError('missing_api_key', 'RajaOngkir API key belum dikonfigurasi.');
+            Log::error('RajaOngkirService searchDestinations missing API key');
+            $this->recordError('missing_api_key', 'Layanan pencarian wilayah pengiriman belum tersedia saat ini.');
 
             return [];
         }
@@ -162,16 +164,40 @@ class RajaOngkirService
 
         try {
             $response = Http::withHeaders(['key' => $apiKey])
-                ->timeout(8)
-                ->retry(2, 300, when: self::shouldRetry(...), throw: false)
+                ->connectTimeout(3)
+                ->timeout(5)
+                ->retry(1, 250, when: self::shouldRetry(...), throw: false)
                 ->get($this->baseUrl().'/destination/domestic-destination', [
                     'search' => trim($search),
                     'limit' => $normalizedLimit,
                     'offset' => $normalizedOffset,
                 ]);
         } catch (ConnectionException $e) {
-            $this->recordError('connection_error', 'Tidak dapat terhubung ke layanan RajaOngkir.');
-            Log::warning('RajaOngkir searchDestinations connection error', ['message' => $e->getMessage()]);
+            $this->recordError('connection_error', 'Layanan pencarian wilayah pengiriman sedang lambat merespons. Silakan coba lagi.');
+            Log::error('RajaOngkirService searchDestinations connection error', [
+                'search' => $normalizedSearch,
+                'exception' => $e::class,
+                'message' => $e->getMessage(),
+            ]);
+
+            return [];
+        } catch (RequestException $e) {
+            $this->recordError('api_error', 'Gagal memuat daftar wilayah pengiriman. Silakan coba beberapa saat lagi.');
+            Log::error('RajaOngkirService searchDestinations request error', [
+                'search' => $normalizedSearch,
+                'http_status' => $e->response->status(),
+                'body' => $e->response->body(),
+                'message' => $e->getMessage(),
+            ]);
+
+            return [];
+        } catch (Throwable $e) {
+            $this->recordError('api_error', 'Gagal memuat daftar wilayah pengiriman. Silakan coba beberapa saat lagi.');
+            Log::error('RajaOngkirService searchDestinations unexpected error', [
+                'search' => $normalizedSearch,
+                'exception' => $e::class,
+                'message' => $e->getMessage(),
+            ]);
 
             return [];
         }
@@ -199,7 +225,8 @@ class RajaOngkirService
 
         $apiKey = $this->apiKey();
         if ($apiKey === '') {
-            $this->recordError('missing_api_key', 'RajaOngkir API key belum dikonfigurasi.');
+            Log::error('RajaOngkirService calculateCost missing API key');
+            $this->recordError('missing_api_key', 'Layanan perhitungan ongkos kirim belum tersedia saat ini.');
 
             return [];
         }
@@ -276,6 +303,148 @@ class RajaOngkirService
     }
 
     /**
+     * Calculate shipping options with explicit status (ok, stale_fallback, empty, error) and sanitized user message.
+     */
+    public function quoteAllCouriers(int $destination, int $weightGrams, ?int $origin = null): ShippingQuoteResult
+    {
+        $this->clearLastError();
+
+        $originId = $origin ?? (int) config('services.rajaongkir.origin_id', 0);
+        if ($originId <= 0) {
+            return new ShippingQuoteResult(
+                status: ShippingQuoteResult::STATUS_ERROR,
+                options: [],
+                weightGrams: $weightGrams,
+                userMessage: 'Lokasi asal pengiriman belum dikonfigurasi. Silakan hubungi admin.',
+                errorCode: 'invalid_origin',
+            );
+        }
+
+        if ($destination <= 0) {
+            return new ShippingQuoteResult(
+                status: ShippingQuoteResult::STATUS_ERROR,
+                options: [],
+                weightGrams: $weightGrams,
+                userMessage: 'Kota atau kecamatan tujuan pengiriman wajib dipilih.',
+                errorCode: 'invalid_destination',
+            );
+        }
+
+        if ($weightGrams <= 0) {
+            return new ShippingQuoteResult(
+                status: ShippingQuoteResult::STATUS_ERROR,
+                options: [],
+                weightGrams: 0,
+                userMessage: 'Berat keranjang belanja tidak valid untuk perhitungan ongkos kirim.',
+                errorCode: 'invalid_weight',
+            );
+        }
+
+        $couriers = $this->activeCouriers();
+        if ($couriers === []) {
+            return new ShippingQuoteResult(
+                status: ShippingQuoteResult::STATUS_EMPTY,
+                options: [],
+                weightGrams: $weightGrams,
+                userMessage: 'Belum ada layanan kurir yang tersedia saat ini. Silakan hubungi admin.',
+                errorCode: 'no_active_couriers',
+            );
+        }
+
+        $options = [];
+        $usedStale = false;
+        $firstErrorCode = null;
+        $firstErrorMessage = null;
+
+        foreach ($couriers as $courier) {
+            $courierCode = strtolower(trim($courier));
+            if ($courierCode === '') {
+                continue;
+            }
+
+            $rows = $this->shippingRateService->getRates(
+                (string) $originId,
+                (string) $destination,
+                $weightGrams,
+                $courierCode,
+            );
+
+            if ($this->shippingRateService->usedStaleFallback()) {
+                $usedStale = true;
+            }
+
+            $courierErrorCode = $this->shippingRateService->lastErrorCode();
+            if ($courierErrorCode !== null && $firstErrorCode === null) {
+                $firstErrorCode = $courierErrorCode;
+                $firstErrorMessage = $this->shippingRateService->lastErrorMessage();
+            }
+
+            if (in_array($courierErrorCode, ['rate_limited', 'unauthorized', 'service_unconfigured'], true)) {
+                break;
+            }
+
+            foreach ($rows as $row) {
+                $service = (string) ($row['service'] ?? '');
+                $cost = (int) ($row['cost'] ?? 0);
+
+                if ($service === '' || $cost <= 0) {
+                    continue;
+                }
+
+                $id = strtolower(preg_replace('/\s+/', '-', "{$courierCode}-{$service}") ?? "{$courierCode}-{$service}");
+
+                $options[] = [
+                    'id' => $id,
+                    'courier_code' => $courierCode,
+                    'courier_name' => self::COURIER_NAMES[$courierCode] ?? (string) ($row['name'] ?? strtoupper($courierCode)),
+                    'service' => $service,
+                    'description' => (string) ($row['description'] ?? ''),
+                    'cost' => $cost,
+                    'etd' => (string) ($row['etd'] ?? ''),
+                ];
+            }
+        }
+
+        usort($options, static fn (array $a, array $b): int => $a['cost'] <=> $b['cost']);
+
+        if ($options !== []) {
+            if ($usedStale) {
+                return new ShippingQuoteResult(
+                    status: ShippingQuoteResult::STATUS_STALE_FALLBACK,
+                    options: $options,
+                    weightGrams: $weightGrams,
+                    userMessage: 'Tarif pengiriman ditampilkan dari data cadangan sementara karena layanan ekspedisi sedang sibuk.',
+                );
+            }
+
+            return new ShippingQuoteResult(
+                status: ShippingQuoteResult::STATUS_OK,
+                options: $options,
+                weightGrams: $weightGrams,
+            );
+        }
+
+        if ($firstErrorCode !== null) {
+            $this->recordError($firstErrorCode, (string) $firstErrorMessage);
+
+            return new ShippingQuoteResult(
+                status: ShippingQuoteResult::STATUS_ERROR,
+                options: [],
+                weightGrams: $weightGrams,
+                userMessage: (string) $firstErrorMessage,
+                errorCode: $firstErrorCode,
+            );
+        }
+
+        return new ShippingQuoteResult(
+            status: ShippingQuoteResult::STATUS_EMPTY,
+            options: [],
+            weightGrams: $weightGrams,
+            userMessage: 'Tidak ada layanan kurir yang tersedia untuk rute tujuan ini. Silakan pilih kecamatan lain atau hubungi admin.',
+        );
+    }
+
+    /**
      * Resolve a single authoritative shipping option for the given cart destination and weight.
      *
      * @return array{id: string, courier_code: string, courier_name: string, service: string, description: string, cost: int, etd: string}|null
@@ -327,26 +496,30 @@ class RajaOngkirService
             };
 
             $friendlyMessage = match ($errorCode) {
-                'rate_limited' => 'Kuota harian API RajaOngkir telah tercapai. Silakan coba lagi nanti.',
-                'unauthorized' => 'API key RajaOngkir tidak valid atau tidak memiliki akses.',
-                default => 'Layanan RajaOngkir sedang mengalami gangguan.',
+                'rate_limited' => 'Layanan pencarian wilayah pengiriman sedang padat. Silakan coba beberapa saat lagi.',
+                'unauthorized' => 'Layanan pencarian wilayah pengiriman sedang mengalami gangguan sementara.',
+                default => 'Layanan pencarian wilayah pengiriman sedang mengalami gangguan sementara.',
             };
 
             $this->recordError($errorCode, $friendlyMessage);
 
-            Log::warning("RajaOngkir {$operation} failed", [
+            Log::error("Shipping destination {$operation} failed", [
                 ...$context,
                 'http_status' => $status,
                 'error_code' => $errorCode,
                 'api_message' => $metaMessage,
+                'response_body' => $response->body(),
             ]);
 
             return null;
         }
 
         if (! is_array($payload)) {
-            $this->recordError('api_error', 'Respons RajaOngkir tidak valid.');
-            Log::warning("RajaOngkir {$operation} returned non-JSON payload", $context);
+            $this->recordError('api_error', 'Gagal memuat daftar wilayah pengiriman. Silakan coba lagi.');
+            Log::error("Shipping destination {$operation} returned non-JSON payload", [
+                ...$context,
+                'response_body' => $response->body(),
+            ]);
 
             return null;
         }
@@ -355,8 +528,8 @@ class RajaOngkirService
         $data = $payload['data'] ?? null;
 
         if ($metaStatus !== 'success') {
-            $this->recordError('api_error', $metaMessage ?? 'Permintaan ke RajaOngkir gagal.');
-            Log::warning("RajaOngkir {$operation} returned error meta status", [
+            $this->recordError('api_error', 'Gagal memuat daftar wilayah pengiriman. Silakan coba lagi.');
+            Log::error("Shipping destination {$operation} returned error meta status", [
                 ...$context,
                 'meta_status' => $metaStatus,
                 'api_message' => $metaMessage,
