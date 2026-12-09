@@ -6,17 +6,12 @@ const ACTIVE_POLLING_STATES = new Set([
     'awaiting_payment',
     'payment_submitted',
     'verifying_payment',
-]);
-
-const FINAL_STATES = new Set([
     'paid',
     'processing',
     'shipped',
-    'delivered',
-    'cancelled',
-    'refunded',
-    'expired',
 ]);
+
+const TERMINAL_STATES = new Set(['delivered', 'refunded', 'expired']);
 
 const DEFAULT_INTERVAL_MS = 15_000;
 const DEFAULT_MAX_DURATION_MS = 25 * 60 * 1000;
@@ -41,6 +36,7 @@ export interface UseLiveOrderStatusOptions {
     stateLabel: string;
     isPaymentExpired: boolean;
     paymentRejectionReason: string | null;
+    needsRefund?: boolean;
     isBusy?: boolean;
     intervalMs?: number;
     maxDurationMs?: number;
@@ -68,11 +64,11 @@ function resolveChangeKind(
         return 'rejected';
     }
 
-    if (['paid', 'processing', 'shipped', 'delivered'].includes(state)) {
+    if (state === 'paid') {
         return 'verified';
     }
 
-    if (['cancelled', 'refunded'].includes(state)) {
+    if (state === 'cancelled') {
         return 'cancelled';
     }
 
@@ -85,14 +81,17 @@ export function useLiveOrderStatus({
     stateLabel,
     isPaymentExpired,
     paymentRejectionReason,
+    needsRefund = false,
     isBusy = false,
     intervalMs = DEFAULT_INTERVAL_MS,
     maxDurationMs = DEFAULT_MAX_DURATION_MS,
 }: UseLiveOrderStatusOptions): UseLiveOrderStatusReturn {
-    const hasRejectionReason = Boolean(paymentRejectionReason);
+    const hasRejectionReason =
+        state === 'awaiting_payment' && Boolean(paymentRejectionReason);
+    const isAwaitingRefund = state === 'cancelled' && needsRefund;
     const shouldPoll =
-        ACTIVE_POLLING_STATES.has(state) &&
-        !FINAL_STATES.has(state) &&
+        (ACTIVE_POLLING_STATES.has(state) || isAwaitingRefund) &&
+        !TERMINAL_STATES.has(state) &&
         !isPaymentExpired &&
         !hasRejectionReason;
 

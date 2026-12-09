@@ -218,6 +218,7 @@ export default function CheckoutConfirmation({
         stateLabel: order.state_label,
         isPaymentExpired: Boolean(order.is_payment_expired),
         paymentRejectionReason: order.payment_rejection_reason,
+        needsRefund: order.needs_refund,
         isBusy: receiptForm.processing || cancelForm.processing,
     });
     const isCancelledOrRefunded = ['cancelled', 'refunded'].includes(
@@ -496,9 +497,13 @@ export default function CheckoutConfirmation({
                                     className="h-2 w-2 animate-pulse rounded-full bg-emerald-500"
                                 />
                                 <span>
-                                    {locale === 'en'
-                                        ? 'Monitoring payment status...'
-                                        : 'Memantau status pembayaran...'}
+                                    {isPaymentPending
+                                        ? locale === 'en'
+                                            ? 'Monitoring payment status...'
+                                            : 'Memantau status pembayaran...'
+                                        : locale === 'en'
+                                          ? 'Monitoring order status...'
+                                          : 'Memantau status pesanan...'}
                                 </span>
                             </div>
                         )}
