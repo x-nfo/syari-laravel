@@ -341,7 +341,9 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
         const controller = new AbortController();
         costAbortRef.current = controller;
         const timeoutId = window.setTimeout(() => {
-            controller.abort(new DOMException('Request timeout', 'TimeoutError'));
+            controller.abort(
+                new DOMException('Request timeout', 'TimeoutError'),
+            );
         }, 5500);
 
         setLoadingShipping(true);
