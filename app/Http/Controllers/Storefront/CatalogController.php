@@ -149,10 +149,7 @@ class CatalogController extends Controller
             return in_array($code, ['material', 'bahan', 'fabric'], true);
         });
 
-        $sizeGuidePage = Page::query()
-            ->where('slug', 'size-guide')
-            ->where('is_published', true)
-            ->first();
+        $sizeGuidePage = Page::findPublishedCached('size-guide');
 
         $sizeGuide = $this->sizeGuideResolver->presentationForProduct($product);
 
@@ -182,8 +179,8 @@ class CatalogController extends Controller
                 'weight' => $product->weight,
                 'material' => $materialFacet !== null ? (string) $materialFacet->getTranslation('name', $lang) : null,
                 'size_guide' => $sizeGuide,
-                'size_guide_html' => $sizeGuide === null && $sizeGuidePage?->body !== null && $sizeGuidePage->body !== ''
-                    ? Str::sanitizeHtml($sizeGuidePage->body)
+                'size_guide_html' => $sizeGuide === null && $sizeGuidePage !== null && $sizeGuidePage['body'] !== ''
+                    ? Str::sanitizeHtml($sizeGuidePage['body'])
                     : null,
                 'wishlisted_variant_ids' => $wishlistedVariantIds,
                 'cart_items' => $cartItems,

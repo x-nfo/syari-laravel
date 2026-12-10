@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Storefront;
 use App\Http\Controllers\Controller;
 use App\Models\Article;
 use App\Models\Collection;
+use App\Models\Page;
 use App\Models\Product;
 use Illuminate\Http\Response;
 use Spatie\Sitemap\Sitemap;
@@ -17,10 +18,29 @@ class SitemapController extends Controller
         $sitemap = Sitemap::create();
         $baseUrl = rtrim((string) config('app.url', 'https://karimasyari.com'), '/');
 
+        $staticPaths = ['', '/about', '/contact', '/faq', '/shipping', '/returns', '/size-guide', '/how-to-buy', '/blog', '/highlights', '/privacy'];
+        $publishedPages = Page::query()
+            ->where('is_published', true)
+            ->select(['slug', 'updated_at'])
+            ->get();
+
         foreach (['id', 'en'] as $lang) {
-            foreach (['', '/about', '/contact', '/faq', '/shipping', '/returns', '/size-guide', '/how-to-buy', '/blog', '/highlights', '/privacy'] as $path) {
+            foreach ($staticPaths as $path) {
                 $sitemap->add(Url::create("{$baseUrl}/{$lang}{$path}"));
             }
+
+            $publishedPages->each(static function (Page $page) use ($sitemap, $baseUrl, $lang, $staticPaths): void {
+                $path = "/{$page->slug}";
+                if (in_array($path, $staticPaths, true)) {
+                    return;
+                }
+
+                $url = Url::create("{$baseUrl}/{$lang}{$path}");
+                if ($page->updated_at !== null) {
+                    $url->setLastModificationDate($page->updated_at);
+                }
+                $sitemap->add($url);
+            });
 
             Collection::query()
                 ->where('is_active', true)
