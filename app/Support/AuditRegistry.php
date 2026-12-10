@@ -8,6 +8,7 @@ use App\Models\Article;
 use App\Models\Asset;
 use App\Models\Collection;
 use App\Models\ColorSwatch;
+use App\Models\FeaturedCollection;
 use App\Models\HeroBanner;
 use App\Models\NewsletterSubscription;
 use App\Models\Order;
@@ -63,6 +64,7 @@ final class AuditRegistry
         Article::class => ['log' => 'content', 'label' => 'Artikel', 'title' => 'title'],
         Page::class => ['log' => 'content', 'label' => 'Halaman', 'title' => 'title'],
         HeroBanner::class => ['log' => 'content', 'label' => 'Hero Banner', 'title' => 'headline'],
+        FeaturedCollection::class => ['log' => 'content', 'label' => 'Koleksi Pilihan', 'title' => 'id'],
         PromoBanner::class => ['log' => 'content', 'label' => 'Promo Banner', 'title' => 'title'],
         PopupBanner::class => ['log' => 'content', 'label' => 'Popup Banner', 'title' => 'title'],
         ProductReview::class => ['log' => 'customers', 'label' => 'Ulasan Produk', 'title' => 'summary'],

@@ -102,6 +102,11 @@ enum PermissionName: string
     case PopupBannersUpdate = 'popup_banners.update';
     case PopupBannersDelete = 'popup_banners.delete';
 
+    case FeaturedCollectionsView = 'featured_collections.view';
+    case FeaturedCollectionsCreate = 'featured_collections.create';
+    case FeaturedCollectionsUpdate = 'featured_collections.update';
+    case FeaturedCollectionsDelete = 'featured_collections.delete';
+
     // Settings & Shipping
     case SettingsView = 'settings.view';
     case SettingsUpdate = 'settings.update';
@@ -213,6 +218,11 @@ enum PermissionName: string
             self::PopupBannersUpdate => 'Ubah Popup Banner',
             self::PopupBannersDelete => 'Hapus Popup Banner',
 
+            self::FeaturedCollectionsView => 'Lihat Koleksi Pilihan',
+            self::FeaturedCollectionsCreate => 'Tambah Koleksi Pilihan',
+            self::FeaturedCollectionsUpdate => 'Ubah Koleksi Pilihan',
+            self::FeaturedCollectionsDelete => 'Hapus Koleksi Pilihan',
+
             self::SettingsView => 'Lihat Pengaturan Toko',
             self::SettingsUpdate => 'Ubah Pengaturan Toko',
             self::ShippingView => 'Lihat Pengiriman (RajaOngkir)',
@@ -312,7 +322,11 @@ enum PermissionName: string
             self::PopupBannersView,
             self::PopupBannersCreate,
             self::PopupBannersUpdate,
-            self::PopupBannersDelete => 'Tampilan & Konten',
+            self::PopupBannersDelete,
+            self::FeaturedCollectionsView,
+            self::FeaturedCollectionsCreate,
+            self::FeaturedCollectionsUpdate,
+            self::FeaturedCollectionsDelete => 'Tampilan & Konten',
 
             self::SettingsView,
             self::SettingsUpdate,
