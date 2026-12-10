@@ -11,6 +11,7 @@ use App\Models\CatalogTransfer;
 use App\Models\Collection;
 use App\Models\ColorSwatch;
 use App\Models\Customer;
+use App\Models\FeaturedCollection;
 use App\Models\HeroBanner;
 use App\Models\NewsletterSubscription;
 use App\Models\Order;
@@ -32,6 +33,7 @@ use App\Policies\AssetPolicy;
 use App\Policies\CatalogTransferPolicy;
 use App\Policies\CollectionPolicy;
 use App\Policies\ColorSwatchPolicy;
+use App\Policies\FeaturedCollectionPolicy;
 use App\Policies\HeroBannerPolicy;
 use App\Policies\NewsletterSubscriptionPolicy;
 use App\Policies\OrderPolicy;
@@ -214,6 +216,7 @@ class AppServiceProvider extends ServiceProvider
             Article::class => ArticlePolicy::class,
             Page::class => PagePolicy::class,
             HeroBanner::class => HeroBannerPolicy::class,
+            FeaturedCollection::class => FeaturedCollectionPolicy::class,
             PromoBanner::class => PromoBannerPolicy::class,
             PopupBanner::class => PopupBannerPolicy::class,
             ProductReview::class => ProductReviewPolicy::class,

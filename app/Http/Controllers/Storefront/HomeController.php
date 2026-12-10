@@ -70,10 +70,8 @@ class HomeController extends Controller
 
         $featuredCollections = FeaturedCollection::query()
             ->with('collection.featuredAsset')
-            ->where('is_active', true)
-            ->orderBy('sort_order')
+            ->activeForStorefront()
             ->get()
-            ->filter(static fn (FeaturedCollection $fc): bool => $fc->collection !== null && $fc->collection->is_active)
             ->map(static fn (FeaturedCollection $fc): array => [
                 'id' => $fc->collection?->id,
                 'slug' => $fc->collection?->slug,

@@ -151,6 +151,11 @@ enum SystemRole: string
                 PermissionName::PopupBannersUpdate,
                 PermissionName::PopupBannersDelete,
 
+                PermissionName::FeaturedCollectionsView,
+                PermissionName::FeaturedCollectionsCreate,
+                PermissionName::FeaturedCollectionsUpdate,
+                PermissionName::FeaturedCollectionsDelete,
+
                 PermissionName::SettingsView,
                 PermissionName::ShippingView,
                 PermissionName::ShippingUpdate,
@@ -238,6 +243,10 @@ enum SystemRole: string
                 PermissionName::PopupBannersCreate,
                 PermissionName::PopupBannersUpdate,
                 PermissionName::PopupBannersDelete,
+                PermissionName::FeaturedCollectionsView,
+                PermissionName::FeaturedCollectionsCreate,
+                PermissionName::FeaturedCollectionsUpdate,
+                PermissionName::FeaturedCollectionsDelete,
                 PermissionName::MediaAssetsView,
                 PermissionName::MediaAssetsCreate,
                 PermissionName::MediaAssetsUpdate,
