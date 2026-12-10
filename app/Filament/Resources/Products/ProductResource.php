@@ -26,6 +26,10 @@ class ProductResource extends Resource
 
     protected static ?string $navigationLabel = 'Produk';
 
+    protected static ?string $modelLabel = 'Produk';
+
+    protected static ?string $pluralModelLabel = 'Produk';
+
     protected static ?int $navigationSort = 1;
 
     public static function form(Schema $schema): Schema
