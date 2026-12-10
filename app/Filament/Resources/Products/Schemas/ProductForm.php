@@ -43,7 +43,7 @@ class ProductForm
                     ->columnSpanFull()
                     ->persistTabInQueryString()
                     ->tabs([
-                        Tab::make('Product Info & Media')
+                        Tab::make('Informasi & Media Produk')
                             ->icon('heroicon-o-shopping-bag')
                             ->schema([
                                 Grid::make(['default' => 1, 'lg' => 3])
@@ -51,11 +51,11 @@ class ProductForm
                                         Group::make()
                                             ->columnSpan(['lg' => 2])
                                             ->schema([
-                                                Section::make('Basic Information (English Primary)')
+                                                Section::make('Informasi Utama (Bahasa Inggris)')
                                                     ->schema([
                                                         TextInput::make('name.en')
-                                                            ->label('Product Name')
-                                                            ->placeholder('e.g. Medina Syari Abaya')
+                                                            ->label('Nama Produk')
+                                                            ->placeholder('Contoh: Medina Syari Abaya')
                                                             ->required()
                                                             ->live(onBlur: true)
                                                             ->afterStateUpdated(function (?string $state, Get $get, Set $set): void {
@@ -64,16 +64,16 @@ class ProductForm
                                                                 }
                                                             }),
                                                         TextInput::make('slug')
-                                                            ->label('URL Slug')
+                                                            ->label('Slug URL')
                                                             ->prefix('/products/')
                                                             ->required()
                                                             ->unique(ignoreRecord: true),
                                                         RichEditor::make('description.en')
-                                                            ->label('Product Description'),
+                                                            ->label('Deskripsi Produk'),
                                                     ]),
 
-                                                Section::make('Indonesian Translation (Optional)')
-                                                    ->description('Leave blank to automatically use the English title & description.')
+                                                Section::make('Terjemahan Bahasa Indonesia (Opsional)')
+                                                    ->description('Kosongkan untuk otomatis menggunakan judul & deskripsi bahasa Inggris.')
                                                     ->collapsible()
                                                     ->collapsed()
                                                     ->schema([
@@ -88,16 +88,16 @@ class ProductForm
                                         Group::make()
                                             ->columnSpan(['lg' => 1])
                                             ->schema([
-                                                Section::make('Visibility & Organization')
+                                                Section::make('Visibilitas & Organisasi')
                                                     ->schema([
                                                         Toggle::make('is_enabled')
-                                                            ->label('Published on Storefront')
+                                                            ->label('Tayangkan di Toko')
                                                             ->default(true),
                                                         Toggle::make('is_featured')
-                                                            ->label('Featured Product (Highlights)')
+                                                            ->label('Produk Unggulan')
                                                             ->default(false),
                                                         Select::make('collections')
-                                                            ->label('Collections')
+                                                            ->label('Koleksi')
                                                             ->relationship('collections', 'slug')
                                                             ->multiple()
                                                             ->preload()
@@ -111,37 +111,37 @@ class ProductForm
                                                             ->placeholder('Ikuti default koleksi'),
                                                     ]),
 
-                                                Section::make('Shipping (RajaOngkir)')
-                                                    ->description('Default shipping weight & package dimensions.')
+                                                Section::make('Pengiriman (RajaOngkir)')
+                                                    ->description('Berat pengiriman & dimensi paket default.')
                                                     ->schema([
                                                         TextInput::make('weight')
-                                                            ->label('Weight')
-                                                            ->suffix('grams')
+                                                            ->label('Berat')
+                                                            ->suffix('gram')
                                                             ->numeric()
                                                             ->default(400),
                                                         Grid::make(3)
                                                             ->schema([
                                                                 TextInput::make('length')
-                                                                    ->label('L (cm)')
+                                                                    ->label('P (cm)')
                                                                     ->numeric(),
                                                                 TextInput::make('width')
-                                                                    ->label('W (cm)')
+                                                                    ->label('L (cm)')
                                                                     ->numeric(),
                                                                 TextInput::make('height')
-                                                                    ->label('H (cm)')
+                                                                    ->label('T (cm)')
                                                                     ->numeric(),
                                                             ]),
                                                     ]),
                                             ]),
                                     ]),
 
-                                Section::make('Product Media')
-                                    ->description('Upload main photo and gallery images (drag to reorder).')
+                                Section::make('Media Produk')
+                                    ->description('Unggah foto utama dan gambar galeri (seret untuk mengatur urutan).')
                                     ->columns(2)
                                     ->schema([
-                                        ...MediaSource::make('image_path', 'image_asset_id', 'Main Product Image', 'products'),
+                                        ...MediaSource::make('image_path', 'image_asset_id', 'Foto Utama Produk', 'products'),
                                         FileUpload::make('gallery_paths')
-                                            ->label('Additional Gallery Photos')
+                                            ->label('Foto Galeri Tambahan')
                                             ->image()
                                             ->multiple()
                                             ->reorderable()
@@ -150,35 +150,35 @@ class ProductForm
                                             ->visibility('public')
                                             ->maxSize(5120),
                                         AssetSelect::gallery()
-                                            ->label('Gallery from Media Library')
+                                            ->label('Galeri dari Pustaka Media')
                                             ->helperText('Aset tambahan akan digabung ke galeri produk. Seret untuk mengatur urutan.')
                                             ->reorderable()
                                             ->columnSpanFull(),
                                     ]),
                             ]),
 
-                        Tab::make('Pricing, Stock & Variants')
+                        Tab::make('Harga, Stok & Varian')
                             ->icon('heroicon-o-swatch')
                             ->schema([
-                                Section::make('Product Type')
+                                Section::make('Tipe Produk')
                                     ->schema([
                                         Toggle::make('has_variants')
-                                            ->label('This product has options / variants (Color, Size, Gender, etc.)')
-                                            ->helperText('Turn OFF for single-SKU products (e.g. All Size). Turn ON for 2D/3D fashion matrices (Color × Size × Gender).')
+                                            ->label('Produk ini memiliki opsi / varian (Warna, Ukuran, Gender, dll.)')
+                                            ->helperText('Matikan untuk produk SKU tunggal (mis. All Size). Nyalakan untuk matriks varian 2D/3D (Warna × Ukuran × Gender).')
                                             ->default(false)
                                             ->live()
                                             ->dehydrated(false),
                                     ]),
 
                                 // Simple Product Pricing (when has_variants = false)
-                                Section::make('Pricing & Inventory (Single SKU)')
+                                Section::make('Harga & Inventaris (SKU Tunggal)')
                                     ->columns(4)
                                     ->visible(fn (Get $get): bool => ! (bool) $get('has_variants'))
                                     ->schema([
                                         Hidden::make('simple_original_stock')
                                             ->dehydrated(false),
                                         TextInput::make('simple_price')
-                                            ->label('Price (IDR)')
+                                            ->label('Harga (IDR)')
                                             ->prefix('Rp')
                                             ->numeric()
                                             ->default(0)
@@ -191,21 +191,21 @@ class ProductForm
                                             ->minValue(0)
                                             ->dehydrated(false),
                                         TextInput::make('simple_stock')
-                                            ->label('Stock')
+                                            ->label('Stok')
                                             ->numeric()
                                             ->default(10)
                                             ->dehydrated(false),
                                         TextInput::make('simple_sku')
                                             ->label('SKU')
-                                            ->placeholder('Auto-generated if blank')
+                                            ->placeholder('Otomatis dibuat jika kosong')
                                             ->dehydrated(false),
                                         Toggle::make('simple_track_inventory')
-                                            ->label('Track Stock (OFF for Pre-Order / Unlimited)')
+                                            ->label('Lacak Stok (Matikan untuk Pre-Order / Tidak Terbatas)')
                                             ->default(true)
                                             ->dehydrated(false)
                                             ->columnSpan(2),
                                         TextInput::make('simple_low_stock_threshold')
-                                            ->label('Low Stock Alert (<=)')
+                                            ->label('Peringatan Stok Menipis (<=)')
                                             ->numeric()
                                             ->minValue(0)
                                             ->default(5)
@@ -217,35 +217,35 @@ class ProductForm
                                 Group::make()
                                     ->visible(fn (Get $get): bool => (bool) $get('has_variants'))
                                     ->schema([
-                                        Section::make('Step 1 — Define Options (Color, Size, Gender, etc.)')
-                                            ->description('Type each value and press Enter (e.g. Black, Mocha, Navy). Then click "Generate Variant Matrix" below.')
+                                        Section::make('Langkah 1 — Tentukan Opsi (Warna, Ukuran, Gender, dll.)')
+                                            ->description('Ketik setiap nilai lalu tekan Enter (mis. Hitam, Mocha, Navy). Lalu klik "Buat Matriks Varian" di bawah.')
                                             ->schema([
                                                 Repeater::make('variant_options')
                                                     ->hiddenLabel()
                                                     ->dehydrated(false)
-                                                    ->addActionLabel('Add Option Dimension (e.g. Color, Size, Gender)')
+                                                    ->addActionLabel('Tambah Dimensi Opsi (mis. Warna, Ukuran, Gender)')
                                                     ->default([
-                                                        ['name' => 'Color', 'display_type' => 'color_swatch', 'color_swatch_ids' => [], 'values' => []],
-                                                        ['name' => 'Size', 'display_type' => 'pill', 'color_swatch_ids' => [], 'values' => ['S', 'M', 'L', 'XL']],
+                                                        ['name' => 'Warna', 'display_type' => 'color_swatch', 'color_swatch_ids' => [], 'values' => []],
+                                                        ['name' => 'Ukuran', 'display_type' => 'pill', 'color_swatch_ids' => [], 'values' => ['S', 'M', 'L', 'XL']],
                                                     ])
                                                     ->columns(4)
                                                     ->schema([
                                                         TextInput::make('name')
-                                                            ->label('Option Name')
-                                                            ->placeholder('Color / Size / Gender')
+                                                            ->label('Nama Opsi')
+                                                            ->placeholder('Warna / Ukuran / Gender')
                                                             ->required(),
                                                         Select::make('display_type')
-                                                            ->label('Storefront Display')
+                                                            ->label('Tampilan di Toko')
                                                             ->options([
-                                                                'pill' => 'Buttons (S, M, L, Men/Women)',
-                                                                'color_swatch' => 'Color Swatch (Circle)',
-                                                                'variant_image' => 'Variant Photo Thumbnail',
+                                                                'pill' => 'Tombol (S, M, L, Pria/Wanita)',
+                                                                'color_swatch' => 'Swatch Warna (Lingkaran)',
+                                                                'variant_image' => 'Thumbnail Foto Varian',
                                                             ])
                                                             ->default('pill')
                                                             ->live()
                                                             ->required(),
                                                         Select::make('color_swatch_ids')
-                                                            ->label('Colors (Select or + New Solid / Multi-Color)')
+                                                            ->label('Warna (Pilih atau + Tambah Warna)')
                                                             ->multiple()
                                                             ->searchable()
                                                             ->allowHtml()
@@ -280,8 +280,8 @@ class ProductForm
                                                             ->visible(fn (Get $get): bool => in_array((string) $get('display_type'), ['color_swatch', 'variant_image'], true))
                                                             ->columnSpan(2),
                                                         TagsInput::make('values')
-                                                            ->label('Values (type & press Enter)')
-                                                            ->placeholder('e.g. S, M, L, XL or Men, Women')
+                                                            ->label('Nilai (ketik & tekan Enter)')
+                                                            ->placeholder('Contoh: S, M, L, XL atau Pria, Wanita')
                                                             ->visible(fn (Get $get): bool => (string) $get('display_type') === 'pill')
                                                             ->columnSpan(2),
                                                     ]),
@@ -289,25 +289,25 @@ class ProductForm
                                                 Grid::make(['default' => 1, 'md' => 4])
                                                     ->schema([
                                                         TextInput::make('bulk_price')
-                                                            ->label('Bulk Price (IDR)')
+                                                            ->label('Harga Massal (IDR)')
                                                             ->prefix('Rp')
                                                             ->numeric()
                                                             ->default(0)
                                                             ->dehydrated(false),
                                                         TextInput::make('bulk_compare_at_price')
-                                                            ->label('Bulk Harga Coret (Opsional)')
+                                                            ->label('Harga Coret Massal (Opsional)')
                                                             ->prefix('Rp')
                                                             ->numeric()
                                                             ->minValue(0)
                                                             ->dehydrated(false),
                                                         TextInput::make('bulk_stock')
-                                                            ->label('Bulk Stock')
+                                                            ->label('Stok Massal')
                                                             ->numeric()
                                                             ->default(10)
                                                             ->dehydrated(false),
                                                         Actions::make([
                                                             Action::make('generateMatrix')
-                                                                ->label('Generate Variant Matrix')
+                                                                ->label('Buat Matriks Varian')
                                                                 ->icon('heroicon-o-squares-plus')
                                                                 ->color('primary')
                                                                 ->action(function (Get $get, Set $set): void {
@@ -330,12 +330,12 @@ class ProductForm
                                                                     $set('variant_rows', $rows);
 
                                                                     Notification::make()
-                                                                        ->title(count($rows).' variant combinations ready!')
+                                                                        ->title(count($rows).' kombinasi varian siap!')
                                                                         ->success()
                                                                         ->send();
                                                                 }),
                                                             Action::make('applyBulk')
-                                                                ->label('Apply Price & Stock to All')
+                                                                ->label('Terapkan Harga & Stok ke Semua')
                                                                 ->icon('heroicon-o-bolt')
                                                                 ->color('gray')
                                                                 ->action(function (Get $get, Set $set): void {
@@ -356,7 +356,7 @@ class ProductForm
                                                                     $set('variant_rows', $updated);
 
                                                                     Notification::make()
-                                                                        ->title('Bulk price & stock applied to '.count($updated).' variants')
+                                                                        ->title('Harga & stok massal diterapkan ke '.count($updated).' varian')
                                                                         ->success()
                                                                         ->send();
                                                                 }),
@@ -364,8 +364,8 @@ class ProductForm
                                                     ]),
                                             ]),
 
-                                        Section::make('Step 2 — Variant Matrix (Price, Stock, SKU & Photo)')
-                                            ->description('Adjust individual prices (e.g. XL surcharge), compare-at prices, stock counts, SKUs, or optional variant photos.')
+                                        Section::make('Langkah 2 — Matriks Varian (Harga, Stok, SKU & Foto)')
+                                            ->description('Sesuaikan harga masing-masing (mis. biaya tambahan XL), harga coret, jumlah stok, SKU, atau foto varian opsional.')
                                             ->schema([
                                                 Repeater::make('variant_rows')
                                                     ->hiddenLabel()
@@ -374,7 +374,7 @@ class ProductForm
                                                     ->reorderable(false)
                                                     ->collapsible()
                                                     ->itemLabel(function (array $state): string {
-                                                        $label = (string) ($state['label'] ?? 'Variant');
+                                                        $label = (string) ($state['label'] ?? 'Varian');
                                                         $priceInt = (int) ($state['price'] ?? 0);
                                                         $compareInt = isset($state['compare_at_price']) && is_numeric($state['compare_at_price']) ? (int) $state['compare_at_price'] : 0;
                                                         $price = 'Rp '.number_format($priceInt, 0, ',', '.');
@@ -382,7 +382,7 @@ class ProductForm
                                                         $stock = (int) ($state['stock_on_hand'] ?? 0);
                                                         $sku = (string) ($state['sku'] ?? '');
 
-                                                        return "{$label} — {$price}{$compareSuffix} | Stock: {$stock}".($sku !== '' ? " [{$sku}]" : '');
+                                                        return "{$label} — {$price}{$compareSuffix} | Stok: {$stock}".($sku !== '' ? " [{$sku}]" : '');
                                                     })
                                                     ->columns(4)
                                                     ->schema([
@@ -391,10 +391,10 @@ class ProductForm
                                                         Hidden::make('option_pairs'),
                                                         Hidden::make('original_stock_on_hand'),
                                                         TextInput::make('label')
-                                                            ->label('Combination')
+                                                            ->label('Kombinasi')
                                                             ->readOnly(),
                                                         TextInput::make('price')
-                                                            ->label('Price (IDR)')
+                                                            ->label('Harga (IDR)')
                                                             ->prefix('Rp')
                                                             ->numeric()
                                                             ->required(),
@@ -404,29 +404,29 @@ class ProductForm
                                                             ->numeric()
                                                             ->minValue(0),
                                                         TextInput::make('stock_on_hand')
-                                                            ->label('Stock')
+                                                            ->label('Stok')
                                                             ->numeric()
                                                             ->required(),
                                                         TextInput::make('sku')
                                                             ->label('SKU')
                                                             ->required(),
                                                         TextInput::make('weight')
-                                                            ->label('Weight Override (g)')
+                                                            ->label('Berat Khusus (g)')
                                                             ->numeric()
                                                             ->default(0),
                                                         TextInput::make('low_stock_threshold')
-                                                            ->label('Low Stock (<=)')
+                                                            ->label('Stok Menipis (<=)')
                                                             ->numeric()
                                                             ->minValue(0)
                                                             ->default(5),
                                                         Toggle::make('track_inventory')
-                                                            ->label('Track Stock')
+                                                            ->label('Lacak Stok')
                                                             ->default(true),
                                                         Toggle::make('is_enabled')
-                                                            ->label('Active')
+                                                            ->label('Aktif')
                                                             ->default(true),
                                                         FileUpload::make('image_path')
-                                                            ->label('Variant Photo (Optional)')
+                                                            ->label('Foto Varian (Opsional)')
                                                             ->image()
                                                             ->disk($disk)
                                                             ->directory('products/variants')

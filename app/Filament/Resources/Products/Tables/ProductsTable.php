@@ -33,11 +33,11 @@ class ProductsTable
             ->modifyQueryUsing(static fn (Builder $query): Builder => $query->with('variants'))
             ->columns([
                 ImageColumn::make('thumbnail')
-                    ->label('Photo')
+                    ->label('Foto')
                     ->state(fn (Product $record): ?string => $record->primaryImageUrl())
                     ->square(),
                 TextColumn::make('name_en')
-                    ->label('Product Name')
+                    ->label('Nama Produk')
                     ->state(fn (Product $record): string => (string) ($record->getTranslation('name', 'en') ?: $record->getTranslation('name', 'id')))
                     ->weight('medium'),
                 TextColumn::make('slug')
@@ -45,7 +45,7 @@ class ProductsTable
                     ->sortable()
                     ->toggleable(),
                 TextColumn::make('variants_count')
-                    ->label('Variants')
+                    ->label('Varian')
                     ->counts('variants')
                     ->badge(),
                 TextColumn::make('stock_status')
@@ -82,13 +82,13 @@ class ProductsTable
                         return $hasLow ? 'warning' : 'success';
                     }),
                 TextColumn::make('weight')
-                    ->label('Weight (g)')
+                    ->label('Berat (g)')
                     ->sortable(),
                 IconColumn::make('is_enabled')
-                    ->label('Published')
+                    ->label('Tayang')
                     ->boolean(),
                 IconColumn::make('is_featured')
-                    ->label('Featured')
+                    ->label('Unggulan')
                     ->boolean(),
             ])
             ->filters([
