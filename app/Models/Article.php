@@ -15,7 +15,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $slug
  * @property string $title
  * @property string|null $excerpt
- * @property string $body
+ * @property string|null $body
  * @property array<array-key, mixed>|null $content
  * @property string|null $featured_image
  * @property bool $is_published
@@ -36,6 +36,13 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class Article extends Model
 {
     use Auditable;
+
+    /**
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'body' => '',
+    ];
 
     public function featuredImageUrl(): ?string
     {
@@ -80,13 +87,15 @@ class Article extends Model
             return array_values(array_filter($blocks, static fn (mixed $block): bool => is_array($block) && isset($block['type'])));
         }
 
-        if (trim($this->body) === '') {
+        $body = (string) ($this->body ?? '');
+
+        if (trim($body) === '') {
             return [];
         }
 
         return [[
             'type' => 'paragraph',
-            'data' => ['content' => $this->body],
+            'data' => ['content' => $body],
         ]];
     }
 }

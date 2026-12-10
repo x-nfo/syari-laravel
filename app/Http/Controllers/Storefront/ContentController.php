@@ -62,7 +62,7 @@ class ContentController extends Controller
             'article' => [
                 'slug' => $article->slug,
                 'title' => $article->title,
-                'body' => $article->body !== '' ? Str::sanitizeHtml($article->body) : '',
+                'body' => filled($article->body) ? Str::sanitizeHtml((string) $article->body) : '',
                 'blocks' => ContentBlocks::present($article->contentBlocks()),
                 'featured_image' => $article->featuredImageUrl(),
                 'published_at' => $article->published_at?->format('d M Y'),
