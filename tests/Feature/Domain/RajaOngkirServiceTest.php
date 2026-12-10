@@ -214,3 +214,18 @@ test('rajaongkir does not retry or cache 429 rate-limit errors, caches successfu
     // Only +1 upstream call (total 3, not 5)
     Http::assertSentCount(3);
 });
+
+test('destination search returning upstream 404 returns empty 200 data instead of 503', function (): void {
+    config()->set('services.rajaongkir.key', 'test-api-key');
+
+    Http::fake([
+        'https://rajaongkir.komerce.id/api/v1/destination/domestic-destination*' => Http::response([
+            'meta' => ['code' => 404, 'status' => 'error', 'message' => 'Domestic Destinations Data not found'],
+            'data' => null,
+        ], 404),
+    ]);
+
+    $this->getJson('/api/rajaongkir/destinations?search=122')
+        ->assertOk()
+        ->assertJsonPath('data', []);
+});

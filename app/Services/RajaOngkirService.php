@@ -489,6 +489,11 @@ class RajaOngkirService
 
         if (! $response->successful()) {
             $status = $response->status();
+
+            if ($status === 404 && $operation === 'searchDestinations') {
+                return [];
+            }
+
             $errorCode = match (true) {
                 $status === 429 => 'rate_limited',
                 $status === 401 || $status === 403 => 'unauthorized',

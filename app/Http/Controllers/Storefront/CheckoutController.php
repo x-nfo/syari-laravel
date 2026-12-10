@@ -182,13 +182,13 @@ class CheckoutController extends Controller
 
     public function confirmation(Request $request, string $lang, string $orderCode): Response|RedirectResponse
     {
-        $order = Order::query()->with('items', 'appliedPromotions')->where('code', $orderCode)->firstOrFail();
+        $order = Order::query()->where('code', $orderCode)->firstOrFail();
         if ($redirect = $this->authorizeOrderOwnership($request, $order, $lang)) {
             return $redirect;
         }
 
         return Inertia::render('storefront/checkout-confirmation', [
-            'order' => $this->formatOrder($order, $request, $lang),
+            'order' => fn (): array => $this->formatOrder($order, $request, $lang),
         ]);
     }
 
@@ -270,13 +270,13 @@ class CheckoutController extends Controller
 
     public function success(Request $request, string $lang, string $orderCode): Response|RedirectResponse
     {
-        $order = Order::query()->with('items', 'appliedPromotions')->where('code', $orderCode)->firstOrFail();
+        $order = Order::query()->where('code', $orderCode)->firstOrFail();
         if ($redirect = $this->authorizeOrderOwnership($request, $order, $lang)) {
             return $redirect;
         }
 
         return Inertia::render('storefront/checkout-confirmation', [
-            'order' => $this->formatOrder($order, $request, $lang),
+            'order' => fn (): array => $this->formatOrder($order, $request, $lang),
             'isSuccessView' => true,
         ]);
     }
@@ -306,7 +306,15 @@ class CheckoutController extends Controller
      */
     private function formatOrder(Order $order, Request $request, string $lang): array
     {
+        $order->loadMissing('items', 'appliedPromotions');
         $isOwner = $this->orderAccess->mayManage($request, $order);
+
+        $hasReceipt = $order->payment_receipt_path !== null && $order->payment_receipt_path !== '';
+        $isPaymentExpired = ! $hasReceipt
+            && $order->isPaymentExpired(graceMinutes: Order::PAYMENT_GRACE_MINUTES);
+        $isWithinPaymentGrace = ! $hasReceipt
+            && $order->isPaymentExpired()
+            && ! $isPaymentExpired;
 
         $receiptUploadCount = $order->statusHistories()
             ->where('to_state', OrderState::PaymentSubmitted->value)
@@ -331,13 +339,15 @@ class CheckoutController extends Controller
         return [
             'code' => $order->code,
             'state' => $order->state->value,
-            'state_label' => $order->state->label($lang),
+            'state_label' => $isPaymentExpired
+                ? ($lang === 'en' ? 'Payment Expired' : 'Kedaluwarsa')
+                : $order->state->label($lang),
             'can_cancel' => $isOwner && $order->state->canBeCancelledByCustomer(),
             'can_confirm_delivery' => $isOwner && $order->state->canMarkDelivered(),
             'can_upload_receipt' => $isOwner
                 && $order->state === OrderState::AwaitingPayment
                 && $order->state->canUploadReceipt()
-                && ! $order->isPaymentExpired(graceMinutes: Order::PAYMENT_GRACE_MINUTES)
+                && ! $isPaymentExpired
                 && $receiptUploadCount < $maxReceiptUploads,
             'receipt_upload_count' => $receiptUploadCount,
             'max_receipt_uploads' => $maxReceiptUploads,
@@ -370,9 +380,8 @@ class CheckoutController extends Controller
             'payment_expires_at_iso' => $order->effectivePaymentExpiresAt()?->toIso8601String(),
             'server_now_iso' => now()->toIso8601String(),
             'remaining_payment_seconds' => $order->remainingPaymentSeconds(),
-            'is_within_payment_grace' => $order->isPaymentExpired()
-                && ! $order->isPaymentExpired(graceMinutes: Order::PAYMENT_GRACE_MINUTES),
-            'is_payment_expired' => $order->isPaymentExpired(graceMinutes: Order::PAYMENT_GRACE_MINUTES),
+            'is_within_payment_grace' => $isWithinPaymentGrace,
+            'is_payment_expired' => $isPaymentExpired,
             'paid_at' => $order->paid_at !== null ? $order->paid_at->setTimezone('Asia/Jakarta')->format('d M Y, H:i').' WIB' : null,
             'processing_at' => $order->processing_at !== null ? $order->processing_at->setTimezone('Asia/Jakarta')->format('d M Y, H:i').' WIB' : null,
             'shipped_at' => $order->shipped_at !== null ? $order->shipped_at->setTimezone('Asia/Jakarta')->format('d M Y, H:i').' WIB' : null,

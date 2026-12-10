@@ -1,6 +1,10 @@
 import { Head, router, useForm, usePage } from '@inertiajs/react';
-import { Clock, Upload } from 'lucide-react';
+import { Clock, RefreshCw, Upload, X } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+    useLiveOrderStatus,
+    type OrderStatusChangeKind,
+} from '@/hooks/use-live-order-status';
 import {
     Dialog,
     DialogContent,
@@ -161,6 +165,19 @@ function formatBytes(bytes: number): string {
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function statusChangeBannerClass(kind: OrderStatusChangeKind): string {
+    switch (kind) {
+        case 'verified':
+            return 'border-emerald-200 bg-emerald-50 text-emerald-900';
+        case 'rejected':
+        case 'expired':
+        case 'cancelled':
+            return 'border-red-200 bg-red-50 text-red-900';
+        default:
+            return 'border-sky-200 bg-sky-50 text-sky-900';
+    }
+}
+
 export default function CheckoutConfirmation({
     order,
     isSuccessView = false,
@@ -186,6 +203,24 @@ export default function CheckoutConfirmation({
     const canUploadReceipt = order.can_upload_receipt === true;
     const hasRejectionReason = Boolean(order.payment_rejection_reason);
     const [isReceiptPreviewOpen, setIsReceiptPreviewOpen] = useState(false);
+    const triggeredDeadlineKeysRef = useRef<Set<string>>(new Set());
+
+    const {
+        isPolling,
+        isChecking,
+        isTimedOut,
+        statusChange,
+        checkNow,
+        dismissStatusChange,
+    } = useLiveOrderStatus({
+        orderCode: order.code,
+        state: order.state,
+        stateLabel: order.state_label,
+        isPaymentExpired: Boolean(order.is_payment_expired),
+        paymentRejectionReason: order.payment_rejection_reason,
+        needsRefund: order.needs_refund,
+        isBusy: receiptForm.processing || cancelForm.processing,
+    });
     const isCancelledOrRefunded = ['cancelled', 'refunded'].includes(
         order.state,
     );
@@ -297,6 +332,47 @@ export default function CheckoutConfirmation({
                 graceRemainingMs !== null &&
                 graceRemainingMs > 0));
 
+    useEffect(() => {
+        if (!isAwaitingPayment || !order.payment_expires_at_iso) {
+            return;
+        }
+
+        const deadlineKey = order.payment_expires_at_iso;
+
+        if (
+            remainingMs !== null &&
+            remainingMs <= 0 &&
+            !order.is_within_payment_grace &&
+            !order.is_payment_expired
+        ) {
+            const mainKey = `${deadlineKey}:main`;
+            if (!triggeredDeadlineKeysRef.current.has(mainKey)) {
+                triggeredDeadlineKeysRef.current.add(mainKey);
+                checkNow();
+            }
+        }
+
+        if (
+            graceRemainingMs !== null &&
+            graceRemainingMs <= 0 &&
+            !order.is_payment_expired
+        ) {
+            const graceKey = `${deadlineKey}:grace`;
+            if (!triggeredDeadlineKeysRef.current.has(graceKey)) {
+                triggeredDeadlineKeysRef.current.add(graceKey);
+                checkNow();
+            }
+        }
+    }, [
+        isAwaitingPayment,
+        order.payment_expires_at_iso,
+        order.is_within_payment_grace,
+        order.is_payment_expired,
+        remainingMs,
+        graceRemainingMs,
+        checkNow,
+    ]);
+
     function clearReceipt() {
         receiptForm.setData('receipt', null);
         receiptForm.clearErrors('receipt');
@@ -397,14 +473,111 @@ export default function CheckoutConfirmation({
                             #{order.code}
                         </h1>
                         <span
-                            className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${stateBadgeClass(order.state)}`}
+                            className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+                                isDeadlineExpired
+                                    ? 'bg-red-100 text-red-800'
+                                    : stateBadgeClass(order.state)
+                            }`}
                         >
-                            {order.state_label}
+                            {isDeadlineExpired
+                                ? locale === 'en'
+                                    ? 'Payment Expired'
+                                    : 'Kedaluwarsa'
+                                : order.state_label}
                         </span>
                     </div>
-                    <p className="mt-1 text-sm text-karima-ink/70">
-                        {order.placed_at}
-                    </p>
+                    <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-sm text-karima-ink/70">
+                            {order.placed_at}
+                        </p>
+                        {isPolling && (
+                            <div className="inline-flex items-center gap-2 text-xs text-karima-ink/65">
+                                <span
+                                    aria-hidden="true"
+                                    className="h-2 w-2 animate-pulse rounded-full bg-emerald-500"
+                                />
+                                <span>
+                                    {isPaymentPending
+                                        ? locale === 'en'
+                                            ? 'Monitoring payment status...'
+                                            : 'Memantau status pembayaran...'
+                                        : locale === 'en'
+                                          ? 'Monitoring order status...'
+                                          : 'Memantau status pesanan...'}
+                                </span>
+                            </div>
+                        )}
+                        {isTimedOut && (
+                            <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-xs text-karima-ink/60">
+                                    {locale === 'en'
+                                        ? 'Auto-check paused.'
+                                        : 'Pemantauan otomatis dijeda.'}
+                                </span>
+                                <button
+                                    type="button"
+                                    onClick={checkNow}
+                                    disabled={isChecking}
+                                    className="inline-flex items-center gap-1.5 rounded border border-karima-base bg-stone-50 px-2.5 py-1 text-xs font-semibold text-karima-brand transition-colors hover:bg-karima-base/40 disabled:cursor-not-allowed disabled:opacity-60"
+                                >
+                                    <RefreshCw
+                                        aria-hidden="true"
+                                        className={`h-3 w-3 ${isChecking ? 'animate-spin' : ''}`}
+                                    />
+                                    {locale === 'en'
+                                        ? 'Check Latest Status'
+                                        : 'Periksa Status Terbaru'}
+                                </button>
+                            </div>
+                        )}
+                    </div>
+
+                    {statusChange && (
+                        <div
+                            role="status"
+                            className={`mt-5 flex items-start justify-between gap-3 rounded-lg border p-4 text-sm transition-all ${statusChangeBannerClass(statusChange.kind)}`}
+                        >
+                            <div>
+                                <p className="font-semibold">
+                                    {statusChange.kind === 'verified'
+                                        ? locale === 'en'
+                                            ? 'Payment status updated: Payment Verified'
+                                            : 'Status diperbarui: Pembayaran Diterima'
+                                        : statusChange.kind === 'rejected'
+                                          ? locale === 'en'
+                                              ? 'Payment proof was rejected'
+                                              : 'Bukti pembayaran ditolak'
+                                          : statusChange.kind === 'expired'
+                                            ? locale === 'en'
+                                                ? 'Payment deadline has expired'
+                                                : 'Batas waktu pembayaran telah berakhir'
+                                            : statusChange.kind === 'cancelled'
+                                              ? locale === 'en'
+                                                  ? 'Order has been cancelled'
+                                                  : 'Pesanan telah dibatalkan'
+                                              : locale === 'en'
+                                                ? `Order status updated: ${statusChange.stateLabel}`
+                                                : `Status pesanan diperbarui: ${statusChange.stateLabel}`}
+                                </p>
+                                {statusChange.kind === 'rejected' &&
+                                    statusChange.rejectionReason && (
+                                        <p className="mt-1 text-xs opacity-90">
+                                            {statusChange.rejectionReason}
+                                        </p>
+                                    )}
+                            </div>
+                            <button
+                                type="button"
+                                onClick={dismissStatusChange}
+                                aria-label={
+                                    locale === 'en' ? 'Dismiss' : 'Tutup'
+                                }
+                                className="shrink-0 rounded p-1 opacity-70 transition-opacity hover:opacity-100"
+                            >
+                                <X className="h-4 w-4" />
+                            </button>
+                        </div>
+                    )}
 
                     {/* Order Progress Stepper */}
                     {!isCancelledOrRefunded && currentStepIndex >= 0 && (
