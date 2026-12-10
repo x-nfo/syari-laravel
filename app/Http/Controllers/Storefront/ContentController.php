@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 class ContentController extends Controller
 {
@@ -100,17 +101,46 @@ class ContentController extends Controller
         return Inertia::render('storefront/terms');
     }
 
-    public function page(string $lang, string $slug): Response
+    public function page(Request $request, string $lang, string $slug): Response|SymfonyResponse
     {
-        $page = Page::query()
-            ->where('slug', $slug)
-            ->where('is_published', true)
-            ->first();
+        $normalizedSlug = Page::normalizeSlug($slug);
+        if ($normalizedSlug === '' || $normalizedSlug !== $slug) {
+            abort(404);
+        }
+
+        if ($request->boolean('preview')) {
+            $page = Page::query()
+                ->where('slug', $slug)
+                ->first();
+
+            $user = $request->user('web');
+            if ($page === null || $user === null || ! $user->can('view', $page)) {
+                abort(404);
+            }
+
+            $response = Inertia::render('storefront/page', [
+                'slug' => $page->slug,
+                'title' => $page->title,
+                'body' => $page->body !== '' ? Str::sanitizeHtml($page->body) : '',
+                'isPreview' => ! $page->is_published,
+            ])->toResponse($request);
+
+            $response->headers->set('X-Robots-Tag', 'noindex, nofollow');
+            $response->headers->set('Cache-Control', 'no-store, max-age=0');
+
+            return $response;
+        }
+
+        $page = Page::findPublishedCached($slug);
+        if ($page === null) {
+            abort(404);
+        }
 
         return Inertia::render('storefront/page', [
-            'slug' => $slug,
-            'title' => $page !== null ? $page->title : ucwords(str_replace('-', ' ', $slug)),
-            'body' => $page !== null && $page->body !== '' ? Str::sanitizeHtml($page->body) : '',
+            'slug' => $page['slug'],
+            'title' => $page['title'],
+            'body' => $page['body'] !== '' ? Str::sanitizeHtml($page['body']) : '',
+            'isPreview' => false,
         ]);
     }
 

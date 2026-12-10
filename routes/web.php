@@ -152,6 +152,11 @@ Route::prefix('{lang}')
                 ->defaults('slug', $staticSlug)
                 ->name("storefront.page.{$staticSlug}");
         }
+
+        // Dynamic CMS pages stay last inside {lang} so explicit storefront routes win.
+        Route::get('/{slug}', [ContentController::class, 'page'])
+            ->where('slug', '[a-z0-9]+(?:-[a-z0-9]+)*')
+            ->name('storefront.page.show');
     });
 
 // Legacy non-localized SEO redirects (301)
