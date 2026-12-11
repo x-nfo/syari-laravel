@@ -12,9 +12,11 @@ use App\Http\Controllers\Storefront\OrderTrackingController;
 use App\Http\Controllers\Storefront\RajaOngkirController;
 use App\Http\Controllers\Storefront\SitemapController;
 use App\Http\Middleware\SetStorefrontLocale;
+use App\Support\AuthRedirect;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
+use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 // Root redirects to default Indonesian storefront
 Route::get('/', static fn (): RedirectResponse => redirect()->route('storefront.home', ['lang' => 'id']))->name('home');
@@ -166,9 +168,9 @@ foreach (['products/{slug}', 'collections/{slug}', 'blog/{slug}'] as $legacyPatt
     Route::get("/{$legacyPattern}", static fn (string $slug): RedirectResponse => redirect('/id/'.str_replace('{slug}', $slug, $legacyPattern), 301));
 }
 
-Route::middleware(['auth', 'verified'])->group(function (): void {
-    Route::inertia('dashboard', 'dashboard')->name('dashboard');
-});
+Route::middleware(['auth:customer,web'])->get('dashboard', static function (Request $request): SymfonyResponse {
+    return AuthRedirect::intendedResponse($request);
+})->name('dashboard');
 
 Route::middleware(['auth:web'])->prefix('admin/catalog-transfers')->name('admin.catalog-transfers.')->group(function (): void {
     Route::get('/template', [CatalogTransferDownloadController::class, 'template'])

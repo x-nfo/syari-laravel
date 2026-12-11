@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Auth;
 
+use App\Enums\UserRole;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\RateLimiter;
@@ -29,7 +30,44 @@ class AuthenticationTest extends TestCase
         ]);
 
         $this->assertAuthenticated();
-        $response->assertRedirect(route('dashboard', absolute: false));
+        $response->assertRedirect(route('storefront.account', ['lang' => 'id'], absolute: false));
+    }
+
+    public function test_customers_with_intended_checkout_url_are_redirected_back_after_login()
+    {
+        $user = User::factory()->create();
+        $intended = route('storefront.checkout', ['lang' => 'id'], absolute: false);
+
+        $response = $this->withSession(['url.intended' => $intended])
+            ->post(route('login.store'), [
+                'email' => $user->email,
+                'password' => 'password',
+            ]);
+
+        $this->assertAuthenticated();
+        $response->assertRedirect($intended);
+    }
+
+    public function test_authenticated_customers_visiting_guest_routes_are_redirected_to_account()
+    {
+        $customer = User::factory()->create(['locale' => 'en']);
+
+        $this->actingAs($customer)
+            ->get(route('login'))
+            ->assertRedirect(route('storefront.account', ['lang' => 'en'], absolute: false));
+
+        $this->actingAs($customer)
+            ->get(route('register'))
+            ->assertRedirect(route('storefront.account', ['lang' => 'en'], absolute: false));
+    }
+
+    public function test_authenticated_admins_visiting_guest_routes_are_redirected_to_admin_panel()
+    {
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+
+        $this->actingAs($admin)
+            ->get('/admin/login')
+            ->assertRedirect('/admin');
     }
 
     public function test_users_with_two_factor_enabled_are_redirected_to_two_factor_challenge()

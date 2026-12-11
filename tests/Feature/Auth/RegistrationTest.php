@@ -41,6 +41,23 @@ class RegistrationTest extends TestCase
             'email' => 'test@example.com',
         ]);
         $this->assertAuthenticated();
-        $response->assertRedirect(route('dashboard', absolute: false));
+        $response->assertRedirect(route('storefront.account', ['lang' => 'id'], absolute: false));
+    }
+
+    public function test_new_customers_with_intended_checkout_url_are_redirected_to_checkout_after_register()
+    {
+        $intended = route('storefront.checkout', ['lang' => 'id'], absolute: false);
+
+        $response = $this->withSession(['url.intended' => $intended])
+            ->post(route('register.store'), [
+                'first_name' => 'Checkout',
+                'last_name' => 'Customer',
+                'email' => 'checkout@example.com',
+                'password' => 'password',
+                'password_confirmation' => 'password',
+            ]);
+
+        $this->assertAuthenticated();
+        $response->assertRedirect($intended);
     }
 }
