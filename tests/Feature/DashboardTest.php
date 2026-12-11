@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Enums\UserRole;
+use App\Http\Middleware\HandleInertiaRequests;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -27,7 +29,7 @@ class DashboardTest extends TestCase
 
     public function test_authenticated_admins_are_redirected_from_dashboard_to_admin_panel()
     {
-        $admin = User::factory()->create(['role' => \App\Enums\UserRole::Admin]);
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
         $this->actingAs($admin, 'web');
 
         $this->get(route('dashboard'))
@@ -35,7 +37,7 @@ class DashboardTest extends TestCase
 
         $this->withHeaders([
             'X-Inertia' => 'true',
-            'X-Inertia-Version' => (string) (app(\App\Http\Middleware\HandleInertiaRequests::class)->version(request()) ?? ''),
+            'X-Inertia-Version' => (string) (app(HandleInertiaRequests::class)->version(request()) ?? ''),
         ])
             ->get(route('dashboard'))
             ->assertStatus(409)

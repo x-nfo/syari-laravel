@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Auth;
 
+use App\Enums\UserRole;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\RateLimiter;
@@ -62,7 +63,7 @@ class AuthenticationTest extends TestCase
 
     public function test_authenticated_admins_visiting_guest_routes_are_redirected_to_admin_panel()
     {
-        $admin = User::factory()->create(['role' => \App\Enums\UserRole::Admin]);
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
 
         $this->actingAs($admin)
             ->get('/admin/login')
