@@ -47,7 +47,7 @@ class Article extends Model
     public function featuredImageUrl(): ?string
     {
         if ($this->featuredImageAsset !== null) {
-            return $this->featuredImageAsset->url();
+            return $this->featuredImageAsset->sourceUrl();
         }
 
         return MediaHelper::url($this->featured_image);

@@ -70,7 +70,7 @@ class ProductVariant extends Model
     public function imageUrl(): ?string
     {
         if ($this->imageAsset !== null) {
-            return $this->imageAsset->url();
+            return $this->imageAsset->sourceUrl();
         }
 
         if ($this->image_path !== null && $this->image_path !== '') {
@@ -78,7 +78,7 @@ class ProductVariant extends Model
         }
 
         if ($this->featuredAsset !== null) {
-            return $this->featuredAsset->url();
+            return $this->featuredAsset->sourceUrl();
         }
 
         return $this->product?->primaryImageUrl();

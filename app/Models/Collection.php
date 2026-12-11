@@ -46,7 +46,7 @@ class Collection extends Model
     public function imageUrl(): ?string
     {
         if ($this->featuredAsset !== null) {
-            return $this->featuredAsset->url();
+            return $this->featuredAsset->sourceUrl();
         }
 
         if ($this->image_path !== null && $this->image_path !== '') {

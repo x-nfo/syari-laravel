@@ -58,7 +58,7 @@ class AssetsTable
 
                 TextColumn::make('url')
                     ->label('URL Publik')
-                    ->state(fn (Asset $record): string => $record->url())
+                    ->state(fn (Asset $record): string => $record->sourceUrl())
                     ->copyable()
                     ->copyMessage('URL aset disalin')
                     ->limit(48)

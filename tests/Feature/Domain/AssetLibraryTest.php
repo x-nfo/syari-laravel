@@ -2,9 +2,14 @@
 
 use App\Enums\SystemRole;
 use App\Enums\UserRole;
+use App\Models\Article;
 use App\Models\Asset;
 use App\Models\Collection;
+use App\Models\HeroBanner;
+use App\Models\PopupBanner;
 use App\Models\Product;
+use App\Models\PromoBanner;
+use App\Models\SiteSetting;
 use App\Models\User;
 use App\Services\Media\AssetLibraryService;
 use App\Services\RbacService;
@@ -132,4 +137,76 @@ test('deleting a product keeps its media library asset intact', function (): voi
 
     expect($asset->fresh())->not->toBeNull();
     Storage::disk('public')->assertExists($asset->source_path);
+});
+
+test('storefront models serve full-resolution source urls instead of 400px preview thumbnails', function (): void {
+    Storage::fake('public');
+
+    $service = app(AssetLibraryService::class);
+    $asset = $service->storeUpload(UploadedFile::fake()->image('full-res.jpg', 1800, 2400), 'public');
+
+    expect($asset->preview_path)->not->toBeNull()
+        ->and($asset->sourceUrl())->not->toBe($asset->url());
+
+    $product = Product::query()->create([
+        'slug' => 'produk-full-res',
+        'name' => ['id' => 'Produk Full Res', 'en' => 'Full Res Product'],
+        'featured_asset_id' => $asset->id,
+        'image_asset_id' => $asset->id,
+    ]);
+    $product->assets()->attach($asset->id);
+
+    $collection = Collection::query()->create([
+        'slug' => 'koleksi-full-res',
+        'name' => ['id' => 'Koleksi Full Res', 'en' => 'Full Res Collection'],
+        'featured_asset_id' => $asset->id,
+    ]);
+
+    $hero = HeroBanner::query()->create([
+        'image_asset_id' => $asset->id,
+        'mobile_image_asset_id' => $asset->id,
+        'is_active' => true,
+    ]);
+
+    $promo = PromoBanner::query()->create([
+        'image_asset_id' => $asset->id,
+        'is_active' => true,
+    ]);
+
+    $popup = PopupBanner::query()->create([
+        'title' => 'Popup',
+        'image_asset_id' => $asset->id,
+        'is_active' => true,
+    ]);
+
+    $article = Article::query()->create([
+        'slug' => 'artikel-full-res',
+        'title' => 'Artikel Full Res',
+        'featured_image_asset_id' => $asset->id,
+    ]);
+
+    $settings = SiteSetting::current();
+    $settings->update([
+        'logo_asset_id' => $asset->id,
+        'logo_white_asset_id' => $asset->id,
+        'footer_logo_asset_id' => $asset->id,
+        'favicon_asset_id' => $asset->id,
+        'image_asset_id' => $asset->id,
+    ]);
+
+    $source = $asset->sourceUrl();
+
+    expect($product->fresh()->primaryImageUrl())->toBe($source)
+        ->and($product->fresh()->galleryUrls())->toBe([$source])
+        ->and($collection->fresh()->imageUrl())->toBe($source)
+        ->and($hero->fresh()->desktopImageUrl())->toBe($source)
+        ->and($hero->fresh()->mobileImageUrl())->toBe($source)
+        ->and($promo->fresh()->resolvedImageUrl())->toBe($source)
+        ->and($popup->fresh()->resolvedImageUrl())->toBe($source)
+        ->and($article->fresh()->featuredImageUrl())->toBe($source)
+        ->and($settings->fresh()->logoUrl())->toBe($source)
+        ->and($settings->fresh()->logoWhiteUrl())->toBe($source)
+        ->and($settings->fresh()->footerLogoUrl())->toBe($source)
+        ->and($settings->fresh()->customFaviconUrl())->toBe($source)
+        ->and($settings->fresh()->seoOgImageUrl())->toBe($source);
 });

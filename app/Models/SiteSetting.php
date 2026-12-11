@@ -316,7 +316,7 @@ class SiteSetting extends Model
 
     public function logoUrl(): ?string
     {
-        return $this->logoAsset?->url() ?? MediaHelper::url($this->logo_path);
+        return $this->logoAsset?->sourceUrl() ?? MediaHelper::url($this->logo_path);
     }
 
     /**
@@ -325,7 +325,7 @@ class SiteSetting extends Model
      */
     public function logoWhiteUrl(): ?string
     {
-        return $this->logoWhiteAsset?->url()
+        return $this->logoWhiteAsset?->sourceUrl()
             ?? MediaHelper::url($this->logo_white_path)
             ?? $this->logoUrl();
     }
@@ -335,7 +335,7 @@ class SiteSetting extends Model
      */
     public function footerLogoUrl(): ?string
     {
-        return $this->footerLogoAsset?->url()
+        return $this->footerLogoAsset?->sourceUrl()
             ?? MediaHelper::url($this->footer_logo_path)
             ?? $this->logoUrl();
     }
@@ -345,7 +345,7 @@ class SiteSetting extends Model
      */
     public function customFaviconUrl(): ?string
     {
-        return $this->faviconAsset?->url() ?? MediaHelper::url($this->favicon_path);
+        return $this->faviconAsset?->sourceUrl() ?? MediaHelper::url($this->favicon_path);
     }
 
     /**
@@ -420,7 +420,7 @@ class SiteSetting extends Model
     public function seoOgImageUrl(): ?string
     {
         if ($this->imageAsset !== null) {
-            return $this->imageAsset->url();
+            return $this->imageAsset->sourceUrl();
         }
 
         return MediaHelper::url($this->seo_og_image_path);
