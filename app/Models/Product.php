@@ -63,7 +63,7 @@ class Product extends Model
     public function primaryImageUrl(): ?string
     {
         if ($this->imageAsset !== null) {
-            return $this->imageAsset->url();
+            return $this->imageAsset->sourceUrl();
         }
 
         if ($this->image_path !== null && $this->image_path !== '') {
@@ -71,7 +71,7 @@ class Product extends Model
         }
 
         if ($this->featuredAsset !== null) {
-            return $this->featuredAsset->url();
+            return $this->featuredAsset->sourceUrl();
         }
 
         $firstGallery = is_array($this->gallery_paths) ? ($this->gallery_paths[0] ?? null) : null;
@@ -103,11 +103,11 @@ class Product extends Model
         }
 
         foreach ($this->assets as $asset) {
-            $urls[] = $asset->url();
+            $urls[] = $asset->sourceUrl();
         }
 
         if ($urls === [] && $this->featuredAsset !== null) {
-            $urls[] = $this->featuredAsset->url();
+            $urls[] = $this->featuredAsset->sourceUrl();
         }
 
         return array_values(array_unique($urls));

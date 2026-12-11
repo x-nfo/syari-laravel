@@ -60,7 +60,7 @@ class HeroBanner extends Model
     public function desktopImageUrl(): ?string
     {
         if ($this->imageAsset !== null) {
-            return $this->imageAsset->url();
+            return $this->imageAsset->sourceUrl();
         }
 
         return MediaHelper::url($this->image_url);
@@ -69,7 +69,7 @@ class HeroBanner extends Model
     public function mobileImageUrl(): ?string
     {
         if ($this->mobileImageAsset !== null) {
-            return $this->mobileImageAsset->url();
+            return $this->mobileImageAsset->sourceUrl();
         }
 
         return MediaHelper::url($this->mobile_image_url);
@@ -78,7 +78,7 @@ class HeroBanner extends Model
     public function desktopVideoUrl(): ?string
     {
         if ($this->videoAsset !== null) {
-            return $this->videoAsset->url(preferPreview: false);
+            return $this->videoAsset->sourceUrl();
         }
 
         return MediaHelper::url($this->video_url);
@@ -87,7 +87,7 @@ class HeroBanner extends Model
     public function mobileVideoUrl(): ?string
     {
         if ($this->mobileVideoAsset !== null) {
-            return $this->mobileVideoAsset->url(preferPreview: false);
+            return $this->mobileVideoAsset->sourceUrl();
         }
 
         return MediaHelper::url($this->mobile_video_url);

@@ -40,7 +40,7 @@ class PromoBanner extends Model
     public function resolvedImageUrl(): ?string
     {
         if ($this->imageAsset !== null) {
-            return $this->imageAsset->url();
+            return $this->imageAsset->sourceUrl();
         }
 
         return MediaHelper::url($this->image_url);
