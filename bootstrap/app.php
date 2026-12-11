@@ -13,6 +13,7 @@ use Inertia\Inertia;
 use Spatie\Permission\Middleware\PermissionMiddleware;
 use Spatie\Permission\Middleware\RoleMiddleware;
 use Spatie\Permission\Middleware\RoleOrPermissionMiddleware;
+use Symfony\Component\HttpFoundation\Response;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -47,32 +48,51 @@ return Application::configure(basePath: dirname(__DIR__))
             fn (Request $request): bool => ! $request->hasHeader('X-Inertia') && ($request->is('api/*') || $request->expectsJson()),
         );
 
-        $exceptions->render(function (ThrottleRequestsException $e, Request $request) {
-            $headers = $e->getHeaders();
-            $retryAfterHeader = $headers['Retry-After'] ?? null;
-            $retryAfter = is_numeric($retryAfterHeader)
+        $exceptions->respond(function (Response $response, Throwable $exception, Request $request): Response {
+            $status = $response->getStatusCode();
+
+            if (! $request->hasHeader('X-Inertia') && ($request->is('api/*') || $request->expectsJson())) {
+                if ($exception instanceof ThrottleRequestsException || $status === 429) {
+                    $headers = $response->headers->all();
+                    $retryAfterHeader = $response->headers->get('Retry-After');
+                    $retryAfter = is_numeric($retryAfterHeader)
+                        ? max(0, (int) $retryAfterHeader)
+                        : null;
+
+                    return response()->json([
+                        'message' => 'Terlalu banyak permintaan. Silakan tunggu beberapa saat sebelum mencoba kembali.',
+                        'status' => 429,
+                        'retry_after' => $retryAfter,
+                    ], 429, $headers);
+                }
+
+                return $response;
+            }
+
+            if (! in_array($status, [404, 429, 500, 503], true)) {
+                return $response;
+            }
+
+            if ($status === 500 && app()->environment('local') && (bool) config('app.debug')) {
+                return $response;
+            }
+
+            $retryAfterHeader = $response->headers->get('Retry-After');
+            $retryAfter = $status === 429 && is_numeric($retryAfterHeader)
                 ? max(0, (int) $retryAfterHeader)
                 : null;
 
-            if (! $request->hasHeader('X-Inertia') && ($request->is('api/*') || $request->expectsJson())) {
-                return response()->json([
-                    'message' => 'Terlalu banyak permintaan. Silakan tunggu beberapa saat sebelum mencoba kembali.',
-                    'status' => 429,
-                    'retry_after' => $retryAfter,
-                ], 429, $headers);
-            }
-
-            $response = Inertia::render('errors/429', [
-                'status' => 429,
+            $inertiaResponse = Inertia::render('errors/error', [
+                'status' => $status,
                 'retryAfter' => $retryAfter,
             ])->toResponse($request);
 
-            $response->setStatusCode(429);
+            $inertiaResponse->setStatusCode($status);
 
-            foreach ($headers as $key => $value) {
-                $response->headers->set((string) $key, $value);
+            foreach ($response->headers->allPreserveCaseWithoutCookies() as $key => $values) {
+                $inertiaResponse->headers->set((string) $key, $values);
             }
 
-            return $response;
+            return $inertiaResponse;
         });
     })->create();
