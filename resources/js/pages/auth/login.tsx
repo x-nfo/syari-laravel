@@ -34,15 +34,6 @@ export default function Login({ status, canResetPassword }: Props) {
                     <h1 className="mt-6 text-center font-serif text-3xl font-bold text-karima-brand">
                         {isEn ? 'Sign In' : 'Masuk'}
                     </h1>
-                    <p className="mt-2 text-center text-sm text-karima-ink/70">
-                        {isEn ? 'Or' : 'Atau'}{' '}
-                        <Link
-                            href={register()}
-                            className="font-medium text-karima-accent transition-colors hover:text-karima-brand"
-                        >
-                            {isEn ? 'Sign Up' : 'Daftar'}
-                        </Link>
-                    </p>
                 </div>
 
                 <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md">
@@ -240,6 +231,18 @@ export default function Login({ status, canResetPassword }: Props) {
                                 </div>
                             )}
                         </Form>
+
+                        <p className="mt-6 border-t border-karima-brand/10 pt-6 text-center text-sm text-karima-ink/70">
+                            {isEn
+                                ? "Don't have an account?"
+                                : 'Belum punya akun?'}{' '}
+                            <Link
+                                href={register()}
+                                className="font-semibold text-karima-accent underline-offset-4 transition-colors hover:text-karima-brand hover:underline"
+                            >
+                                {isEn ? 'Sign up' : 'Daftar'}
+                            </Link>
+                        </p>
                     </div>
                 </div>
             </div>

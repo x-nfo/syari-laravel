@@ -36,15 +36,6 @@ export default function Register({ passwordRules }: Props) {
                     <h1 className="mt-6 text-center font-serif text-3xl font-bold text-karima-brand">
                         {isEn ? 'Create Account' : 'Buat Akun'}
                     </h1>
-                    <p className="mt-2 text-center text-sm text-karima-ink/70">
-                        {isEn ? 'Or' : 'Atau'}{' '}
-                        <Link
-                            href={login()}
-                            className="font-medium text-karima-accent transition-colors hover:text-karima-brand"
-                        >
-                            {isEn ? 'Log In' : 'Masuk'}
-                        </Link>
-                    </p>
                 </div>
 
                 <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md">
@@ -250,6 +241,18 @@ export default function Register({ passwordRules }: Props) {
                                 </div>
                             )}
                         </Form>
+
+                        <p className="mt-6 border-t border-karima-brand/10 pt-6 text-center text-sm text-karima-ink/70">
+                            {isEn
+                                ? 'Already have an account?'
+                                : 'Sudah punya akun?'}{' '}
+                            <Link
+                                href={login()}
+                                className="font-semibold text-karima-accent underline-offset-4 transition-colors hover:text-karima-brand hover:underline"
+                            >
+                                {isEn ? 'Sign in' : 'Masuk'}
+                            </Link>
+                        </p>
                     </div>
                 </div>
             </div>
