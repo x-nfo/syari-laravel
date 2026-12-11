@@ -4,7 +4,9 @@ namespace App\Providers;
 
 use App\Actions\Fortify\CreateNewUser;
 use App\Actions\Fortify\ResetUserPassword;
+use App\Support\AuthRedirect;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
@@ -12,6 +14,10 @@ use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
 use Inertia\Inertia;
+use Laravel\Fortify\Contracts\LoginResponse;
+use Laravel\Fortify\Contracts\RegisterResponse;
+use Laravel\Fortify\Contracts\TwoFactorLoginResponse;
+use Laravel\Fortify\Contracts\VerifyEmailResponse;
 use Laravel\Fortify\Features;
 use Laravel\Fortify\Fortify;
 
@@ -31,6 +37,7 @@ class FortifyServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureActions();
+        $this->configureResponses();
         $this->configureViews();
         $this->configureRateLimiting();
         $this->configureRouteThrottling();
@@ -43,6 +50,52 @@ class FortifyServiceProvider extends ServiceProvider
     {
         Fortify::resetUserPasswordsUsing(ResetUserPassword::class);
         Fortify::createUsersUsing(CreateNewUser::class);
+    }
+
+    /**
+     * Configure role-aware Fortify redirect responses.
+     */
+    private function configureResponses(): void
+    {
+        $this->app->singleton(LoginResponse::class, static fn (): LoginResponse => new class implements LoginResponse
+        {
+            public function toResponse($request)
+            {
+                return $request->wantsJson()
+                    ? response()->json(['two_factor' => false])
+                    : AuthRedirect::intendedResponse($request);
+            }
+        });
+
+        $this->app->singleton(TwoFactorLoginResponse::class, static fn (): TwoFactorLoginResponse => new class implements TwoFactorLoginResponse
+        {
+            public function toResponse($request)
+            {
+                return $request->wantsJson()
+                    ? new JsonResponse('', 204)
+                    : AuthRedirect::intendedResponse($request);
+            }
+        });
+
+        $this->app->singleton(RegisterResponse::class, static fn (): RegisterResponse => new class implements RegisterResponse
+        {
+            public function toResponse($request)
+            {
+                return $request->wantsJson()
+                    ? new JsonResponse('', 201)
+                    : AuthRedirect::intendedResponse($request);
+            }
+        });
+
+        $this->app->singleton(VerifyEmailResponse::class, static fn (): VerifyEmailResponse => new class implements VerifyEmailResponse
+        {
+            public function toResponse($request)
+            {
+                return $request->wantsJson()
+                    ? new JsonResponse('', 204)
+                    : AuthRedirect::intendedResponse($request, querySuffix: '?verified=1');
+            }
+        });
     }
 
     /**

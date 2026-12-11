@@ -92,4 +92,13 @@ class PasswordResetTest extends TestCase
 
         $response->assertSessionHasErrors('email');
     }
+
+    public function test_authenticated_customer_visiting_password_reset_routes_is_redirected_to_account(): void
+    {
+        $customer = Customer::factory()->create();
+
+        $this->actingAs($customer)
+            ->get(route('password.request'))
+            ->assertRedirect(route('storefront.account', ['lang' => 'id'], absolute: false));
+    }
 }
