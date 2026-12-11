@@ -39,8 +39,7 @@ const ERROR_CONFIGS: Record<number, ErrorConfig> = {
             'Aktivitas Anda terdeteksi terlalu cepat dalam waktu singkat, seperti percobaan masuk, reset kata sandi, atau pelacakan pesanan. Demi keamanan akun dan kenyamanan bersama, kami membatasi permintaan untuk sementara.',
         icon: ShieldAlert,
         showWaitBox: true,
-        waitMessage:
-            'Silakan tunggu beberapa saat sebelum mencoba kembali.',
+        waitMessage: 'Silakan tunggu beberapa saat sebelum mencoba kembali.',
     },
     500: {
         title: 'Terjadi Kesalahan Server',
@@ -54,8 +53,7 @@ const ERROR_CONFIGS: Record<number, ErrorConfig> = {
             'Toko kami sedang menjalani pemeliharaan singkat untuk meningkatkan kenyamanan berbelanja Anda. Silakan kunjungi kembali beberapa saat lagi.',
         icon: Wrench,
         showWaitBox: true,
-        waitMessage:
-            'Layanan akan segera kembali normal dalam beberapa saat.',
+        waitMessage: 'Layanan akan segera kembali normal dalam beberapa saat.',
     },
 };
 
