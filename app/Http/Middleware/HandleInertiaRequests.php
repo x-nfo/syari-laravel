@@ -149,8 +149,8 @@ class HandleInertiaRequests extends Middleware
                                 'item_discount' => $itemDiscount,
                                 'final_line_total' => max(0, $lineTotal - $itemDiscount),
                                 'max_quantity' => ($variant !== null && $variant->track_inventory)
-                                    ? max(1, $variant->stock_on_hand)
-                                    : 99,
+                                    ? max(1, min(CartService::MAX_ITEM_QUANTITY, $variant->stock_on_hand))
+                                    : CartService::MAX_ITEM_QUANTITY,
                                 'image_url' => $variant?->imageUrl(),
                             ];
                         })->values()->all(),
