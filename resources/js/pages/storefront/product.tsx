@@ -10,7 +10,7 @@ import {
     Tag,
     Zap,
 } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { CountdownTimer } from '@/components/storefront/countdown-timer';
 import {
     type AppliedAutoPromoItem,
@@ -236,7 +236,6 @@ export default function ProductPage({
         pendingItems,
         itemErrors,
     } = useCartQuantitySync();
-    const [selectedQuantity, setSelectedQuantity] = useState(1);
     const hasMultiDimOptions =
         product.option_groups.length > 0 &&
         product.variants.some((v) => v.option_value_ids.length > 0);
@@ -317,10 +316,6 @@ export default function ProductPage({
         ? itemErrors[activeCartItem.id]
         : undefined;
 
-    useEffect(() => {
-        setSelectedQuantity(1);
-    }, [activeVariant?.id]);
-
     const reviewCount = product.review_summary?.total ?? product.reviews.length;
     const avgRating =
         product.review_summary?.average ??
@@ -397,16 +392,12 @@ export default function ProductPage({
             return;
         }
 
-        const boundedQty = Math.min(
-            Math.max(1, maxAllowedQty),
-            Math.max(1, selectedQuantity),
-        );
         setSubmittingAction(redirectToCheckout ? 'checkout' : 'cart');
         router.post(
             '/api/cart/items',
             {
                 variant_id: activeVariant.id,
-                quantity: boundedQty,
+                quantity: 1,
                 open_drawer: !redirectToCheckout,
             },
             {
@@ -1296,72 +1287,40 @@ export default function ProductPage({
                                                 }
                                             />
                                         ) : (
-                                            <>
-                                                <QuantityInput
-                                                    value={selectedQuantity}
-                                                    min={1}
-                                                    max={Math.max(
-                                                        1,
-                                                        maxAllowedQty,
-                                                    )}
-                                                    disabled={
-                                                        !activeVariant?.in_stock ||
-                                                        submittingAction !==
-                                                            null
-                                                    }
-                                                    locale={locale}
-                                                    size="lg"
-                                                    className="h-auto rounded-[3px]"
-                                                    ariaLabel={
-                                                        locale === 'en'
-                                                            ? 'Select quantity'
-                                                            : 'Pilih jumlah'
-                                                    }
-                                                    onChange={(nextQty) =>
-                                                        setSelectedQuantity(
-                                                            nextQty,
-                                                        )
-                                                    }
-                                                />
-                                                <button
-                                                    type="button"
-                                                    disabled={
-                                                        !activeVariant?.in_stock ||
-                                                        submittingAction !==
-                                                            null
-                                                    }
-                                                    onClick={() =>
-                                                        addToCart(false)
-                                                    }
-                                                    aria-label={
-                                                        locale === 'en'
-                                                            ? 'Add to Cart'
-                                                            : 'Tambah ke Keranjang'
-                                                    }
-                                                    title={
-                                                        locale === 'en'
-                                                            ? 'Add to Cart'
-                                                            : 'Tambah ke Keranjang'
-                                                    }
-                                                    className={`flex w-14 shrink-0 items-center justify-center rounded-[3px] py-4 transition-all duration-500 sm:w-16 lg:w-20 lg:py-6 ${
-                                                        !activeVariant?.in_stock
-                                                            ? 'cursor-not-allowed border border-stone-200 bg-stone-200 text-stone-400'
-                                                            : 'bg-karima-brand/10 text-karima-brand hover:bg-karima-brand hover:text-white'
-                                                    }`}
-                                                >
-                                                    {submittingAction ===
-                                                    'cart' ? (
-                                                        <span className="animate-pulse text-xs lg:text-sm">
-                                                            ...
-                                                        </span>
-                                                    ) : (
-                                                        <ShoppingBag
-                                                            className="h-4.5 w-4.5 lg:h-5 lg:w-5"
-                                                            strokeWidth={1.5}
-                                                        />
-                                                    )}
-                                                </button>
-                                            </>
+                                            <button
+                                                type="button"
+                                                disabled={
+                                                    !activeVariant?.in_stock ||
+                                                    submittingAction !== null
+                                                }
+                                                onClick={() => addToCart(false)}
+                                                aria-label={
+                                                    locale === 'en'
+                                                        ? 'Add to Cart'
+                                                        : 'Tambah ke Keranjang'
+                                                }
+                                                title={
+                                                    locale === 'en'
+                                                        ? 'Add to Cart'
+                                                        : 'Tambah ke Keranjang'
+                                                }
+                                                className={`flex w-14 shrink-0 items-center justify-center rounded-[3px] py-4 transition-all duration-500 sm:w-16 lg:w-20 lg:py-6 ${
+                                                    !activeVariant?.in_stock
+                                                        ? 'cursor-not-allowed border border-stone-200 bg-stone-200 text-stone-400'
+                                                        : 'bg-karima-brand/10 text-karima-brand hover:bg-karima-brand hover:text-white'
+                                                }`}
+                                            >
+                                                {submittingAction === 'cart' ? (
+                                                    <span className="animate-pulse text-xs lg:text-sm">
+                                                        ...
+                                                    </span>
+                                                ) : (
+                                                    <ShoppingBag
+                                                        className="h-4.5 w-4.5 lg:h-5 lg:w-5"
+                                                        strokeWidth={1.5}
+                                                    />
+                                                )}
+                                            </button>
                                         )}
 
                                         <button
@@ -1554,47 +1513,25 @@ export default function ProductPage({
                                     }
                                 />
                             ) : (
-                                <>
-                                    <QuantityInput
-                                        value={selectedQuantity}
-                                        min={1}
-                                        max={Math.max(1, maxAllowedQty)}
-                                        disabled={
-                                            !activeVariant.in_stock ||
-                                            submittingAction !== null
-                                        }
-                                        locale={locale}
-                                        size="sm"
-                                        className="h-10"
-                                        ariaLabel={
-                                            locale === 'en'
-                                                ? 'Select quantity'
-                                                : 'Pilih jumlah'
-                                        }
-                                        onChange={(nextQty) =>
-                                            setSelectedQuantity(nextQty)
-                                        }
+                                <button
+                                    type="button"
+                                    disabled={
+                                        !activeVariant.in_stock ||
+                                        submittingAction !== null
+                                    }
+                                    onClick={() => addToCart(false)}
+                                    aria-label={
+                                        locale === 'en'
+                                            ? 'Add to Cart'
+                                            : 'Tambah Keranjang'
+                                    }
+                                    className="flex h-10 w-12 items-center justify-center border border-karima-brand/25 text-karima-brand disabled:opacity-40"
+                                >
+                                    <ShoppingBag
+                                        className="h-4 w-4"
+                                        strokeWidth={1.5}
                                     />
-                                    <button
-                                        type="button"
-                                        disabled={
-                                            !activeVariant.in_stock ||
-                                            submittingAction !== null
-                                        }
-                                        onClick={() => addToCart(false)}
-                                        aria-label={
-                                            locale === 'en'
-                                                ? 'Add to Cart'
-                                                : 'Tambah Keranjang'
-                                        }
-                                        className="flex h-10 w-12 items-center justify-center border border-karima-brand/25 text-karima-brand disabled:opacity-40"
-                                    >
-                                        <ShoppingBag
-                                            className="h-4 w-4"
-                                            strokeWidth={1.5}
-                                        />
-                                    </button>
-                                </>
+                                </button>
                             )}
                             <button
                                 type="button"
