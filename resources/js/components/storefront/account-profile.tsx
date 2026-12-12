@@ -12,6 +12,7 @@ import {
 import { useState, type FormEvent, type ReactNode } from 'react';
 import InputError from '@/components/input-error';
 import PasswordInput from '@/components/password-input';
+import DestinationSearch from '@/components/storefront/destination-search';
 import { KarimaButton } from '@/components/storefront/karima-button';
 import {
     Dialog,
@@ -35,6 +36,8 @@ export interface AccountAddress {
     province: string | null;
     postal_code: string | null;
     country_code: string;
+    rajaongkir_destination_id: string | null;
+    needs_region?: boolean;
     is_default_shipping: boolean;
     is_default_billing: boolean;
 }
@@ -771,6 +774,14 @@ function AddressCard({
                             {address.phone}
                         </span>
                     )}
+                    {address.needs_region && (
+                        <span className="mt-1 inline-block w-fit rounded bg-amber-100 px-2 py-0.5 text-xxs font-semibold text-amber-800">
+                            {tx(
+                                'Lengkapi wilayah pengiriman',
+                                'Complete shipping region',
+                            )}
+                        </span>
+                    )}
                     <div className="mt-2 flex flex-col text-sm text-karima-ink/80">
                         <span>
                             {address.street_line1}
@@ -885,6 +896,7 @@ function AddressFormModal({
         city: address?.city ?? '',
         province: address?.province ?? '',
         postal_code: address?.postal_code ?? '',
+        rajaongkir_destination_id: address?.rajaongkir_destination_id ?? '',
     });
 
     const submit = (event: FormEvent) => {
@@ -1009,6 +1021,89 @@ function AddressFormModal({
                             />
                             <InputError
                                 message={form.errors.street_line2}
+                                className="mt-1 text-xs text-red-700"
+                            />
+                        </div>
+
+                        <div className="sm:col-span-2">
+                            <Label
+                                htmlFor="address-destination"
+                                className={labelClass}
+                            >
+                                {tx(
+                                    'Kecamatan / Kota Tujuan Pengiriman',
+                                    'Shipping District / City',
+                                )}
+                                <span className="text-rose-500">*</span>
+                            </Label>
+                            <div className="mt-1">
+                                <DestinationSearch
+                                    id="address-destination"
+                                    value={
+                                        form.data.rajaongkir_destination_id !==
+                                        ''
+                                            ? [
+                                                  form.data.city,
+                                                  form.data.province,
+                                              ]
+                                                  .filter(Boolean)
+                                                  .join(', ')
+                                            : ''
+                                    }
+                                    selectedId={
+                                        form.data.rajaongkir_destination_id
+                                    }
+                                    placeholder={tx(
+                                        'Cari kecamatan / kota (min. 3 huruf)...',
+                                        'Search district / city (min. 3 chars)...',
+                                    )}
+                                    emptyText={tx(
+                                        'Tujuan tidak ditemukan. Coba kata kunci lain.',
+                                        'No destination found. Try another keyword.',
+                                    )}
+                                    errorText={tx(
+                                        'Layanan wilayah sedang bermasalah. Coba lagi sebentar.',
+                                        'Region service is unavailable. Please try again shortly.',
+                                    )}
+                                    loadingText={tx(
+                                        'Mencari tujuan...',
+                                        'Searching destinations...',
+                                    )}
+                                    invalid={Boolean(
+                                        form.errors.rajaongkir_destination_id,
+                                    )}
+                                    className={cn(
+                                        inputClass,
+                                        form.errors.rajaongkir_destination_id &&
+                                            'border-rose-500',
+                                    )}
+                                    onQueryChange={() =>
+                                        form.setData(
+                                            'rajaongkir_destination_id',
+                                            '',
+                                        )
+                                    }
+                                    onSelect={(destination) =>
+                                        form.setData((prev) => ({
+                                            ...prev,
+                                            rajaongkir_destination_id: String(
+                                                destination.id,
+                                            ),
+                                            city:
+                                                destination.city_name ||
+                                                destination.label,
+                                            province:
+                                                destination.province_name ||
+                                                prev.province,
+                                            postal_code:
+                                                destination.zip_code ||
+                                                prev.postal_code,
+                                        }))
+                                    }
+                                />
+                            </div>
+                            <InputError
+                                message={form.errors.rajaongkir_destination_id}
                                 className="mt-1 text-xs text-red-700"
                             />
                         </div>

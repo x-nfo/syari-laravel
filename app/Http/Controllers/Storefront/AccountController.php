@@ -34,19 +34,7 @@ class AccountController extends Controller
             ->orderByDesc('is_default_billing')
             ->latest('id')
             ->get()
-            ->map(static fn (Address $address): array => [
-                'id' => $address->id,
-                'full_name' => $address->full_name,
-                'phone' => $address->phone,
-                'street_line1' => $address->street_line1,
-                'street_line2' => $address->street_line2,
-                'city' => $address->city,
-                'province' => $address->province,
-                'postal_code' => $address->postal_code,
-                'country_code' => $address->country_code,
-                'is_default_shipping' => $address->is_default_shipping,
-                'is_default_billing' => $address->is_default_billing,
-            ])
+            ->map(static fn (Address $address): array => $address->toStorefrontArray())
             ->all();
 
         return Inertia::render('storefront/account', [
@@ -220,6 +208,7 @@ class AccountController extends Controller
             'city' => ['required', 'string', 'max:120'],
             'province' => ['nullable', 'string', 'max:120'],
             'postal_code' => ['nullable', 'string', 'max:20'],
+            'rajaongkir_destination_id' => ['required', 'string', 'max:32'],
         ]);
     }
 

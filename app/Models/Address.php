@@ -46,6 +46,30 @@ class Address extends Model
     }
 
     /**
+     * Storefront (Inertia) payload shared by the account page and checkout.
+     *
+     * @return array<string, mixed>
+     */
+    public function toStorefrontArray(): array
+    {
+        return [
+            'id' => $this->id,
+            'full_name' => $this->full_name,
+            'phone' => $this->phone,
+            'street_line1' => $this->street_line1,
+            'street_line2' => $this->street_line2,
+            'city' => $this->city,
+            'province' => $this->province,
+            'postal_code' => $this->postal_code,
+            'country_code' => $this->country_code,
+            'rajaongkir_destination_id' => $this->rajaongkir_destination_id,
+            'is_default_shipping' => $this->is_default_shipping,
+            'is_default_billing' => $this->is_default_billing,
+            'needs_region' => blank($this->rajaongkir_destination_id),
+        ];
+    }
+
+    /**
      * @return array<string, string>
      */
     protected function casts(): array

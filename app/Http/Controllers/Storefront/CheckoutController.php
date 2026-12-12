@@ -4,10 +4,12 @@ namespace App\Http\Controllers\Storefront;
 
 use App\Enums\OrderState;
 use App\Http\Controllers\Controller;
+use App\Models\Address;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\OrderPromotion;
 use App\Models\SiteSetting;
+use App\Models\User;
 use App\Services\BankTransferService;
 use App\Services\CancelOrderAction;
 use App\Services\CartService;
@@ -18,6 +20,7 @@ use DomainException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -46,7 +49,17 @@ class CheckoutController extends Controller
         $promo = $summary['promotion'];
         $itemDiscounts = $summary['item_discounts'];
 
+        $addresses = $user?->addresses()
+            ->orderByDesc('is_default_shipping')
+            ->latest('id')
+            ->get()
+            ->map(static fn (Address $address): array => $address->toStorefrontArray())
+            ->all() ?? [];
+        $defaultAddress = $addresses[0] ?? null;
+
         return Inertia::render('storefront/checkout', [
+            'addresses' => $addresses,
+            'default_address' => $defaultAddress,
             'cart' => [
                 'coupon_code' => $cart->coupon_code,
                 'rajaongkir_destination_id' => $cart->rajaongkir_destination_id,
@@ -133,6 +146,12 @@ class CheckoutController extends Controller
             'shipping_service' => ['required', 'string', 'max:64'],
             'notes' => ['nullable', 'string', 'max:500'],
             'idempotency_key' => ['nullable', 'string', 'max:64'],
+            'address_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('addresses', 'id')->where('user_id', (int) $request->user()?->id),
+            ],
+            'save_address' => ['nullable', 'boolean'],
         ]);
 
         $cart = $this->cartService->resolveForRequest($request);
@@ -174,9 +193,55 @@ class CheckoutController extends Controller
             return back()->with('error', $e->getMessage());
         }
 
+        if ($user !== null) {
+            $this->syncAddressBook($user, $validated);
+        }
+
         return redirect()->route('storefront.checkout.confirmation', [
             'lang' => $lang,
             'orderCode' => $order->code,
+        ]);
+    }
+
+    /**
+     * Never overwrite a saved address from checkout. Only complete a legacy
+     * address that lacks a RajaOngkir destination, or add a new one on request.
+     *
+     * @param  array<string, mixed>  $validated
+     */
+    private function syncAddressBook(User $user, array $validated): void
+    {
+        if (isset($validated['address_id'])) {
+            $address = $user->addresses()->whereKey((int) $validated['address_id'])->first();
+
+            if ($address !== null && blank($address->rajaongkir_destination_id)) {
+                $address->update([
+                    'rajaongkir_destination_id' => (string) $validated['rajaongkir_destination_id'],
+                    'city' => $validated['city'],
+                    'province' => $validated['province'] ?? $address->province,
+                    'postal_code' => $validated['postal_code'],
+                ]);
+            }
+
+            return;
+        }
+
+        if (! (bool) ($validated['save_address'] ?? false)) {
+            return;
+        }
+
+        $user->addresses()->create([
+            'full_name' => $validated['customer_name'],
+            'phone' => $validated['customer_phone'],
+            'street_line1' => $validated['street_line1'],
+            'street_line2' => $validated['street_line2'] ?? null,
+            'city' => $validated['city'],
+            'province' => $validated['province'] ?? null,
+            'postal_code' => $validated['postal_code'],
+            'country_code' => 'ID',
+            'rajaongkir_destination_id' => (string) $validated['rajaongkir_destination_id'],
+            'is_default_shipping' => ! $user->addresses()->where('is_default_shipping', true)->exists(),
+            'is_default_billing' => ! $user->addresses()->where('is_default_billing', true)->exists(),
         ]);
     }
 

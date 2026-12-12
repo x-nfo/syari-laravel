@@ -16,6 +16,7 @@ function addressPayload(array $overrides = []): array
         'city' => 'Bandung',
         'province' => 'Jawa Barat',
         'postal_code' => '40111',
+        'rajaongkir_destination_id' => '1234',
         ...$overrides,
     ];
 }
@@ -186,4 +187,53 @@ test('deleting the default address promotes a replacement', function (): void {
 
     expect($second->refresh()->is_default_shipping)->toBeTrue()
         ->and($second->is_default_billing)->toBeTrue();
+});
+
+test('address requires a rajaongkir destination and persists it', function (): void {
+    $user = User::factory()->create();
+
+    $this->actingAs($user)
+        ->post('/id/account/addresses', addressPayload(['rajaongkir_destination_id' => '']))
+        ->assertSessionHasErrors('rajaongkir_destination_id');
+
+    expect($user->addresses()->count())->toBe(0);
+
+    $this->actingAs($user)
+        ->post('/id/account/addresses', addressPayload(['rajaongkir_destination_id' => '5678']))
+        ->assertSessionHasNoErrors();
+
+    expect($user->addresses()->firstOrFail()->rajaongkir_destination_id)->toBe('5678');
+});
+
+test('customer cannot set another customer address as default', function (): void {
+    $owner = User::factory()->create();
+    $intruder = User::factory()->create();
+    $address = Address::query()->create([
+        'user_id' => $owner->id,
+        ...addressPayload(),
+        'country_code' => 'ID',
+    ]);
+
+    $this->actingAs($intruder)
+        ->patch("/id/account/addresses/{$address->id}/default", ['type' => 'shipping'])
+        ->assertNotFound();
+
+    expect($address->refresh()->is_default_shipping)->toBeFalse();
+});
+
+test('account page exposes destination id and flags legacy addresses', function (): void {
+    $user = User::factory()->create();
+    Address::query()->create(['user_id' => $user->id, ...addressPayload(), 'country_code' => 'ID']);
+    Address::query()->create([
+        'user_id' => $user->id,
+        ...addressPayload(['rajaongkir_destination_id' => null]),
+        'country_code' => 'ID',
+    ]);
+
+    $this->actingAs($user)
+        ->get('/id/account')
+        ->assertInertia(fn ($page) => $page
+            ->has('addresses', 2)
+            ->where('addresses.0.needs_region', true)
+            ->where('addresses.1.needs_region', false));
 });
