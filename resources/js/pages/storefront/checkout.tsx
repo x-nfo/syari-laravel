@@ -42,7 +42,31 @@ interface DestinationOption {
     zip_code?: string;
 }
 
+interface SavedAddress {
+    id: number;
+    full_name: string;
+    phone: string | null;
+    street_line1: string;
+    street_line2: string | null;
+    city: string;
+    province: string | null;
+    postal_code: string | null;
+    rajaongkir_destination_id: string | null;
+    is_default_shipping: boolean;
+    needs_region: boolean;
+}
+
+function regionLabel(address: SavedAddress | null): string {
+    if (address === null || !address.rajaongkir_destination_id) {
+        return '';
+    }
+
+    return [address.city, address.province].filter(Boolean).join(', ');
+}
+
 interface CheckoutProps {
+    addresses?: SavedAddress[];
+    default_address?: SavedAddress | null;
     cart: {
         coupon_code: string | null;
         items: Array<{
@@ -79,10 +103,18 @@ interface CheckoutProps {
     };
 }
 
-export default function CheckoutPage({ cart, summary }: CheckoutProps) {
+export default function CheckoutPage({
+    cart,
+    summary,
+    addresses = [],
+    default_address: defaultAddress = null,
+}: CheckoutProps) {
     const { locale, auth, siteSettings } =
         usePage<StorefrontSharedProps>().props;
-    const [destQuery, setDestQuery] = useState('');
+    const [destQuery, setDestQuery] = useState(regionLabel(defaultAddress));
+    const [selectedAddressId, setSelectedAddressId] = useState<number | null>(
+        defaultAddress?.id ?? null,
+    );
     const [destinations, setDestinations] = useState<DestinationOption[]>([]);
     const [loadingDestinations, setLoadingDestinations] = useState(false);
     const [hasSearchedDest, setHasSearchedDest] = useState(false);
@@ -123,15 +155,18 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
     }, []);
 
     const form = useForm({
-        customer_name: auth.user?.name ?? '',
+        customer_name: defaultAddress?.full_name ?? auth.user?.name ?? '',
         customer_email: auth.user?.email ?? '',
-        customer_phone: '',
-        street_line1: '',
-        street_line2: '',
-        city: '',
-        province: '',
-        postal_code: '',
-        rajaongkir_destination_id: '',
+        customer_phone: defaultAddress?.phone ?? '',
+        street_line1: defaultAddress?.street_line1 ?? '',
+        street_line2: defaultAddress?.street_line2 ?? '',
+        city: defaultAddress?.city ?? '',
+        province: defaultAddress?.province ?? '',
+        postal_code: defaultAddress?.postal_code ?? '',
+        rajaongkir_destination_id:
+            defaultAddress?.rajaongkir_destination_id ?? '',
+        address_id: defaultAddress?.id ?? (null as number | null),
+        save_address: false,
         shipping_courier: '',
         shipping_service: '',
         shipping_cost: 0,
@@ -184,6 +219,56 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
             }
         };
     }, [summary.total_weight]);
+
+    useEffect(() => {
+        const destinationId = Number(form.data.rajaongkir_destination_id);
+        if (destinationId > 0) {
+            void fetchShippingOptions(destinationId);
+        }
+        // Run once: rates for the auto-filled default address.
+    }, []);
+
+    function applyAddress(address: SavedAddress | null) {
+        if (destDebounceRef.current !== null) {
+            window.clearTimeout(destDebounceRef.current);
+            destDebounceRef.current = null;
+        }
+        destAbortRef.current?.abort();
+        setDestinations([]);
+        setHasSearchedDest(false);
+        setDestError(null);
+        setSelectedAddressId(address?.id ?? null);
+        setDestQuery(regionLabel(address));
+        resetShippingSelection(true);
+        form.setData((prev) => ({
+            ...prev,
+            address_id: address?.id ?? null,
+            save_address: false,
+            customer_name: address?.full_name ?? prev.customer_name,
+            customer_phone: address
+                ? (address.phone ?? '')
+                : prev.customer_phone,
+            street_line1: address?.street_line1 ?? '',
+            street_line2: address?.street_line2 ?? '',
+            city: address?.city ?? '',
+            province: address?.province ?? '',
+            postal_code: address?.postal_code ?? '',
+            rajaongkir_destination_id: address?.rajaongkir_destination_id ?? '',
+        }));
+
+        const destinationId = Number(address?.rajaongkir_destination_id ?? 0);
+        if (destinationId > 0) {
+            void fetchShippingOptions(destinationId);
+        }
+    }
+
+    function editAddressField(
+        key: 'street_line1' | 'city' | 'province' | 'postal_code',
+        value: string,
+    ) {
+        setSelectedAddressId(null);
+        form.setData((prev) => ({ ...prev, [key]: value, address_id: null }));
+    }
 
     function formatShippingError(
         errorCode: string | undefined,
@@ -629,6 +714,82 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
                                     ? 'Contact & Shipping Address'
                                     : 'Data Penerima & Alamat Pengiriman'}
                             </h2>
+                            {addresses.length > 0 && (
+                                <div
+                                    role="radiogroup"
+                                    aria-label={
+                                        locale === 'en'
+                                            ? 'Saved addresses'
+                                            : 'Alamat tersimpan'
+                                    }
+                                    className="mt-4 grid gap-3 md:grid-cols-2"
+                                >
+                                    {addresses.map((address) => (
+                                        <button
+                                            key={address.id}
+                                            type="button"
+                                            role="radio"
+                                            aria-checked={
+                                                selectedAddressId === address.id
+                                            }
+                                            onClick={() =>
+                                                applyAddress(address)
+                                            }
+                                            className={`rounded-lg border-2 p-3 text-left text-sm transition-colors ${
+                                                selectedAddressId === address.id
+                                                    ? 'border-karima-brand bg-karima-brand/5'
+                                                    : 'border-karima-base hover:border-karima-accent/60'
+                                            }`}
+                                        >
+                                            <span className="flex flex-wrap items-center gap-2 font-semibold text-karima-ink">
+                                                {address.full_name}
+                                                {address.is_default_shipping && (
+                                                    <span className="rounded bg-karima-base px-1.5 py-0.5 text-[10px] font-semibold text-karima-brand uppercase">
+                                                        {locale === 'en'
+                                                            ? 'Default'
+                                                            : 'Utama'}
+                                                    </span>
+                                                )}
+                                                {address.needs_region && (
+                                                    <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                                                        {locale === 'en'
+                                                            ? 'Complete region'
+                                                            : 'Lengkapi wilayah'}
+                                                    </span>
+                                                )}
+                                            </span>
+                                            <span className="mt-1 block text-karima-ink/70">
+                                                {address.street_line1}
+                                                {address.street_line2
+                                                    ? `, ${address.street_line2}`
+                                                    : ''}
+                                                , {address.city}
+                                                {address.province
+                                                    ? `, ${address.province}`
+                                                    : ''}{' '}
+                                                {address.postal_code ?? ''}
+                                            </span>
+                                        </button>
+                                    ))}
+                                    <button
+                                        type="button"
+                                        role="radio"
+                                        aria-checked={
+                                            selectedAddressId === null
+                                        }
+                                        onClick={() => applyAddress(null)}
+                                        className={`rounded-lg border-2 border-dashed p-3 text-left text-sm font-semibold transition-colors ${
+                                            selectedAddressId === null
+                                                ? 'border-karima-brand bg-karima-brand/5 text-karima-brand'
+                                                : 'border-karima-base text-karima-ink/70 hover:border-karima-accent/60'
+                                        }`}
+                                    >
+                                        {locale === 'en'
+                                            ? 'Ship to a different address'
+                                            : 'Kirim ke alamat lain'}
+                                    </button>
+                                </div>
+                            )}
                             <div className="mt-4 grid gap-4 md:grid-cols-2">
                                 <input
                                     required
@@ -684,7 +845,7 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
                                     }
                                     value={form.data.postal_code}
                                     onChange={(e) =>
-                                        form.setData(
+                                        editAddressField(
                                             'postal_code',
                                             e.target.value,
                                         )
@@ -700,7 +861,7 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
                                     }
                                     value={form.data.street_line1}
                                     onChange={(e) =>
-                                        form.setData(
+                                        editAddressField(
                                             'street_line1',
                                             e.target.value,
                                         )
@@ -716,7 +877,7 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
                                     }
                                     value={form.data.city}
                                     onChange={(e) =>
-                                        form.setData('city', e.target.value)
+                                        editAddressField('city', e.target.value)
                                     }
                                     className="rounded border border-karima-accent/30 px-3 py-2.5 text-sm"
                                 />
@@ -728,11 +889,31 @@ export default function CheckoutPage({ cart, summary }: CheckoutProps) {
                                     }
                                     value={form.data.province}
                                     onChange={(e) =>
-                                        form.setData('province', e.target.value)
+                                        editAddressField(
+                                            'province',
+                                            e.target.value,
+                                        )
                                     }
                                     className="rounded border border-karima-accent/30 px-3 py-2.5 text-sm"
                                 />
                             </div>
+                            {auth.user && selectedAddressId === null && (
+                                <label className="mt-4 flex items-center gap-2 text-sm text-karima-ink">
+                                    <input
+                                        type="checkbox"
+                                        checked={form.data.save_address}
+                                        onChange={(e) =>
+                                            form.setData(
+                                                'save_address',
+                                                e.target.checked,
+                                            )
+                                        }
+                                    />
+                                    {locale === 'en'
+                                        ? 'Save this address to my address book'
+                                        : 'Simpan alamat ini ke buku alamat'}
+                                </label>
+                            )}
                         </section>
 
                         {/* RajaOngkir Shipping Selector */}
