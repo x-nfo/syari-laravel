@@ -1258,7 +1258,7 @@ export default function ProductPage({
                                                 }
                                                 locale={locale}
                                                 size="lg"
-                                                className="h-auto rounded-[3px]"
+                                                className="h-auto self-stretch rounded-[3px] lg:h-auto"
                                                 ariaLabel={
                                                     locale === 'en'
                                                         ? 'Cart quantity'
@@ -1343,11 +1343,7 @@ export default function ProductPage({
                                                         : 'Memproses...'}
                                                 </span>
                                             ) : activeVariant?.in_stock ? (
-                                                locale === 'en' ? (
-                                                    'Checkout Now'
-                                                ) : (
-                                                    'Checkout Sekarang'
-                                                )
+                                                'Checkout'
                                             ) : locale === 'en' ? (
                                                 'Sold Out'
                                             ) : (
