@@ -43,11 +43,15 @@ class CartController extends Controller
                         : null;
                     $lineTotal = $unitPrice * $item->quantity;
                     $itemDiscount = $itemDiscounts[$item->id] ?? 0;
+                    $maxQuantity = ($variant !== null && $variant->track_inventory)
+                        ? max(1, min(CartService::MAX_ITEM_QUANTITY, $variant->stock_on_hand))
+                        : CartService::MAX_ITEM_QUANTITY;
 
                     return [
                         'id' => $item->id,
                         'variant_id' => $item->product_variant_id,
                         'quantity' => $item->quantity,
+                        'max_quantity' => $maxQuantity,
                         'sku' => $variant !== null ? $variant->sku : '',
                         'product_slug' => $product !== null ? $product->slug : '',
                         'product_name' => $product !== null ? (string) $product->getTranslation('name', $lang) : '',
@@ -105,7 +109,7 @@ class CartController extends Controller
     {
         $validated = $request->validate([
             'variant_id' => ['required', 'integer', 'exists:product_variants,id'],
-            'quantity' => ['integer', 'min:1', 'max:99'],
+            'quantity' => ['integer', 'min:1', 'max:'.CartService::MAX_ITEM_QUANTITY],
             'open_drawer' => ['sometimes', 'boolean'],
         ]);
 
@@ -133,7 +137,7 @@ class CartController extends Controller
     public function updateItem(Request $request, int $cartItem): RedirectResponse
     {
         $validated = $request->validate([
-            'quantity' => ['required', 'integer', 'min:0', 'max:99'],
+            'quantity' => ['required', 'integer', 'min:0', 'max:'.CartService::MAX_ITEM_QUANTITY],
         ]);
 
         $cart = $this->cartService->resolveForRequest($request);

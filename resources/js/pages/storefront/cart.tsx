@@ -2,6 +2,8 @@ import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { Tag, Trash2, X } from 'lucide-react';
 import type { FormEvent } from 'react';
 import { PriceDisplay } from '@/components/storefront/price-display';
+import { QuantityInput } from '@/components/storefront/quantity-input';
+import { useCartQuantitySync } from '@/hooks/use-cart-quantity-sync';
 import {
     formatIdr,
     formatTaxRate,
@@ -27,6 +29,7 @@ interface CartProps {
         items: Array<{
             id: number;
             quantity: number;
+            max_quantity: number;
             sku: string;
             product_slug: string;
             product_name: string;
@@ -64,18 +67,13 @@ interface CartProps {
 export default function CartPage({ cart, summary }: CartProps) {
     const { locale } = usePage<StorefrontSharedProps>().props;
     const couponForm = useForm({ coupon_code: cart.coupon_code ?? '' });
-
-    function updateQty(id: number, quantity: number) {
-        router.patch(
-            `/api/cart/items/${id}`,
-            { quantity },
-            { preserveScroll: true },
-        );
-    }
-
-    function removeItem(id: number) {
-        router.delete(`/api/cart/items/${id}`, { preserveScroll: true });
-    }
+    const {
+        updateItemQuantity,
+        removeItem,
+        getDisplayQuantity,
+        pendingItems,
+        itemErrors,
+    } = useCartQuantitySync();
 
     function applyCoupon(e: FormEvent) {
         e.preventDefault();
@@ -129,110 +127,138 @@ export default function CartPage({ cart, summary }: CartProps) {
                 ) : (
                     <div className="mt-8 grid gap-10 lg:grid-cols-3">
                         <div className="space-y-4 lg:col-span-2">
-                            {cart.items.map((item) => (
-                                <div
-                                    key={item.id}
-                                    className="flex items-center justify-between gap-4 rounded-lg border border-karima-base p-4"
-                                >
-                                    <div className="flex items-center gap-4">
-                                        <div className="h-20 w-16 overflow-hidden rounded bg-karima-base">
-                                            {item.image_url && (
-                                                <img
-                                                    src={item.image_url}
-                                                    alt={item.product_name}
-                                                    className="h-full w-full object-cover"
-                                                />
-                                            )}
-                                        </div>
-                                        <div>
-                                            <Link
-                                                href={`/${locale}/products/${item.product_slug}`}
-                                                className="font-medium hover:text-karima-brand"
-                                            >
-                                                {item.product_name}
-                                            </Link>
-                                            <p className="text-xs text-karima-ink/60">
-                                                {item.variant_name} &bull;{' '}
-                                                {item.sku}
-                                            </p>
-                                            <PriceDisplay
-                                                price={item.unit_price}
-                                                originalPrice={
-                                                    item.compare_at_price
-                                                }
-                                                size="sm"
-                                                locale={locale}
-                                                className="mt-1"
-                                            />
-                                            {(item.item_discount ?? 0) > 0 && (
-                                                <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
-                                                    <span className="font-semibold text-rose-700">
-                                                        {formatIdr(
-                                                            item.final_line_total ??
-                                                                Math.max(
-                                                                    0,
-                                                                    item.line_total -
-                                                                        (item.item_discount ??
-                                                                            0),
-                                                                ),
-                                                        )}
-                                                    </span>
-                                                    <span className="text-karima-ink/45 line-through">
-                                                        {formatIdr(
-                                                            item.line_total,
-                                                        )}
-                                                    </span>
-                                                    <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
-                                                        -
-                                                        {formatIdr(
-                                                            item.item_discount ??
-                                                                0,
-                                                        )}
-                                                    </span>
-                                                </div>
-                                            )}
-                                        </div>
-                                    </div>
+                            {cart.items.map((item) => {
+                                const maxQty = Math.max(
+                                    1,
+                                    item.max_quantity ?? 99,
+                                );
+                                const displayQty = getDisplayQuantity(
+                                    item.id,
+                                    item.quantity,
+                                );
+                                const isBusy = Boolean(pendingItems[item.id]);
+                                const itemError = itemErrors[item.id];
 
-                                    <div className="flex items-center gap-3">
-                                        <button
-                                            type="button"
-                                            onClick={() =>
-                                                updateQty(
-                                                    item.id,
-                                                    item.quantity - 1,
-                                                )
-                                            }
-                                            className="h-8 w-8 rounded border border-karima-accent/30 text-sm"
-                                        >
-                                            -
-                                        </button>
-                                        <span className="w-6 text-center text-sm font-medium">
-                                            {item.quantity}
-                                        </span>
-                                        <button
-                                            type="button"
-                                            onClick={() =>
-                                                updateQty(
-                                                    item.id,
-                                                    item.quantity + 1,
-                                                )
-                                            }
-                                            className="h-8 w-8 rounded border border-karima-accent/30 text-sm"
-                                        >
-                                            +
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => removeItem(item.id)}
-                                            aria-label="Remove"
-                                            className="ml-2 text-red-600 hover:text-red-800"
-                                        >
-                                            <Trash2 className="h-4 w-4" />
-                                        </button>
+                                return (
+                                    <div
+                                        key={item.id}
+                                        className="flex items-center justify-between gap-4 rounded-lg border border-karima-base p-4"
+                                    >
+                                        <div className="flex items-center gap-4">
+                                            <div className="h-20 w-16 overflow-hidden rounded bg-karima-base">
+                                                {item.image_url && (
+                                                    <img
+                                                        src={item.image_url}
+                                                        alt={item.product_name}
+                                                        className="h-full w-full object-cover"
+                                                    />
+                                                )}
+                                            </div>
+                                            <div>
+                                                <Link
+                                                    href={`/${locale}/products/${item.product_slug}`}
+                                                    className="font-medium hover:text-karima-brand"
+                                                >
+                                                    {item.product_name}
+                                                </Link>
+                                                <p className="text-xs text-karima-ink/60">
+                                                    {item.variant_name} &bull;{' '}
+                                                    {item.sku}
+                                                </p>
+                                                <PriceDisplay
+                                                    price={item.unit_price}
+                                                    originalPrice={
+                                                        item.compare_at_price
+                                                    }
+                                                    size="sm"
+                                                    locale={locale}
+                                                    className="mt-1"
+                                                />
+                                                {(item.item_discount ?? 0) >
+                                                    0 && (
+                                                    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+                                                        <span className="font-semibold text-rose-700">
+                                                            {formatIdr(
+                                                                item.final_line_total ??
+                                                                    Math.max(
+                                                                        0,
+                                                                        item.line_total -
+                                                                            (item.item_discount ??
+                                                                                0),
+                                                                    ),
+                                                            )}
+                                                        </span>
+                                                        <span className="text-karima-ink/45 line-through">
+                                                            {formatIdr(
+                                                                item.line_total,
+                                                            )}
+                                                        </span>
+                                                        <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                                                            -
+                                                            {formatIdr(
+                                                                item.item_discount ??
+                                                                    0,
+                                                            )}
+                                                        </span>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </div>
+
+                                        <div className="flex flex-col items-end gap-1">
+                                            <div className="flex items-center gap-3">
+                                                <QuantityInput
+                                                    value={displayQty}
+                                                    min={1}
+                                                    max={maxQty}
+                                                    busy={isBusy}
+                                                    locale={locale}
+                                                    size="md"
+                                                    ariaLabel={
+                                                        locale === 'en'
+                                                            ? `Quantity for ${item.product_name}`
+                                                            : `Jumlah untuk ${item.product_name}`
+                                                    }
+                                                    onChange={(
+                                                        nextQty,
+                                                        { source },
+                                                    ) =>
+                                                        updateItemQuantity(
+                                                            item.id,
+                                                            nextQty,
+                                                            {
+                                                                mode:
+                                                                    source ===
+                                                                    'step'
+                                                                        ? 'debounce'
+                                                                        : 'immediate',
+                                                                maxQuantity:
+                                                                    maxQty,
+                                                            },
+                                                        )
+                                                    }
+                                                />
+                                                <button
+                                                    type="button"
+                                                    disabled={isBusy}
+                                                    onClick={() =>
+                                                        removeItem(item.id)
+                                                    }
+                                                    aria-label="Remove"
+                                                    className="ml-2 text-red-600 hover:text-red-800 disabled:opacity-40"
+                                                >
+                                                    <Trash2 className="h-4 w-4" />
+                                                </button>
+                                            </div>
+                                            {itemError && (
+                                                <p className="text-xs text-red-600">
+                                                    {itemError}
+                                                </p>
+                                            )}
+                                        </div>
                                     </div>
-                                </div>
-                            ))}
+                                );
+                            })}
                         </div>
 
                         <div className="rounded-lg border border-karima-base bg-karima-base/30 p-6">

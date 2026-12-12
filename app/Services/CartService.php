@@ -15,6 +15,8 @@ class CartService
 {
     public const string SESSION_KEY = 'karima_cart_token';
 
+    public const int MAX_ITEM_QUANTITY = 99;
+
     public function __construct(
         private readonly PromotionService $promotionService,
         private readonly RajaOngkirService $rajaOngkirService,
@@ -64,6 +66,10 @@ class CartService
         $existing = $cart->items()->where('product_variant_id', $variant->id)->first();
         $targetQty = ($existing !== null ? $existing->quantity : 0) + $quantity;
 
+        if ($targetQty > self::MAX_ITEM_QUANTITY) {
+            throw new DomainException('Maximum quantity per item is '.self::MAX_ITEM_QUANTITY.'.');
+        }
+
         if (! $variant->hasStockFor($targetQty)) {
             throw new DomainException("Insufficient stock for SKU {$variant->sku}.");
         }
@@ -92,6 +98,10 @@ class CartService
             $item->delete();
 
             return null;
+        }
+
+        if ($quantity > self::MAX_ITEM_QUANTITY) {
+            throw new DomainException('Maximum quantity per item is '.self::MAX_ITEM_QUANTITY.'.');
         }
 
         if ($item->variant !== null && ! $item->variant->hasStockFor($quantity)) {

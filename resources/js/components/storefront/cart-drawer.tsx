@@ -1,7 +1,9 @@
-import { Link, router } from '@inertiajs/react';
-import { Check, Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
+import { Link } from '@inertiajs/react';
+import { Check, ShoppingBag, Trash2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { QuantityInput } from '@/components/storefront/quantity-input';
+import { useCartQuantitySync } from '@/hooks/use-cart-quantity-sync';
 import { formatIdr } from '@/layouts/storefront-layout';
 
 export interface CartDrawerOption {
@@ -51,8 +53,14 @@ export function CartDrawer({
     justAddedVariantId = null,
     editable = true,
 }: CartDrawerProps) {
-    const [busyItemId, setBusyItemId] = useState<number | null>(null);
     const [visible, setVisible] = useState(false);
+    const {
+        updateItemQuantity,
+        removeItem,
+        getDisplayQuantity,
+        pendingItems,
+        itemErrors,
+    } = useCartQuantitySync();
 
     useEffect(() => {
         if (!open) {
@@ -77,40 +85,6 @@ export function CartDrawer({
             window.removeEventListener('keydown', onKeyDown);
         };
     }, [open, onClose]);
-
-    function updateQuantity(item: CartDrawerItem, nextQty: number) {
-        if (busyItemId !== null) {
-            return;
-        }
-        setBusyItemId(item.id);
-        if (nextQty <= 0) {
-            router.delete(`/api/cart/items/${item.id}`, {
-                preserveScroll: true,
-                onFinish: () => setBusyItemId(null),
-            });
-
-            return;
-        }
-        router.patch(
-            `/api/cart/items/${item.id}`,
-            { quantity: Math.min(item.max_quantity, nextQty) },
-            {
-                preserveScroll: true,
-                onFinish: () => setBusyItemId(null),
-            },
-        );
-    }
-
-    function removeItem(itemId: number) {
-        if (busyItemId !== null) {
-            return;
-        }
-        setBusyItemId(itemId);
-        router.delete(`/api/cart/items/${itemId}`, {
-            preserveScroll: true,
-            onFinish: () => setBusyItemId(null),
-        });
-    }
 
     if (!open || typeof document === 'undefined') {
         return null;
@@ -217,7 +191,12 @@ export function CartDrawer({
                             {cart.items.map((item) => {
                                 const isJustAdded =
                                     justAddedVariantId === item.variant_id;
-                                const isBusy = busyItemId === item.id;
+                                const isBusy = Boolean(pendingItems[item.id]);
+                                const displayQuantity = getDisplayQuantity(
+                                    item.id,
+                                    item.quantity,
+                                );
+                                const itemError = itemErrors[item.id];
                                 const hasDiscount = item.item_discount > 0;
 
                                 return (
@@ -321,97 +300,77 @@ export function CartDrawer({
                                             {/* Quantity Stepper + Remove */}
                                             <div className="mt-3 flex items-center justify-between">
                                                 {editable ? (
-                                                    <div className="flex items-center gap-3">
-                                                        <div className="flex h-8 w-22 items-center justify-between border border-karima-brand/15 bg-white">
+                                                    <div className="space-y-1">
+                                                        <div className="flex items-center gap-3">
+                                                            <QuantityInput
+                                                                value={
+                                                                    displayQuantity
+                                                                }
+                                                                min={1}
+                                                                max={
+                                                                    item.max_quantity
+                                                                }
+                                                                busy={isBusy}
+                                                                locale={locale}
+                                                                size="sm"
+                                                                className="border-karima-brand/15"
+                                                                ariaLabel={
+                                                                    locale ===
+                                                                    'en'
+                                                                        ? `Quantity for ${item.product_name}`
+                                                                        : `Jumlah untuk ${item.product_name}`
+                                                                }
+                                                                onChange={(
+                                                                    nextQty,
+                                                                    { source },
+                                                                ) =>
+                                                                    updateItemQuantity(
+                                                                        item.id,
+                                                                        nextQty,
+                                                                        {
+                                                                            mode:
+                                                                                source ===
+                                                                                'step'
+                                                                                    ? 'debounce'
+                                                                                    : 'immediate',
+                                                                            maxQuantity:
+                                                                                item.max_quantity,
+                                                                        },
+                                                                    )
+                                                                }
+                                                            />
+
                                                             <button
                                                                 type="button"
                                                                 disabled={
                                                                     isBusy
                                                                 }
                                                                 onClick={() =>
-                                                                    updateQuantity(
-                                                                        item,
-                                                                        item.quantity -
-                                                                            1,
+                                                                    removeItem(
+                                                                        item.id,
                                                                     )
                                                                 }
                                                                 aria-label={
                                                                     locale ===
                                                                     'en'
-                                                                        ? 'Decrease quantity'
-                                                                        : 'Kurangi jumlah'
+                                                                        ? 'Remove item'
+                                                                        : 'Hapus produk'
                                                                 }
-                                                                className="flex h-full w-7 items-center justify-center text-karima-brand transition hover:bg-karima-base disabled:opacity-35"
+                                                                className="p-1 text-karima-ink/35 transition-colors hover:text-karima-sale disabled:opacity-35"
                                                             >
-                                                                <Minus
-                                                                    className="h-3 w-3"
-                                                                    strokeWidth={
-                                                                        1.5
-                                                                    }
-                                                                />
-                                                            </button>
-                                                            <span
-                                                                className={`flex-1 text-center text-xs font-medium text-karima-brand tabular-nums ${
-                                                                    isBusy
-                                                                        ? 'opacity-40'
-                                                                        : ''
-                                                                }`}
-                                                            >
-                                                                {item.quantity}
-                                                            </span>
-                                                            <button
-                                                                type="button"
-                                                                disabled={
-                                                                    isBusy ||
-                                                                    item.quantity >=
-                                                                        item.max_quantity
-                                                                }
-                                                                onClick={() =>
-                                                                    updateQuantity(
-                                                                        item,
-                                                                        item.quantity +
-                                                                            1,
-                                                                    )
-                                                                }
-                                                                aria-label={
-                                                                    locale ===
-                                                                    'en'
-                                                                        ? 'Increase quantity'
-                                                                        : 'Tambah jumlah'
-                                                                }
-                                                                className="flex h-full w-7 items-center justify-center text-karima-brand transition hover:bg-karima-base disabled:opacity-30"
-                                                            >
-                                                                <Plus
-                                                                    className="h-3 w-3"
+                                                                <Trash2
+                                                                    className="h-3.5 w-3.5"
                                                                     strokeWidth={
                                                                         1.5
                                                                     }
                                                                 />
                                                             </button>
                                                         </div>
-
-                                                        <button
-                                                            type="button"
-                                                            disabled={isBusy}
-                                                            onClick={() =>
-                                                                removeItem(
-                                                                    item.id,
-                                                                )
-                                                            }
-                                                            aria-label={
-                                                                locale === 'en'
-                                                                    ? 'Remove item'
-                                                                    : 'Hapus produk'
-                                                            }
-                                                            className="p-1 text-karima-ink/35 transition-colors hover:text-karima-sale disabled:opacity-35"
-                                                        >
-                                                            <Trash2
-                                                                className="h-3.5 w-3.5"
-                                                                strokeWidth={
-                                                                    1.5
-                                                                }
-                                                            />
-                                                        </button>
+                                                        {itemError && (
+                                                            <p className="text-[11px] text-red-600">
+                                                                {itemError}
+                                                            </p>
+                                                        )}
                                                     </div>
                                                 ) : (
                                                     <span className="text-xs font-light text-karima-ink/60">
