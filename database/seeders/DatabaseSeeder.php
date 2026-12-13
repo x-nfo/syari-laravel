@@ -18,6 +18,7 @@ class DatabaseSeeder extends Seeder
         $this->call([
             RbacSeeder::class,
             SizeGuideSeeder::class,
+            ColorSwatchSeeder::class,
         ]);
 
         // Production data comes from the legacy Vendure dump via ETL, never from factories.
