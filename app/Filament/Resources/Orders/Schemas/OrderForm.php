@@ -7,6 +7,7 @@ use App\Enums\UserRole;
 use App\Filament\Resources\Users\UserResource;
 use App\Models\Address;
 use App\Models\Order;
+use App\Models\OrderItem;
 use App\Models\OrderStatusHistory;
 use App\Models\User;
 use App\Services\TaxService;
@@ -159,6 +160,14 @@ class OrderForm
                             }),
                     ]),
 
+                Section::make('Produk Dipesan')
+                    ->columns(1)
+                    ->schema([
+                        Placeholder::make('order_items_detail')
+                            ->label('Rincian Item (Snapshot Pesanan)')
+                            ->content(static fn (?Order $record): HtmlString|string => self::orderItemsContent($record)),
+                    ]),
+
                 Section::make('Informasi Pembeli & Pengiriman')
                     ->columns(2)
                     ->schema([
@@ -259,6 +268,100 @@ class OrderForm
                             }),
                     ]),
             ]);
+    }
+
+    /**
+     * Render the ordered line items from the order snapshot.
+     *
+     * Snapshot columns (product_name / variant_name / sku / image_url) are the source of
+     * truth; the live product/variant is only read as a fallback so soft-deleted catalog
+     * records never blank out a historical order.
+     */
+    private static function orderItemsContent(?Order $record): HtmlString|string
+    {
+        if (! $record instanceof Order) {
+            return '-';
+        }
+
+        $items = $record->items()->get();
+
+        if ($items->isEmpty()) {
+            return 'Tidak ada rincian item tersimpan untuk pesanan ini.';
+        }
+
+        $rows = $items->map(static function (OrderItem $item): string {
+            $variant = null;
+            if (! filled($item->product_name) || ! filled($item->image_url)) {
+                $variant = $item->variant()->withTrashed()->with(['product' => static fn ($query) => $query->withTrashed()])->first();
+            }
+
+            $productName = filled($item->product_name)
+                ? $item->product_name
+                : (string) ($variant?->product?->getTranslation('name', 'id') ?? '-');
+            $variantName = filled($item->variant_name) ? $item->variant_name : (string) ($variant?->getTranslation('name', 'id') ?? '-');
+            $sku = filled($item->sku) ? $item->sku : (string) ($variant?->sku ?? '-');
+            $imageUrl = $item->image_url ?: $variant?->imageUrl();
+
+            $thumb = $imageUrl !== null
+                ? '<img src="'.e($imageUrl).'" alt="'.e($productName).'" style="width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px solid #e5e7eb;" />'
+                : '<div style="width:44px;height:44px;border-radius:6px;border:1px dashed #d1d5db;"></div>';
+
+            $meta = [];
+            if ($variantName !== '' && $variantName !== '-') {
+                $meta[] = e($variantName);
+            }
+            if ($sku !== '' && $sku !== '-') {
+                $meta[] = 'SKU: '.e($sku);
+            }
+            if ($item->weight > 0) {
+                $meta[] = number_format($item->weight, 0, ',', '.').' g';
+            }
+            if ($item->discount_amount > 0) {
+                $meta[] = 'Diskon: -Rp '.number_format($item->discount_amount, 0, ',', '.');
+            }
+            if ($item->tax_amount > 0) {
+                $meta[] = 'Pajak: Rp '.number_format($item->tax_amount, 0, ',', '.');
+            }
+
+            return '<tr style="border-bottom:1px solid #e5e7eb;">'
+                .'<td style="padding:8px 8px 8px 0;vertical-align:top;">'.$thumb.'</td>'
+                .'<td style="padding:8px 8px 8px 0;vertical-align:top;">'
+                .'<div style="font-size:13px;font-weight:600;">'.e($productName).'</div>'
+                .($meta === [] ? '' : '<div style="font-size:12px;color:#6b7280;">'.implode(' &bull; ', $meta).'</div>')
+                .'</td>'
+                .'<td style="padding:8px;vertical-align:top;font-size:13px;text-align:center;">'.$item->quantity.'</td>'
+                .'<td style="padding:8px;vertical-align:top;font-size:13px;text-align:right;white-space:nowrap;">Rp '.number_format($item->unit_price, 0, ',', '.').'</td>'
+                .'<td style="padding:8px 0 8px 8px;vertical-align:top;font-size:13px;text-align:right;white-space:nowrap;font-weight:600;">Rp '.number_format($item->line_total, 0, ',', '.').'</td>'
+                .'</tr>';
+        })->implode('');
+
+        $totals = [
+            'Subtotal' => $record->subtotal,
+            'Diskon' => $record->discount_total,
+            'Ongkir' => $record->shipping_total,
+            'Pajak' => $record->tax_total,
+            'Grand Total' => $record->grand_total,
+        ];
+
+        $totalsHtml = '';
+        foreach ($totals as $label => $amount) {
+            $prefix = $label === 'Diskon' && $amount > 0 ? '-Rp ' : 'Rp ';
+            $totalsHtml .= '<div><strong>'.e($label).':</strong> '.$prefix.number_format((int) $amount, 0, ',', '.').'</div>';
+        }
+
+        return new HtmlString(
+            '<div style="overflow-x:auto;">'
+            .'<table style="width:100%;border-collapse:collapse;font-size:13px;">'
+            .'<thead><tr style="border-bottom:2px solid #e5e7eb;text-align:left;font-size:12px;color:#6b7280;">'
+            .'<th style="padding:0 8px 6px 0;"></th>'
+            .'<th style="padding:0 8px 6px 0;">Produk</th>'
+            .'<th style="padding:0 8px 6px;text-align:center;">Qty</th>'
+            .'<th style="padding:0 8px 6px;text-align:right;">Harga</th>'
+            .'<th style="padding:0 0 6px 8px;text-align:right;">Total</th>'
+            .'</tr></thead><tbody>'.$rows.'</tbody></table>'
+            .'</div>'
+            .'<div style="margin-top:10px;font-size:13px;line-height:1.6;">'.$totalsHtml.'</div>'
+        );
     }
 
     private static function buyerProfileContent(?Order $record): HtmlString|string
