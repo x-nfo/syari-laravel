@@ -153,20 +153,46 @@ class CatalogController extends Controller
 
         $sizeGuide = $this->sizeGuideResolver->presentationForProduct($product);
 
-        // Map each option_value_id to the first variant image that uses it (for `variant_image` storefront mode)
+        // One photo per color option value, shared by every size of that color.
+        // Sizes without their own photo inherit the color photo before falling back to the product gallery.
+        $colorGroupIds = $product->optionGroups
+            ->filter(static fn (OptionGroup $group): bool => in_array($group->display_type ?: 'pill', ['color_swatch', 'variant_image'], true)
+                || Str::contains(
+                    Str::lower(trim($group->code.' '.$group->getTranslation('name', 'en').' '.$group->getTranslation('name', 'id'))),
+                    ['color', 'colour', 'warna'],
+                ))
+            ->pluck('id')
+            ->all();
+
         /** @var array<int, string> $optionVariantImages */
         $optionVariantImages = [];
         foreach ($product->variants as $variant) {
-            $variantImg = $variant->imageUrl();
-            if ($variantImg === null) {
+            $ownImage = $variant->ownImageUrl();
+            if ($ownImage === null) {
                 continue;
             }
             foreach ($variant->optionValues as $ov) {
-                if (! isset($optionVariantImages[$ov->id])) {
-                    $optionVariantImages[$ov->id] = $variantImg;
+                if (in_array($ov->option_group_id, $colorGroupIds, true) && ! isset($optionVariantImages[$ov->id])) {
+                    $optionVariantImages[$ov->id] = $ownImage;
                 }
             }
         }
+
+        $variantImageUrl = static function (ProductVariant $variant) use ($optionVariantImages, $colorGroupIds, $product): ?string {
+            $ownImage = $variant->ownImageUrl();
+
+            if ($ownImage !== null) {
+                return $ownImage;
+            }
+
+            foreach ($variant->optionValues as $ov) {
+                if (in_array($ov->option_group_id, $colorGroupIds, true) && isset($optionVariantImages[$ov->id])) {
+                    return $optionVariantImages[$ov->id];
+                }
+            }
+
+            return $product->primaryImageUrl();
+        };
 
         $rawProductDesc = (string) $product->getTranslation('description', $lang);
 
@@ -205,7 +231,7 @@ class CatalogController extends Controller
                         'variant_image_url' => $optionVariantImages[$val->id] ?? $val->resolvedSwatchImageUrl() ?? $product->primaryImageUrl(),
                     ])->all(),
                 ])->all(),
-                'variants' => $product->variants->map(function (ProductVariant $v) use ($lang, $product, $activePromotions): array {
+                'variants' => $product->variants->map(function (ProductVariant $v) use ($lang, $product, $activePromotions, $variantImageUrl): array {
                     $pricing = $this->promotionService->resolveVariantPricing($v, $product, $activePromotions);
 
                     return [
@@ -232,7 +258,7 @@ class CatalogController extends Controller
                         'track_inventory' => $v->track_inventory,
                         'in_stock' => $v->hasStockFor(1),
                         'weight' => $v->effectiveWeight(),
-                        'image_url' => $v->imageUrl(),
+                        'image_url' => $variantImageUrl($v),
                         'option_value_ids' => $v->optionValues->pluck('id')->map(static fn ($id): int => (int) $id)->values()->all(),
                     ];
                 })->all(),
