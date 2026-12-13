@@ -299,7 +299,7 @@ class OrderForm
                 ? $item->product_name
                 : (string) ($variant?->product?->getTranslation('name', 'id') ?? '-');
             $variantName = filled($item->variant_name) ? $item->variant_name : (string) ($variant?->getTranslation('name', 'id') ?? '-');
-            $sku = filled($item->sku) ? $item->sku : (string) ($variant?->sku ?? '-');
+            $sku = filled($item->sku) ? $item->sku : (string) ($variant->sku ?? '-');
             $imageUrl = $item->image_url ?: $variant?->imageUrl();
 
             $thumb = $imageUrl !== null
