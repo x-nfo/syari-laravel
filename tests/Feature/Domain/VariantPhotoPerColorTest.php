@@ -70,6 +70,28 @@ test('photo propagation only fills empty rows and can be scoped to one color', f
         ->and($all['rows'][5]['image_path'])->toBe('products/variants/mocca.jpg');
 });
 
+test('photo propagation skips rows with a fresh un-stored upload', function (): void {
+    $black = ColorSwatch::query()->where('code', 'black')->firstOrFail();
+    $mocha = ColorSwatch::query()->where('code', 'mocha')->firstOrFail();
+
+    $sync = app(ProductVariantSyncService::class);
+    $options = [
+        ['name' => 'Warna', 'display_type' => 'color_swatch', 'color_swatch_ids' => [$black->id, $mocha->id]],
+        ['name' => 'Ukuran', 'display_type' => 'pill', 'values' => ['S', 'M']],
+    ];
+
+    $rows = $sync->buildMatrixRows('khimar-upload-baru', $options, [], 250000, 5);
+
+    // A not-yet-stored Livewire upload and a stored path on the same color.
+    $rows[0]['image_path'] = [new ArrayObject];
+    $rows[1]['image_path'] = 'products/variants/hitam.jpg';
+
+    $result = $sync->propagateImagesByColor($rows, $options);
+
+    expect($result['updated'])->toBe(0)
+        ->and($result['rows'][0]['image_path'][0])->toBeInstanceOf(ArrayObject::class);
+});
+
 test('photo propagation is a no-op for products without a color option', function (): void {
     $sync = app(ProductVariantSyncService::class);
     $options = [

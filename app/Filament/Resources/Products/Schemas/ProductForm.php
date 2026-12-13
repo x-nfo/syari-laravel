@@ -380,12 +380,12 @@ class ProductForm
 
                                                         $result = app(ProductVariantSyncService::class)->propagateImagesByColor($rows, $options);
 
-                                                        $set('variant_rows', $result['rows']);
+                                                        self::writeVariantImagePaths($rows, $result['rows'], $set);
 
                                                         $notification = Notification::make()
                                                             ->title($result['updated'] > 0
                                                                 ? 'Foto warna diterapkan ke '.$result['updated'].' varian ukuran kosong'
-                                                                : 'Tidak ada foto varian kosong yang bisa diisi');
+                                                                : 'Tidak ada foto warna tersimpan yang bisa disalin. Simpan produk dulu jika foto baru diunggah');
 
                                                         $result['updated'] > 0 ? $notification->success() : $notification->warning();
 
@@ -422,12 +422,12 @@ class ProductForm
                                                                     $arguments['item'] ?? null,
                                                                 );
 
-                                                                $set('variant_rows', $result['rows']);
+                                                                self::writeVariantImagePaths($rows, $result['rows'], $set);
 
                                                                 $notification = Notification::make()
                                                                     ->title($result['updated'] > 0
                                                                         ? 'Foto diterapkan ke '.$result['updated'].' ukuran dengan warna sama'
-                                                                        : 'Tidak ada ukuran lain dengan warna ini yang perlu diisi fotonya');
+                                                                        : 'Tidak ada ukuran lain yang perlu diisi. Simpan produk dulu jika foto baru diunggah');
 
                                                                 $result['updated'] > 0 ? $notification->success() : $notification->warning();
 
@@ -501,5 +501,35 @@ class ProductForm
                             ]),
                     ]),
             ]);
+    }
+
+    /**
+     * Write copied photos back one field at a time. Setting the whole repeater state
+     * would bypass the FileUpload state cast and leave plain strings in raw state,
+     * which breaks Filament's file upload endpoint on the next request.
+     *
+     * @param  array<int|string, array<string, mixed>>  $beforeRows
+     * @param  array<int|string, array<string, mixed>>  $afterRows
+     */
+    private static function writeVariantImagePaths(array $beforeRows, array $afterRows, Set $set): void
+    {
+        foreach ($afterRows as $key => $row) {
+            $after = $row['image_path'] ?? null;
+
+            if (! is_string($after) || $after === '') {
+                continue;
+            }
+
+            $before = $beforeRows[$key]['image_path'] ?? null;
+            if (is_array($before)) {
+                $before = reset($before) ?: null;
+            }
+
+            if ($before === $after) {
+                continue;
+            }
+
+            $set("variant_rows.{$key}.image_path", $after);
+        }
     }
 }

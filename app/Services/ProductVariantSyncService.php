@@ -7,6 +7,7 @@ use App\Models\OptionGroup;
 use App\Models\OptionValue;
 use App\Models\Product;
 use App\Models\ProductVariant;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -227,7 +228,9 @@ class ProductVariantSyncService
 
         $updated = 0;
         foreach ($scopeKeys as $key) {
-            if ($this->normalizeImagePath($rows[$key]['image_path'] ?? null) !== null) {
+            $rawImage = $rows[$key]['image_path'] ?? null;
+
+            if ($this->normalizeImagePath($rawImage) !== null || $this->isPendingUpload($rawImage)) {
                 continue;
             }
             foreach ($rowColorKeys[$key] as $colorKey) {
@@ -664,6 +667,20 @@ class ProductVariantSyncService
         }
 
         return is_string($imagePath) && trim($imagePath) !== '' ? trim($imagePath) : null;
+    }
+
+    /**
+     * Fresh Livewire uploads are not stored yet, so they must not be copied to other rows.
+     */
+    private function isPendingUpload(mixed $imagePath): bool
+    {
+        foreach (Arr::wrap($imagePath) as $file) {
+            if (! is_string($file) && $file !== null) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function resolveUniqueSku(string $baseSku, ?int $ignoreVariantId = null): string

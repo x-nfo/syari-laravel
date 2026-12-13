@@ -41,10 +41,14 @@ test('admin can fill color photos from the form action', function (): void {
         ->assertHasNoFormErrors()
         ->assertSchemaStateSet(function (array $state): bool {
             $rows = array_values($state['variant_rows']);
+            $hitam = 'products/variants/hitam.jpg';
 
-            return $rows[0]['image_path'] === 'products/variants/hitam.jpg'
-                && $rows[1]['image_path'] === 'products/variants/hitam.jpg'
-                && $rows[2]['image_path'] === 'products/variants/hitam.jpg'
-                && $rows[3]['image_path'] === null;
+            return is_array($rows[0]['image_path'])
+                && reset($rows[0]['image_path']) === $hitam
+                && is_array($rows[1]['image_path'])
+                && reset($rows[1]['image_path']) === $hitam
+                && is_array($rows[2]['image_path'])
+                && reset($rows[2]['image_path']) === $hitam
+                && blank($rows[3]['image_path']);
         }, 'form');
 });
