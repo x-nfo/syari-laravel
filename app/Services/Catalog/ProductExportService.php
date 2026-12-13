@@ -321,7 +321,7 @@ class ProductExportService
                     $optionSlots[2]['value'] ?? '',
                     $product->image_path ?? '',
                     $galleryPipe,
-                    $variant->image_path ?: ($variant->imageAsset?->source_path ?? ''),
+                    $variant->image_path ?: ($variant->imageAsset !== null ? $variant->imageAsset->source_path : ''),
                 ];
             }
         }

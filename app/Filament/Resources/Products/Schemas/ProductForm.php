@@ -145,9 +145,11 @@ class ProductForm
                                             ->columnSpan(1)
                                             ->schema(static function () {
                                                 $media = MediaSource::make('image_path', 'image_asset_id', 'Foto Utama Produk', 'products');
-                                                $media[2]
-                                                    ->imagePreviewHeight('150')
-                                                    ->extraAttributes(['class' => 'max-w-sm']);
+                                                if ($media[2] instanceof FileUpload) {
+                                                    $media[2]
+                                                        ->imagePreviewHeight('150')
+                                                        ->extraAttributes(['class' => 'max-w-sm']);
+                                                }
 
                                                 return $media;
                                             }),
