@@ -204,7 +204,7 @@ class ProductVariantSyncService
 
         $rowColorKeys = [];
         foreach ($rows as $key => $row) {
-            $rowColorKeys[$key] = $this->rowColorKeys(is_array($row) ? $row : [], $colorCodes);
+            $rowColorKeys[$key] = $this->rowColorKeys($row, $colorCodes);
         }
 
         $scopeKeys = array_keys($rows);
@@ -256,10 +256,6 @@ class ProductVariantSyncService
         $codes = [];
 
         foreach ($optionGroupsInput as $group) {
-            if (! is_array($group)) {
-                continue;
-            }
-
             $name = trim((string) ($group['name'] ?? ''));
             if ($name === '') {
                 continue;
