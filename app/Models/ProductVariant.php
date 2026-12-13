@@ -69,6 +69,14 @@ class ProductVariant extends Model
 
     public function imageUrl(): ?string
     {
+        return $this->ownImageUrl() ?? $this->product?->primaryImageUrl();
+    }
+
+    /**
+     * Photo stored directly on this variant (library asset, uploaded path, or featured asset).
+     */
+    public function ownImageUrl(): ?string
+    {
         if ($this->imageAsset !== null) {
             return $this->imageAsset->sourceUrl();
         }
@@ -77,11 +85,7 @@ class ProductVariant extends Model
             return MediaHelper::url($this->image_path);
         }
 
-        if ($this->featuredAsset !== null) {
-            return $this->featuredAsset->sourceUrl();
-        }
-
-        return $this->product?->primaryImageUrl();
+        return $this->featuredAsset?->sourceUrl();
     }
 
     /**

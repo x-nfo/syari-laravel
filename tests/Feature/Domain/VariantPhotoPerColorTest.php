@@ -106,3 +106,47 @@ test('photo propagation is a no-op for products without a color option', functio
     expect($result['updated'])->toBe(0)
         ->and($result['rows'][1]['image_path'])->toBeNull();
 });
+
+test('storefront serves the color photo for sizes that have no photo of their own', function (): void {
+    $black = ColorSwatch::query()->where('code', 'black')->firstOrFail();
+    $mocha = ColorSwatch::query()->where('code', 'mocha')->firstOrFail();
+
+    $product = Product::query()->create([
+        'slug' => 'gamis-foto-frontend',
+        'name' => ['en' => 'Gamis Photo Frontend', 'id' => 'Gamis Foto Frontend'],
+    ]);
+
+    $options = [
+        ['name' => 'Color', 'display_type' => 'color_swatch', 'color_swatch_ids' => [$black->id, $mocha->id]],
+        ['name' => 'Size', 'display_type' => 'pill', 'values' => ['S', 'M']],
+    ];
+
+    $sync = app(ProductVariantSyncService::class);
+    $rows = $sync->buildMatrixRows('gamis-foto-frontend', $options, [], 300000, 5);
+    $rows[0]['image_path'] = 'products/variants/hitam.jpg';
+    $rows[2]['image_path'] = 'products/variants/mocca.jpg';
+
+    // Write the rows directly so the DB really only has one photo per color.
+    $sync->syncToDatabase($product, [
+        'has_variants' => true,
+        'variant_options' => [
+            ['name' => 'Color', 'display_type' => 'color_swatch', 'color_swatch_ids' => [$black->id, $mocha->id]],
+            ['name' => 'Size', 'display_type' => 'pill', 'values' => ['S', 'M']],
+        ],
+        'variant_rows' => $rows,
+    ]);
+
+    $product->variants()->update(['image_path' => null]);
+    $product->variants()->where('sku', 'like', '%-BLACK-S')->update(['image_path' => 'products/variants/hitam.jpg']);
+    $product->variants()->where('sku', 'like', '%-MOCHA-S')->update(['image_path' => 'products/variants/mocca.jpg']);
+
+    $this->get('/en/products/gamis-foto-frontend')
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('product.option_groups.0.values.0.variant_image_url', fn (string $url): bool => str_contains($url, 'hitam.jpg'))
+            ->where('product.option_groups.0.values.1.variant_image_url', fn (string $url): bool => str_contains($url, 'mocca.jpg'))
+            ->where('product.variants', fn ($variants): bool => collect($variants)->every(
+                fn (array $variant): bool => str_contains((string) $variant['image_url'], 'hitam.jpg')
+                    || str_contains((string) $variant['image_url'], 'mocca.jpg'),
+            )));
+});
