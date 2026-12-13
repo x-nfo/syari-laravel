@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\OrderState;
 use App\Enums\ReviewState;
+use App\Enums\StockMovementType;
 use App\Enums\UserRole;
 use App\Models\Address;
 use App\Models\Article;
@@ -21,6 +22,7 @@ use App\Models\OptionGroup;
 use App\Models\OptionValue;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\OrderStatusHistory;
 use App\Models\Page;
 use App\Models\PopupBanner;
 use App\Models\Product;
@@ -28,6 +30,7 @@ use App\Models\ProductReview;
 use App\Models\ProductVariant;
 use App\Models\PromoBanner;
 use App\Models\SiteSetting;
+use App\Models\StockMovement;
 use App\Models\User;
 use App\Models\WishlistItem;
 use App\Services\Catalog\ProductSpreadsheetSchema;
@@ -68,6 +71,12 @@ class VendureMigrationService
 
     /** @var array<string, string> vendure product id -> final laravel slug */
     private array $productSlugs = [];
+
+    public function __construct(
+        private ?InventoryService $inventoryService = null,
+    ) {
+        $this->inventoryService ??= app(InventoryService::class);
+    }
 
     /**
      * Execute full idempotent migration from legacy Vendure database to Laravel tables.
@@ -157,7 +166,7 @@ class VendureMigrationService
             ],
             'articles' => ['source' => fn () => $live('article'), 'target' => Article::query()->whereNotNull('vendure_id')->count()],
             'pages' => ['source' => fn () => $live('page'), 'target' => Page::query()->whereNotNull('vendure_id')->count()],
-            'reviews' => ['source' => fn () => $live('product_review'), 'target' => ProductReview::query()->whereNotNull('vendure_id')->count()],
+            'reviews' => ['source' => fn () => $this->countMigratableReviews($source, $schema), 'target' => ProductReview::query()->whereNotNull('vendure_id')->count()],
             'newsletter' => ['source' => fn () => $live('newsletter_subscription'), 'target' => NewsletterSubscription::query()->count()],
         ];
 
@@ -204,6 +213,32 @@ class VendureMigrationService
             'match' => $sourceRevenue === $targetRevenue,
         ];
 
+        // Order-line parity: every placed Vendure order line must exist as a migrated order item.
+        $sourceOrderLines = $schema->hasTable('order_line')
+            ? $source->table('order_line')->whereIn('orderId', $source->table('order')->where('state', '!=', 'AddingItems')->select('id'))
+                ->count()
+            : 0;
+        $targetOrderItems = OrderItem::query()
+            ->whereIn('order_id', Order::query()->whereNotNull('vendure_id')->select('id'))
+            ->count();
+        $checks['order_items'] = [
+            'source' => $sourceOrderLines,
+            'target' => $targetOrderItems,
+            'match' => $sourceOrderLines === $targetOrderItems,
+        ];
+
+        // Every migrated order must carry at least one status-history row (the imported origin entry).
+        $migratedOrderIds = Order::query()->whereNotNull('vendure_id')->pluck('id');
+        $ordersWithHistory = OrderStatusHistory::query()
+            ->whereIn('order_id', $migratedOrderIds)
+            ->distinct()
+            ->count('order_id');
+        $checks['order_status_histories'] = [
+            'source' => $migratedOrderIds->count(),
+            'target' => $ordersWithHistory,
+            'match' => $migratedOrderIds->count() === $ordersWithHistory,
+        ];
+
         return $checks;
     }
 
@@ -227,21 +262,29 @@ class VendureMigrationService
         }
 
         $map = [];
+        $hasAltText = Schema::hasColumn('assets', 'alt_text');
+
         foreach ($source->table('asset')->get() as $row) {
             $vid = (string) $row->id;
-            $asset = Asset::query()->updateOrCreate(
-                ['vendure_id' => $vid],
-                [
-                    'name' => (string) ($row->name ?? 'asset-'.$vid),
-                    'disk' => 'r2',
-                    'source_path' => (string) ($row->source ?? ''),
-                    'preview_path' => isset($row->preview) && (string) $row->preview !== '' ? (string) $row->preview : null,
-                    'mime_type' => isset($row->mimeType) ? (string) $row->mimeType : null,
-                    'width' => isset($row->width) ? (int) $row->width : null,
-                    'height' => isset($row->height) ? (int) $row->height : null,
-                    'file_size' => (int) ($row->fileSize ?? 0),
-                ],
-            );
+            $name = (string) ($row->name ?? 'asset-'.$vid);
+            $attributes = [
+                'name' => $name,
+                'disk' => 'r2',
+                'source_path' => (string) ($row->source ?? ''),
+                'preview_path' => isset($row->preview) && (string) $row->preview !== '' ? (string) $row->preview : null,
+                'mime_type' => isset($row->mimeType) ? (string) $row->mimeType : null,
+                'width' => isset($row->width) ? (int) $row->width : null,
+                'height' => isset($row->height) ? (int) $row->height : null,
+                'file_size' => (int) ($row->fileSize ?? 0),
+            ];
+
+            // Vendure has no alt text: the asset name is the only human label available, so seed the
+            // translatable alt_text from it to keep the media library accessible.
+            if ($hasAltText) {
+                $attributes['alt_text'] = $this->localisedLabel([], $name);
+            }
+
+            $asset = Asset::query()->updateOrCreate(['vendure_id' => $vid], $attributes);
             $map[$vid] = $asset->id;
         }
 
@@ -379,27 +422,34 @@ class VendureMigrationService
             ->values();
 
         $map = [];
+        $hasImageAsset = Schema::hasColumn('products', 'image_asset_id');
+
         foreach ($rows as $row) {
             $vid = (string) $row->id;
             $trans = $translations[$vid] ?? [];
             $slug = $this->uniqueSlug($this->firstFilled($trans['slug'] ?? []) ?? "product-{$vid}", $vid, 'product');
             $name = $this->localisedName($trans['name'] ?? [], $slug);
             $description = $this->localisedDescription($trans['description'] ?? []);
+            $featuredAssetId = isset($row->featuredAssetId) ? ($assetMap[(string) $row->featuredAssetId] ?? null) : null;
 
-            $product = Product::withTrashed()->updateOrCreate(
-                ['vendure_id' => $vid],
-                [
-                    'slug' => $slug,
-                    'name' => $name,
-                    'description' => $description,
-                    'featured_asset_id' => isset($row->featuredAssetId) ? ($assetMap[(string) $row->featuredAssetId] ?? null) : null,
-                    'weight' => (int) ($row->customFieldsWeight ?? 0),
-                    'length' => isset($row->customFieldsLength) ? (int) $row->customFieldsLength : null,
-                    'width' => isset($row->customFieldsWidth) ? (int) $row->customFieldsWidth : null,
-                    'height' => isset($row->customFieldsHeight) ? (int) $row->customFieldsHeight : null,
-                    'is_enabled' => (bool) ($row->enabled ?? true),
-                ],
-            );
+            $attributes = [
+                'slug' => $slug,
+                'name' => $name,
+                'description' => $description,
+                'featured_asset_id' => $featuredAssetId,
+                'weight' => (int) ($row->customFieldsWeight ?? 0),
+                'length' => isset($row->customFieldsLength) ? (int) $row->customFieldsLength : null,
+                'width' => isset($row->customFieldsWidth) ? (int) $row->customFieldsWidth : null,
+                'height' => isset($row->customFieldsHeight) ? (int) $row->customFieldsHeight : null,
+                'is_enabled' => (bool) ($row->enabled ?? true),
+            ];
+
+            // Media Library link added after the first ETL: keep it in sync with the legacy featured asset.
+            if ($hasImageAsset) {
+                $attributes['image_asset_id'] = $featuredAssetId;
+            }
+
+            $product = Product::withTrashed()->updateOrCreate(['vendure_id' => $vid], $attributes);
             $product->forceFill(['deleted_at' => $row->deletedAt ?? null])->saveQuietly();
             $map[$vid] = $product->id;
             $this->productSlugs[$vid] = $slug;
@@ -541,6 +591,7 @@ class VendureMigrationService
 
         $map = [];
         $usedSkus = [];
+        $hasImageAsset = Schema::hasColumn('product_variants', 'image_asset_id');
 
         foreach ($source->table('product_variant')->orderBy('id')->get() as $row) {
             $vid = (string) $row->id;
@@ -558,26 +609,32 @@ class VendureMigrationService
             );
 
             $rawPrice = $prices[$vid] ?? 0;
+            $featuredAssetId = isset($row->featuredAssetId) ? ($assetMap[(string) $row->featuredAssetId] ?? null) : null;
 
-            $variant = ProductVariant::withTrashed()->updateOrCreate(
-                ['vendure_id' => $vid],
-                [
-                    'product_id' => $productId,
-                    'sku' => $sku,
-                    'name' => $this->localisedVariantName($trans['name'] ?? [], $sku),
-                    'price' => $this->toIdr($rawPrice, $divideMinorUnits),
-                    'stock_on_hand' => $stocks[$vid] ?? 0,
-                    'track_inventory' => strtoupper((string) ($row->trackInventory ?? 'TRUE')) !== 'FALSE',
-                    'weight' => (int) ($row->customFieldsWeight ?? 0),
-                    'length' => isset($row->customFieldsLength) ? (int) $row->customFieldsLength : null,
-                    'width' => isset($row->customFieldsWidth) ? (int) $row->customFieldsWidth : null,
-                    'height' => isset($row->customFieldsHeight) ? (int) $row->customFieldsHeight : null,
-                    'featured_asset_id' => isset($row->featuredAssetId) ? ($assetMap[(string) $row->featuredAssetId] ?? null) : null,
-                    'is_enabled' => (bool) ($row->enabled ?? true),
-                ],
-            );
+            $attributes = [
+                'product_id' => $productId,
+                'sku' => $sku,
+                'name' => $this->localisedVariantName($trans['name'] ?? [], $sku),
+                'price' => $this->toIdr($rawPrice, $divideMinorUnits),
+                'stock_on_hand' => $stocks[$vid] ?? 0,
+                'track_inventory' => strtoupper((string) ($row->trackInventory ?? 'TRUE')) !== 'FALSE',
+                'weight' => (int) ($row->customFieldsWeight ?? 0),
+                'length' => isset($row->customFieldsLength) ? (int) $row->customFieldsLength : null,
+                'width' => isset($row->customFieldsWidth) ? (int) $row->customFieldsWidth : null,
+                'height' => isset($row->customFieldsHeight) ? (int) $row->customFieldsHeight : null,
+                'featured_asset_id' => $featuredAssetId,
+                'is_enabled' => (bool) ($row->enabled ?? true),
+            ];
+
+            if ($hasImageAsset) {
+                $attributes['image_asset_id'] = $featuredAssetId;
+            }
+
+            $variant = ProductVariant::withTrashed()->updateOrCreate(['vendure_id' => $vid], $attributes);
             $variant->forceFill(['deleted_at' => $row->deletedAt ?? null])->saveQuietly();
             $map[$vid] = $variant->id;
+
+            $this->recordOpeningStock($variant, (int) ($stocks[$vid] ?? 0));
         }
 
         if ($schema->hasTable('product_variant_facet_values_facet_value')) {
@@ -596,6 +653,24 @@ class VendureMigrationService
         $this->variantVendureToLaravel = $map;
 
         return $map;
+    }
+
+    private function recordOpeningStock(ProductVariant $variant, int $quantity): void
+    {
+        if ($quantity <= 0 || ! $variant->track_inventory) {
+            return;
+        }
+
+        $alreadyRecorded = StockMovement::query()
+            ->where('product_variant_id', $variant->id)
+            ->where('type', StockMovementType::Initial)
+            ->exists();
+
+        if ($alreadyRecorded) {
+            return;
+        }
+
+        $this->inventoryService?->recordInitial($variant, $quantity);
     }
 
     private function variantLaravelIdByVendure(string $vendureVariantId): ?int
@@ -690,6 +765,11 @@ class VendureMigrationService
             }
         }
 
+        // Vendure admins (super-admin/administrator roles) keep their elevated role; storefront
+        // customers stay regular customers. Guarded by table presence so a sharded dump with no
+        // RBAC tables simply maps everyone to Customer as before.
+        $adminUserIds = $this->vendureAdminUserIds($source, $schema);
+
         $map = [];
         $skipEmails = [];
 
@@ -720,7 +800,7 @@ class VendureMigrationService
             if ($user === null) {
                 $user = new User;
                 $user->email = $email;
-                $user->role = UserRole::Customer;
+                $user->role = in_array((string) $vendureUserId, $adminUserIds, true) ? UserRole::Admin : UserRole::Customer;
             }
 
             $user->name = $fullName;
@@ -733,9 +813,11 @@ class VendureMigrationService
             $user->vendure_customer_id = $cid;
             $user->vendure_user_id = $vendureUserId;
             $user->has_password = $bcryptHash !== null;
+            // Never reset an already-verified address on rerun: a verification that happened in Laravel
+            // after the first migration takes precedence over a stale legacy `verified=false`.
             $user->email_verified_at = ($vendureUserId !== null && ($verifiedUsers[$vendureUserId] ?? false))
                 ? ($user->email_verified_at ?? now())
-                : null;
+                : ($user->email_verified_at ?? null);
 
             if (! $user->exists) {
                 $user->password = Str::password(32);
@@ -837,6 +919,9 @@ class VendureMigrationService
         foreach ($orders as $row) {
             $vid = (string) $row->id;
             $code = (string) ($row->code ?? "KRM-LEGACY-{$vid}");
+            // `orders.code` is globally unique: when a native (non-migrated) order already owns it,
+            // suffix the legacy code instead of letting updateOrCreate violate the constraint.
+            $code = $this->resolveOrderCode($code, $vid);
             $userId = isset($row->customerId) ? ($customerToUserMap[(string) $row->customerId] ?? null) : null;
             $user = $userId !== null ? User::query()->find($userId) : null;
 
@@ -890,6 +975,19 @@ class VendureMigrationService
 
             $this->stampLifecycleTimestamps($order, $state, $row);
 
+            // Legacy orders arrive mid-lifecycle: record their imported state so the admin timeline
+            // has an origin entry. Existing entries are never duplicated on rerun.
+            $hasHistory = $order->statusHistories()->where('to_state', $state->value)->exists();
+            if (! $hasHistory) {
+                $order->statusHistories()->create([
+                    'from_state' => null,
+                    'to_state' => $state,
+                    'actor_type' => 'system',
+                    'note' => 'Migrated from Vendure (legacy state: '.($row->state ?? 'unknown').').',
+                    'created_at' => $placedAt,
+                ]);
+            }
+
             // Rebuild items only when absent so reruns stay idempotent.
             if ($order->items()->count() === 0) {
                 foreach ($orderLines[$vid] ?? [] as $line) {
@@ -918,6 +1016,37 @@ class VendureMigrationService
         }
 
         return $count;
+    }
+
+    /**
+     * Keep the legacy order code, unless a native Karima order already owns it. Reruns keep the
+     * code the migrated order already holds so the suffix never drifts (KRM-A-2 must not become KRM-A-3).
+     */
+    private function resolveOrderCode(string $code, string $vendureId): string
+    {
+        $existing = Order::query()->where('vendure_id', $vendureId)->value('code');
+
+        if (is_string($existing) && ($existing === $code || preg_match('/^'.preg_quote($code, '/').'-\d+$/', $existing) === 1)) {
+            return $existing;
+        }
+
+        $ownedByAnother = fn (string $candidate) => Order::query()
+            ->where('code', $candidate)
+            ->where(fn ($q) => $q->whereNull('vendure_id')->orWhere('vendure_id', '!=', $vendureId))
+            ->exists();
+
+        if (! $ownedByAnother($code)) {
+            return $code;
+        }
+
+        $suffix = 2;
+        while ($ownedByAnother("{$code}-{$suffix}")) {
+            $suffix++;
+        }
+
+        Log::warning("Vendure ETL: order code '{$code}' already used in Laravel, legacy order {$vendureId} becomes '{$code}-{$suffix}'.");
+
+        return "{$code}-{$suffix}";
     }
 
     private function stampLifecycleTimestamps(Order $order, OrderState $state, stdClass $row): void
@@ -965,11 +1094,12 @@ class VendureMigrationService
             $lines = $source->table('order_line')->where('orderId', $row->id)->get();
             $valid = 0;
 
-            $cart = Cart::query()->create([
-                'session_id' => 'vendure-'.$row->id,
-                'user_id' => null,
-                'coupon_code' => null,
-            ]);
+            // Idempotent by session key: a rerun reuses (and repopulates) the same cart instead of
+            // creating a duplicate basket for the same legacy order.
+            $cart = Cart::query()->updateOrCreate(
+                ['session_id' => 'vendure-'.$row->id],
+                ['user_id' => null, 'coupon_code' => null],
+            );
 
             foreach ($lines as $line) {
                 $variantId = $variantMap[(string) ($line->productVariantId ?? '')] ?? null;
@@ -1159,10 +1289,28 @@ class VendureMigrationService
         }
 
         $count = 0;
+        $skippedDuplicates = 0;
         foreach ($source->table('product_review')->get() as $row) {
             $productId = $productMap[(string) ($row->productId ?? '')] ?? null;
             if ($productId === null) {
                 continue;
+            }
+
+            $userId = isset($row->customerId) ? ($customerToUserMap[(string) $row->customerId] ?? null) : null;
+
+            // product_reviews.product_id+user_id is unique; a second legacy review from the same
+            // customer on the same product would abort the whole migration, so skip it instead.
+            if ($userId !== null) {
+                $existing = ProductReview::query()
+                    ->where('product_id', $productId)
+                    ->where('user_id', $userId)
+                    ->where(fn ($q) => $q->whereNull('vendure_id')->orWhere('vendure_id', '!=', (string) $row->id))
+                    ->first();
+                if ($existing !== null) {
+                    $skippedDuplicates++;
+
+                    continue;
+                }
             }
 
             $state = match (strtolower((string) ($row->state ?? 'pending'))) {
@@ -1175,7 +1323,7 @@ class VendureMigrationService
                 ['vendure_id' => (string) $row->id],
                 [
                     'product_id' => $productId,
-                    'user_id' => isset($row->customerId) ? ($customerToUserMap[(string) $row->customerId] ?? null) : null,
+                    'user_id' => $userId,
                     'author_name' => isset($row->authorName) ? (string) $row->authorName : null,
                     'summary' => (string) ($row->summary ?? ''),
                     'body' => (string) ($row->body ?? ''),
@@ -1184,6 +1332,10 @@ class VendureMigrationService
                 ],
             );
             $count++;
+        }
+
+        if ($skippedDuplicates > 0) {
+            Log::info("Vendure ETL: {$skippedDuplicates} review(s) skipped — another review already exists for that product by the same customer.");
         }
 
         return $count;
@@ -1266,6 +1418,60 @@ class VendureMigrationService
             ->count();
     }
 
+    /**
+     * Reviews the ETL can actually store: product must be migrated, and the
+     * (product_id, user_id) unique index allows one review per customer per product.
+     */
+    private function countMigratableReviews(ConnectionInterface $source, Builder $schema): int
+    {
+        if (! $schema->hasTable('product_review')) {
+            return 0;
+        }
+
+        $productIds = $schema->hasTable('product')
+            ? array_map('strval', $source->table('product')->pluck('id')->all())
+            : [];
+        $productIds = array_flip($productIds);
+
+        $customerEmails = [];
+        if ($schema->hasTable('customer')) {
+            $query = $source->table('customer');
+            if ($schema->hasColumn('customer', 'deletedAt')) {
+                $query->whereNull('deletedAt');
+            }
+
+            foreach ($query->get() as $customer) {
+                $email = strtolower(trim((string) ($customer->emailAddress ?? '')));
+                if ($email !== '') {
+                    $customerEmails[(string) $customer->id] = $email;
+                }
+            }
+        }
+
+        $seen = [];
+        $count = 0;
+
+        foreach ($source->table('product_review')->orderBy('id')->get() as $row) {
+            if (! isset($productIds[(string) ($row->productId ?? '')])) {
+                continue;
+            }
+
+            $email = isset($row->customerId) ? ($customerEmails[(string) $row->customerId] ?? null) : null;
+            if ($email !== null) {
+                $key = (string) $row->productId.'|'.$email;
+                if (isset($seen[$key])) {
+                    continue;
+                }
+
+                $seen[$key] = true;
+            }
+
+            $count++;
+        }
+
+        return $count;
+    }
+
     private function countMigratableAddresses(ConnectionInterface $source, Builder $schema): int
     {
         if (! $schema->hasTable('address') || ! $schema->hasTable('customer')) {
@@ -1312,6 +1518,40 @@ class VendureMigrationService
         return isset($line->shippingMethodId)
             ? $source->table('shipping_method')->where('id', $line->shippingMethodId)->value('code')
             : null;
+    }
+
+    /**
+     * Return the set of Vendure user IDs that hold an administrative role.
+     *
+     * Vendure stores RBAC in `role` + `user_roles_user` (pivot userId/roleId) and optionally an
+     * `administrator` table keyed by userId. Any of those three is enough: a dump may omit some.
+     *
+     * @return list<string>
+     */
+    private function vendureAdminUserIds(ConnectionInterface $source, Builder $schema): array
+    {
+        $ids = [];
+
+        if ($schema->hasTable('role') && $schema->hasTable('user_roles_user')) {
+            $roleCodes = $source->table('role')->pluck('code', 'id')->all();
+
+            foreach ($source->table('user_roles_user')->get() as $pivot) {
+                $roleCode = strtolower((string) ($roleCodes[(string) ($pivot->roleId ?? '')] ?? ''));
+                if (str_contains($roleCode, 'admin') || str_contains($roleCode, 'super')) {
+                    $ids[(string) $pivot->userId] = true;
+                }
+            }
+        }
+
+        if ($schema->hasTable('administrator')) {
+            foreach ($source->table('administrator')->get() as $admin) {
+                if (isset($admin->userId)) {
+                    $ids[(string) $admin->userId] = true;
+                }
+            }
+        }
+
+        return array_map('strval', array_keys($ids));
     }
 
     /**

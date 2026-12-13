@@ -2,10 +2,12 @@
 
 use App\Enums\OrderState;
 use App\Enums\UserRole;
+use App\Models\Asset;
 use App\Models\Collection;
 use App\Models\ColorSwatch;
 use App\Models\Order;
 use App\Models\Product;
+use App\Models\ProductReview;
 use App\Models\ProductVariant;
 use App\Models\User;
 use App\Services\Catalog\ProductSpreadsheetSchema;
@@ -263,6 +265,16 @@ function buildFixture(Connection $source): void
         $t->bigInteger('listPrice')->default(0);
     });
 
+    $schema->create('product_review', function (Blueprint $t): void {
+        $t->integer('id')->primary();
+        $t->integer('productId');
+        $t->integer('customerId')->nullable();
+        $t->string('summary');
+        $t->text('body');
+        $t->integer('rating');
+        $t->string('state')->default('pending');
+    });
+
     $schema->create('promotion', function (Blueprint $t): void {
         $t->integer('id')->primary();
         $t->string('couponCode')->nullable();
@@ -368,10 +380,10 @@ function buildFixture(Connection $source): void
     ]);
 
     $source->table('product_variant')->insert([
-        ['id' => 10, 'productId' => 1, 'sku' => 'sfa-s', 'enabled' => true, 'deletedAt' => null],
-        ['id' => 11, 'productId' => 1, 'sku' => 'sfa-s', 'enabled' => true, 'deletedAt' => null],
-        ['id' => 12, 'productId' => 1, 'sku' => '', 'enabled' => true, 'deletedAt' => null],
-        ['id' => 13, 'productId' => 2, 'sku' => 'old-s', 'enabled' => true, 'deletedAt' => '2026-05-01 00:00:00'],
+        ['id' => 10, 'productId' => 1, 'sku' => 'sfa-s', 'enabled' => true, 'featuredAssetId' => 1, 'deletedAt' => null],
+        ['id' => 11, 'productId' => 1, 'sku' => 'sfa-s', 'enabled' => true, 'featuredAssetId' => null, 'deletedAt' => null],
+        ['id' => 12, 'productId' => 1, 'sku' => '', 'enabled' => true, 'featuredAssetId' => null, 'deletedAt' => null],
+        ['id' => 13, 'productId' => 2, 'sku' => 'old-s', 'enabled' => true, 'featuredAssetId' => null, 'deletedAt' => '2026-05-01 00:00:00'],
     ]);
     $source->table('product_variant_translation')->insert([
         ['id' => 1, 'baseId' => 10, 'languageCode' => 'en', 'name' => 'Safa S'],
@@ -474,6 +486,12 @@ it('migrates the fixture into karima tables and reports parity', function (): vo
     expect(DB::table('option_value_product_variant')->count())->toBe(3);
     expect(DB::table('facet_value_product')->count())->toBe(1);
     expect(DB::table('product_assets')->count())->toBe(1);
+
+    // Media Library links + alt text seeded from the legacy asset name
+    $asset = Asset::query()->where('vendure_id', '1')->firstOrFail();
+    expect($product->image_asset_id)->toBe($asset->id)
+        ->and($asset->getTranslation('alt_text', 'id'))->toBe('cover.webp')
+        ->and($variant->image_asset_id)->toBe($asset->id);
 
     $customer = User::where('vendure_customer_id', '5')->firstOrFail();
     expect($customer->role)->toBe(UserRole::Customer)
@@ -611,4 +629,59 @@ it('writes the vendure catalog export to a csv file', function (): void {
     expect($headers)->toBe(ProductSpreadsheetSchema::headers())
         ->and($dataRows)->toHaveCount(3)
         ->and($dataRows[0])->toHaveCount(count(ProductSpreadsheetSchema::headers()));
+});
+
+it('suffixes a legacy order code already owned by a native karima order', function (): void {
+    DB::table('orders')->insert([
+        'code' => 'KRM-A',
+        'customer_email' => 'native@karimasyari.com',
+        'customer_name' => 'Native Buyer',
+        'state' => 'awaiting_payment',
+        'shipping_address' => json_encode(['fullName' => 'Native Buyer']),
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+
+    $service = app(VendureMigrationService::class);
+    $service->migrate('vendure_fixture');
+    $service->migrate('vendure_fixture');
+
+    $legacy = Order::query()->where('vendure_id', '100')->firstOrFail();
+
+    expect($legacy->code)->toBe('KRM-A-2')
+        ->and(Order::query()->where('code', 'KRM-A')->count())->toBe(1)
+        ->and(Order::query()->where('code', 'KRM-A-2')->count())->toBe(1);
+});
+
+it('skips a duplicate legacy review for the same customer and product', function (): void {
+    $source = DB::connection('vendure_fixture');
+    $source->table('product_review')->insert([
+        ['id' => 1, 'productId' => 1, 'customerId' => 5, 'summary' => 'Bagus', 'body' => 'Bagus sekali', 'rating' => 5, 'state' => 'approved'],
+        ['id' => 2, 'productId' => 1, 'customerId' => 5, 'summary' => 'Kedua', 'body' => 'Ulasan kedua', 'rating' => 4, 'state' => 'approved'],
+        ['id' => 3, 'productId' => 2, 'customerId' => 5, 'summary' => 'Produk lain', 'body' => 'Beda produk', 'rating' => 4, 'state' => 'approved'],
+    ]);
+
+    $service = app(VendureMigrationService::class);
+    $counts = $service->migrate('vendure_fixture');
+    $service->migrate('vendure_fixture');
+
+    expect($counts['reviews'])->toBe(2)
+        ->and(ProductReview::query()->count())->toBe(2)
+        ->and($service->verify('vendure_fixture')['reviews']['match'])->toBeTrue();
+});
+
+it('records one origin status history per migrated order and stays idempotent', function (): void {
+    $service = app(VendureMigrationService::class);
+    $service->migrate('vendure_fixture');
+    $service->migrate('vendure_fixture');
+
+    $delivered = Order::query()->where('vendure_id', '100')->firstOrFail();
+    $cancelled = Order::query()->where('vendure_id', '101')->firstOrFail();
+
+    expect($delivered->statusHistories()->count())->toBe(1)
+        ->and($delivered->statusHistories()->first()?->actor_type)->toBe('system')
+        ->and($delivered->statusHistories()->first()?->to_state)->toBe(OrderState::Delivered)
+        ->and($cancelled->statusHistories()->count())->toBe(1)
+        ->and(DB::table('carts')->where('session_id', 'vendure-102')->count())->toBe(1)
+        ->and($service->verify('vendure_fixture')['order_status_histories']['match'])->toBeTrue();
 });
