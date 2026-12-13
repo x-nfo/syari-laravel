@@ -5,6 +5,7 @@ namespace Database\Seeders;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use RuntimeException;
 
@@ -72,6 +73,23 @@ class VendureMigratedDataSeeder extends Seeder
                 }
             }
 
+            $facetMap = [];
+            foreach ($data['facets'] ?? [] as $row) {
+                $oldId = $row['id'] ?? null;
+                $vendureId = (string) ($row['vendure_id'] ?? '');
+                if ($vendureId === '') {
+                    continue;
+                }
+
+                $payload = $this->onlyExistingColumns('facets', $row, ['id', 'vendure_id']);
+                DB::table('facets')->updateOrInsert(['vendure_id' => $vendureId], $payload);
+                $newId = DB::table('facets')->where('vendure_id', $vendureId)->value('id');
+
+                if ($oldId !== null && $newId !== null) {
+                    $facetMap[(int) $oldId] = (int) $newId;
+                }
+            }
+
             $facetValueMap = [];
             foreach ($data['facet_values'] ?? [] as $row) {
                 $oldId = $row['id'] ?? null;
@@ -81,6 +99,16 @@ class VendureMigratedDataSeeder extends Seeder
                 }
 
                 $payload = $this->onlyExistingColumns('facet_values', $row, ['id', 'vendure_id']);
+                $newFacetId = $facetMap[(int) ($payload['facet_id'] ?? 0)] ?? null;
+                if ($newFacetId === null) {
+                    Log::warning('Skipping facet value without parent facet in snapshot.', [
+                        'vendure_id' => $vendureId,
+                    ]);
+
+                    continue;
+                }
+                $payload['facet_id'] = $newFacetId;
+
                 DB::table('facet_values')->updateOrInsert(['vendure_id' => $vendureId], $payload);
                 $newId = DB::table('facet_values')->where('vendure_id', $vendureId)->value('id');
 

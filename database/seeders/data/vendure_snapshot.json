@@ -1668,6 +1668,80 @@
             "default_size_guide_id": null
         }
     ],
+    "facets": [
+        {
+            "id": 1,
+            "vendure_id": "1",
+            "code": "materials",
+            "name": "{\"id\":\"Materials\",\"en\":\"Materials\"}",
+            "is_private": 0,
+            "created_at": "2026-12-13 12:45:56",
+            "updated_at": "2026-12-13 12:45:56"
+        },
+        {
+            "id": 2,
+            "vendure_id": "2",
+            "code": "category",
+            "name": "{\"id\":\"Category\",\"en\":\"Category\"}",
+            "is_private": 0,
+            "created_at": "2026-12-13 12:45:56",
+            "updated_at": "2026-12-13 12:45:56"
+        },
+        {
+            "id": 3,
+            "vendure_id": "7",
+            "code": "promo-per-customer-usage-limit",
+            "name": "{\"id\":\"Promo - Per customer Usage Limit\",\"en\":\"Promo - Per customer Usage Limit\"}",
+            "is_private": 0,
+            "created_at": "2026-12-13 12:45:56",
+            "updated_at": "2026-12-13 12:45:56"
+        },
+        {
+            "id": 4,
+            "vendure_id": "4",
+            "code": "promo-discount",
+            "name": "{\"id\":\"Promo Discount %\",\"en\":\"Promo Discount %\"}",
+            "is_private": 0,
+            "created_at": "2026-12-13 12:45:56",
+            "updated_at": "2026-12-13 12:45:56"
+        },
+        {
+            "id": 5,
+            "vendure_id": "5",
+            "code": "promo-flash-sale",
+            "name": "{\"id\":\"Promo Flash Sale\",\"en\":\"Promo Flash Sale\"}",
+            "is_private": 0,
+            "created_at": "2026-12-13 12:45:56",
+            "updated_at": "2026-12-13 12:45:56"
+        },
+        {
+            "id": 6,
+            "vendure_id": "6",
+            "code": "promo-buy-x-get-y",
+            "name": "{\"id\":\"Promo Buy X Get Y\",\"en\":\"Promo Buy X Get Y\"}",
+            "is_private": 0,
+            "created_at": "2026-12-13 12:45:56",
+            "updated_at": "2026-12-13 12:45:56"
+        },
+        {
+            "id": 7,
+            "vendure_id": "8",
+            "code": "promo-discount-fix",
+            "name": "{\"id\":\"Promo Discount Fix\",\"en\":\"Promo Discount Fix\"}",
+            "is_private": 0,
+            "created_at": "2026-12-13 12:45:56",
+            "updated_at": "2026-12-13 12:45:56"
+        },
+        {
+            "id": 8,
+            "vendure_id": "9",
+            "code": "hana-huma-hawa",
+            "name": "{\"id\":\"Custom\",\"en\":\"Custom\"}",
+            "is_private": 0,
+            "created_at": "2026-12-13 12:45:56",
+            "updated_at": "2026-12-13 12:45:56"
+        }
+    ],
     "facet_values": [
         {
             "id": 1,

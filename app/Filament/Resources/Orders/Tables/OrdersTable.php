@@ -27,7 +27,7 @@ class OrdersTable
     public static function configure(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(static fn (Builder $query): Builder => $query->with(['user']))
+            ->modifyQueryUsing(static fn (Builder $query): Builder => $query->with(['user', 'items']))
             ->defaultSort('created_at', 'desc')
             ->columns([
                 TextColumn::make('code')
@@ -35,6 +35,24 @@ class OrdersTable
                     ->searchable()
                     ->copyable()
                     ->weight('bold'),
+                TextColumn::make('items_summary')
+                    ->label('Produk')
+                    ->state(static function (Order $record): string {
+                        $items = $record->items;
+
+                        if ($items->isEmpty()) {
+                            return '-';
+                        }
+
+                        $first = $items->first();
+                        $name = filled($first->product_name) ? $first->product_name : '-';
+                        $summary = $name.' ×'.$first->quantity;
+                        $remaining = $items->count() - 1;
+
+                        return $remaining > 0 ? $summary.' (+'.$remaining.' item lain)' : $summary;
+                    })
+                    ->wrap()
+                    ->toggleable(),
                 TextColumn::make('customer_name')
                     ->label('Pelanggan')
                     ->searchable(),

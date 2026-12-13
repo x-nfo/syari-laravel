@@ -11,6 +11,8 @@ use App\Models\CatalogTransfer;
 use App\Models\Collection;
 use App\Models\ColorSwatch;
 use App\Models\Customer;
+use App\Models\Facet;
+use App\Models\FacetValue;
 use App\Models\FeaturedCollection;
 use App\Models\HeroBanner;
 use App\Models\NewsletterSubscription;
@@ -33,6 +35,8 @@ use App\Policies\AssetPolicy;
 use App\Policies\CatalogTransferPolicy;
 use App\Policies\CollectionPolicy;
 use App\Policies\ColorSwatchPolicy;
+use App\Policies\FacetPolicy;
+use App\Policies\FacetValuePolicy;
 use App\Policies\FeaturedCollectionPolicy;
 use App\Policies\HeroBannerPolicy;
 use App\Policies\NewsletterSubscriptionPolicy;
@@ -210,6 +214,8 @@ class AppServiceProvider extends ServiceProvider
             Collection::class => CollectionPolicy::class,
             Asset::class => AssetPolicy::class,
             ColorSwatch::class => ColorSwatchPolicy::class,
+            Facet::class => FacetPolicy::class,
+            FacetValue::class => FacetValuePolicy::class,
             ProductVariant::class => ProductVariantPolicy::class,
             StockMovement::class => StockMovementPolicy::class,
             Promotion::class => PromotionPolicy::class,
