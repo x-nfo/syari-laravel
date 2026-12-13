@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Products\Schemas;
 use App\Filament\Forms\Components\AssetSelect;
 use App\Filament\Forms\Components\MediaSource;
 use App\Filament\Resources\ColorSwatches\Schemas\ColorSwatchForm;
+use App\Models\Asset;
 use App\Models\ColorSwatch;
 use App\Services\ProductVariantSyncService;
 use App\Support\MediaHelper;
@@ -28,6 +29,7 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
 
 class ProductForm
@@ -73,7 +75,7 @@ class ProductForm
                                                     ]),
 
                                                 Section::make('Terjemahan Bahasa Indonesia (Opsional)')
-                                                    ->description('Kosongkan untuk otomatis menggunakan judul & deskripsi bahasa Inggris.')
+                                                    ->description('Kosongkan untuk mengikuti versi Inggris.')
                                                     ->collapsible()
                                                     ->collapsed()
                                                     ->schema([
@@ -103,8 +105,8 @@ class ProductForm
                                                             ->preload()
                                                             ->searchable(),
                                                         Select::make('size_guide_id')
-                                                            ->label('Panduan Ukuran (Override Produk)')
-                                                            ->helperText('Kosongkan untuk memakai panduan ukuran default dari koleksi.')
+                                                            ->label('Panduan Ukuran (Override)')
+                                                            ->helperText('Kosongkan untuk ikut default koleksi.')
                                                             ->relationship('sizeGuide', 'name')
                                                             ->searchable()
                                                             ->preload()
@@ -112,7 +114,7 @@ class ProductForm
                                                     ]),
 
                                                 Section::make('Pengiriman (RajaOngkir)')
-                                                    ->description('Berat pengiriman & dimensi paket default.')
+                                                    ->description('Berat & dimensi paket default.')
                                                     ->schema([
                                                         TextInput::make('weight')
                                                             ->label('Berat')
@@ -136,24 +138,43 @@ class ProductForm
                                     ]),
 
                                 Section::make('Media Produk')
-                                    ->description('Unggah foto utama dan gambar galeri (seret untuk mengatur urutan).')
-                                    ->columns(2)
+                                    ->columns(['default' => 1, 'lg' => 2])
                                     ->schema([
-                                        ...MediaSource::make('image_path', 'image_asset_id', 'Foto Utama Produk', 'products'),
-                                        FileUpload::make('gallery_paths')
-                                            ->label('Foto Galeri Tambahan')
-                                            ->image()
-                                            ->multiple()
-                                            ->reorderable()
-                                            ->disk($disk)
-                                            ->directory('products/gallery')
-                                            ->visibility('public')
-                                            ->maxSize(5120),
-                                        AssetSelect::gallery()
-                                            ->label('Galeri dari Pustaka Media')
-                                            ->helperText('Aset tambahan akan digabung ke galeri produk. Seret untuk mengatur urutan.')
-                                            ->reorderable()
-                                            ->columnSpanFull(),
+                                        Section::make('Foto Utama')
+                                            ->compact()
+                                            ->columnSpan(1)
+                                            ->schema(static function () {
+                                                $media = MediaSource::make('image_path', 'image_asset_id', 'Foto Utama Produk', 'products');
+                                                if ($media[2] instanceof FileUpload) {
+                                                    $media[2]
+                                                        ->imagePreviewHeight('150')
+                                                        ->extraAttributes(['class' => 'max-w-sm']);
+                                                }
+
+                                                return $media;
+                                            }),
+                                        Section::make('Galeri Tambahan')
+                                            ->compact()
+                                            ->columnSpan(1)
+                                            ->schema([
+                                                FileUpload::make('gallery_paths')
+                                                    ->label('Foto Galeri Tambahan')
+                                                    ->hintIcon('heroicon-o-information-circle', tooltip: 'Unggah foto galeri tambahan (maks. 5 MB). Seret untuk mengatur urutan.')
+                                                    ->image()
+                                                    ->imagePreviewHeight('120')
+                                                    ->extraAttributes(['class' => 'max-w-md'])
+                                                    ->multiple()
+                                                    ->reorderable()
+                                                    ->disk($disk)
+                                                    ->directory('products/gallery')
+                                                    ->visibility('public')
+                                                    ->maxSize(5120),
+                                                AssetSelect::gallery()
+                                                    ->label('Galeri dari Pustaka Media')
+                                                    ->helperText(null)
+                                                    ->hintIcon('heroicon-o-information-circle', tooltip: 'Aset tambahan akan digabung ke galeri produk. Seret untuk mengatur urutan.')
+                                                    ->reorderable(),
+                                            ]),
                                     ]),
                             ]),
 
@@ -163,8 +184,8 @@ class ProductForm
                                 Section::make('Tipe Produk')
                                     ->schema([
                                         Toggle::make('has_variants')
-                                            ->label('Produk ini memiliki opsi / varian (Warna, Ukuran, Gender, dll.)')
-                                            ->helperText('Matikan untuk produk SKU tunggal (mis. All Size). Nyalakan untuk matriks varian 2D/3D (Warna × Ukuran × Gender).')
+                                            ->label('Produk memiliki varian (Warna, Ukuran, dll.)')
+                                            ->helperText('Matikan untuk SKU tunggal; nyalakan untuk matriks varian.')
                                             ->default(false)
                                             ->live()
                                             ->dehydrated(false),
@@ -184,8 +205,8 @@ class ProductForm
                                             ->default(0)
                                             ->dehydrated(false),
                                         TextInput::make('simple_compare_at_price')
-                                            ->label('Harga Coret / Normal (Opsional)')
-                                            ->helperText('Isi lebih tinggi dari harga jual untuk menampilkan harga coret diskon.')
+                                            ->label('Harga Coret (Opsional)')
+                                            ->helperText('Isi lebih tinggi dari harga jual.')
                                             ->prefix('Rp')
                                             ->numeric()
                                             ->minValue(0)
@@ -218,12 +239,13 @@ class ProductForm
                                     ->visible(fn (Get $get): bool => (bool) $get('has_variants'))
                                     ->schema([
                                         Section::make('Langkah 1 — Tentukan Opsi (Warna, Ukuran, Gender, dll.)')
-                                            ->description('Ketik setiap nilai lalu tekan Enter (mis. Hitam, Mocha, Navy). Lalu klik "Buat Matriks Varian" di bawah.')
+                                            ->description('Isi nilai opsi lalu klik "Buat Matriks Varian".')
                                             ->schema([
                                                 Repeater::make('variant_options')
                                                     ->hiddenLabel()
                                                     ->dehydrated(false)
-                                                    ->addActionLabel('Tambah Dimensi Opsi (mis. Warna, Ukuran, Gender)')
+                                                    ->addActionLabel('Tambah Opsi')
+                                                    ->addAction(fn (Action $action): Action => $action->icon('heroicon-o-plus'))
                                                     ->default([
                                                         ['name' => 'Warna', 'display_type' => 'color_swatch', 'color_swatch_ids' => [], 'values' => []],
                                                         ['name' => 'Ukuran', 'display_type' => 'pill', 'color_swatch_ids' => [], 'values' => ['S', 'M', 'L', 'XL']],
@@ -286,6 +308,41 @@ class ProductForm
                                                             ->columnSpan(2),
                                                     ]),
 
+                                                Actions::make([
+                                                    Action::make('generateMatrix')
+                                                        ->label('Buat Matriks Varian')
+                                                        ->icon('heroicon-o-squares-plus')
+                                                        ->color('primary')
+                                                        ->action(function (Get $get, Set $set): void {
+                                                            /** @var array<int, array<string, mixed>> $options */
+                                                            $options = is_array($get('variant_options')) ? $get('variant_options') : [];
+                                                            /** @var array<int|string, array<string, mixed>> $existing */
+                                                            $existing = is_array($get('variant_rows')) ? $get('variant_rows') : [];
+                                                            $rawCompare = $get('bulk_compare_at_price');
+                                                            $defaultCompare = is_numeric($rawCompare) && (int) $rawCompare > 0 ? (int) $rawCompare : null;
+
+                                                            $rows = app(ProductVariantSyncService::class)->buildMatrixRows(
+                                                                (string) ($get('slug') ?: $get('name.en') ?: 'product'),
+                                                                $options,
+                                                                $existing,
+                                                                (int) ($get('bulk_price') ?? 0),
+                                                                (int) ($get('bulk_stock') ?? 10),
+                                                                $defaultCompare,
+                                                            );
+
+                                                            $set('variant_rows', $rows);
+
+                                                            Notification::make()
+                                                                ->title(count($rows).' kombinasi varian siap!')
+                                                                ->success()
+                                                                ->send();
+                                                        }),
+                                                ])->alignEnd(),
+                                            ]),
+
+                                        Section::make('Terapkan Harga & Stok ke Semua Varian')
+                                            ->compact()
+                                            ->schema([
                                                 Grid::make(['default' => 1, 'md' => 4])
                                                     ->schema([
                                                         TextInput::make('bulk_price')
@@ -306,38 +363,11 @@ class ProductForm
                                                             ->default(10)
                                                             ->dehydrated(false),
                                                         Actions::make([
-                                                            Action::make('generateMatrix')
-                                                                ->label('Buat Matriks Varian')
-                                                                ->icon('heroicon-o-squares-plus')
-                                                                ->color('primary')
-                                                                ->action(function (Get $get, Set $set): void {
-                                                                    /** @var array<int, array<string, mixed>> $options */
-                                                                    $options = is_array($get('variant_options')) ? $get('variant_options') : [];
-                                                                    /** @var array<int|string, array<string, mixed>> $existing */
-                                                                    $existing = is_array($get('variant_rows')) ? $get('variant_rows') : [];
-                                                                    $rawCompare = $get('bulk_compare_at_price');
-                                                                    $defaultCompare = is_numeric($rawCompare) && (int) $rawCompare > 0 ? (int) $rawCompare : null;
-
-                                                                    $rows = app(ProductVariantSyncService::class)->buildMatrixRows(
-                                                                        (string) ($get('slug') ?: $get('name.en') ?: 'product'),
-                                                                        $options,
-                                                                        $existing,
-                                                                        (int) ($get('bulk_price') ?? 0),
-                                                                        (int) ($get('bulk_stock') ?? 10),
-                                                                        $defaultCompare,
-                                                                    );
-
-                                                                    $set('variant_rows', $rows);
-
-                                                                    Notification::make()
-                                                                        ->title(count($rows).' kombinasi varian siap!')
-                                                                        ->success()
-                                                                        ->send();
-                                                                }),
                                                             Action::make('applyBulk')
-                                                                ->label('Terapkan Harga & Stok ke Semua')
+                                                                ->label('Terapkan')
                                                                 ->icon('heroicon-o-bolt')
-                                                                ->color('gray')
+                                                                ->color('primary')
+                                                                ->extraAttributes(['class' => 'w-full justify-center py-2.5'])
                                                                 ->action(function (Get $get, Set $set): void {
                                                                     /** @var array<int|string, array<string, mixed>> $rows */
                                                                     $rows = is_array($get('variant_rows')) ? $get('variant_rows') : [];
@@ -360,17 +390,17 @@ class ProductForm
                                                                         ->success()
                                                                         ->send();
                                                                 }),
-                                                        ])->alignEnd(),
+                                                        ])->fullWidth()->extraAttributes(['class' => 'flex items-end md:self-end']),
                                                     ]),
                                             ]),
 
                                         Section::make('Langkah 2 — Matriks Varian (Harga, Stok, SKU & Foto)')
-                                            ->description('Sesuaikan harga masing-masing (mis. biaya tambahan XL), harga coret, jumlah stok, SKU, atau foto varian opsional. Satu foto cukup diunggah sekali per warna, lalu klik "Samakan Foto per Warna". Kosongkan foto varian agar foto warna, swatch, atau foto utama/galeri produk otomatis dipakai.')
+                                            ->description('Atur harga, stok, SKU, dan foto per varian. Gunakan "Samakan Foto per Warna" untuk menyalin foto warna ke semua ukuran.')
                                             ->headerActions([
                                                 Action::make('syncColorImages')
-                                                    ->label('Samakan Foto per Warna')
+                                                    ->label('Samakan Foto Warna')
                                                     ->icon('heroicon-o-photo')
-                                                    ->color('gray')
+                                                    ->color('primary')
                                                     ->tooltip('Isi otomatis foto varian yang masih kosong dari foto warna yang sama')
                                                     ->action(function (Get $get, Set $set): void {
                                                         /** @var array<int|string, array<string, mixed>> $rows */
@@ -399,6 +429,15 @@ class ProductForm
                                                     ->addable(false)
                                                     ->reorderable(false)
                                                     ->collapsible()
+                                                    ->collapsed()
+                                                    ->collapseAllAction(fn (Action $action): Action => $action
+                                                        ->iconButton()
+                                                        ->icon('heroicon-o-chevron-double-up')
+                                                        ->tooltip('Tutup Semua'))
+                                                    ->expandAllAction(fn (Action $action): Action => $action
+                                                        ->iconButton()
+                                                        ->icon('heroicon-o-chevron-double-down')
+                                                        ->tooltip('Buka Semua'))
                                                     ->extraItemActions([
                                                         Action::make('applyImageToColor')
                                                             ->label('Terapkan foto ke semua ukuran warna ini')
@@ -434,16 +473,28 @@ class ProductForm
                                                                 $notification->send();
                                                             }),
                                                     ])
-                                                    ->itemLabel(function (array $state): string {
-                                                        $label = (string) ($state['label'] ?? 'Varian');
+                                                    ->itemLabel(function (array $state): HtmlString {
+                                                        $label = e((string) ($state['label'] ?? 'Varian'));
                                                         $priceInt = (int) ($state['price'] ?? 0);
                                                         $compareInt = isset($state['compare_at_price']) && is_numeric($state['compare_at_price']) ? (int) $state['compare_at_price'] : 0;
                                                         $price = 'Rp '.number_format($priceInt, 0, ',', '.');
                                                         $compareSuffix = $compareInt > $priceInt ? ' (Normal: Rp '.number_format($compareInt, 0, ',', '.').')' : '';
                                                         $stock = (int) ($state['stock_on_hand'] ?? 0);
-                                                        $sku = (string) ($state['sku'] ?? '');
+                                                        $sku = trim((string) ($state['sku'] ?? ''));
+                                                        $skuSuffix = $sku !== '' ? ' · ['.e($sku).']' : '';
+                                                        $hasPhoto = filled($state['image_asset_id'] ?? null) || filled($state['image_path'] ?? null);
+                                                        $photoBadge = $hasPhoto ? ' · Foto' : '';
+                                                        $isEnabled = array_key_exists('is_enabled', $state) ? (bool) $state['is_enabled'] : true;
+                                                        $statusBadge = ! $isEnabled ? ' · Nonaktif' : '';
 
-                                                        return "{$label} — {$price}{$compareSuffix} | Stok: {$stock}".($sku !== '' ? " [{$sku}]" : '');
+                                                        $meta = e("{$price}{$compareSuffix} · Stok: {$stock}").$skuSuffix.$photoBadge.$statusBadge;
+
+                                                        return new HtmlString(
+                                                            '<span class="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5">'
+                                                            ."<span class=\"text-base font-semibold text-gray-950 dark:text-white\">{$label}</span>"
+                                                            ."<span class=\"font-normal text-xs text-gray-500 dark:text-gray-400\">{$meta}</span>"
+                                                            .'</span>'
+                                                        );
                                                     })
                                                     ->columns(4)
                                                     ->schema([
@@ -452,49 +503,117 @@ class ProductForm
                                                         Hidden::make('option_pairs'),
                                                         Hidden::make('original_stock_on_hand'),
                                                         TextInput::make('label')
-                                                            ->label('Kombinasi')
+                                                            ->label(new HtmlString('<span class="text-xs font-normal text-gray-400 dark:text-gray-500">Kombinasi</span>'))
+                                                            ->extraInputAttributes(['class' => 'font-semibold'])
                                                             ->readOnly(),
                                                         TextInput::make('price')
-                                                            ->label('Harga (IDR)')
+                                                            ->label(new HtmlString('<span class="text-xs font-normal text-gray-400 dark:text-gray-500">Harga (IDR)</span>'))
                                                             ->prefix('Rp')
                                                             ->numeric()
                                                             ->required(),
-                                                        TextInput::make('compare_at_price')
-                                                            ->label('Harga Coret (Opsional)')
-                                                            ->prefix('Rp')
-                                                            ->numeric()
-                                                            ->minValue(0),
                                                         TextInput::make('stock_on_hand')
-                                                            ->label('Stok')
+                                                            ->label(new HtmlString('<span class="text-xs font-normal text-gray-400 dark:text-gray-500">Stok</span>'))
                                                             ->numeric()
                                                             ->required(),
                                                         TextInput::make('sku')
-                                                            ->label('SKU')
+                                                            ->label(new HtmlString('<span class="text-xs font-normal text-gray-400 dark:text-gray-500">SKU</span>'))
                                                             ->required(),
-                                                        TextInput::make('weight')
-                                                            ->label('Berat Khusus (g)')
-                                                            ->numeric()
-                                                            ->default(0),
-                                                        TextInput::make('low_stock_threshold')
-                                                            ->label('Stok Menipis (<=)')
-                                                            ->numeric()
-                                                            ->minValue(0)
-                                                            ->default(5),
-                                                        Toggle::make('track_inventory')
-                                                            ->label('Lacak Stok')
-                                                            ->default(true),
-                                                        Toggle::make('is_enabled')
-                                                            ->label('Aktif')
-                                                            ->default(true),
-                                                        FileUpload::make('image_path')
-                                                            ->label('Foto Varian (Opsional)')
-                                                            ->helperText('Kosongkan untuk otomatis memakai foto warna, swatch, atau foto utama/galeri produk. Klik ikon foto di kanan untuk menyalin foto ini ke semua ukuran dengan warna yang sama.')
-                                                            ->image()
-                                                            ->disk($disk)
-                                                            ->directory('products/variants')
-                                                            ->visibility('public')
-                                                            ->maxSize(5120)
-                                                            ->columnSpan(4),
+                                                        Section::make(new HtmlString('<span class="text-[11px] font-light text-gray-400 dark:text-gray-500">Pengaturan Lanjutan</span>'))
+                                                            ->icon('heroicon-o-information-circle')
+                                                            ->iconColor('gray')
+                                                            ->extraAttributes(['class' => 'text-[11px] font-light [&_label]:text-[11px] [&_label]:font-normal [&_label]:text-gray-500'])
+                                                            ->compact()
+                                                            ->collapsible()
+                                                            ->collapsed()
+                                                            ->collapsed()
+                                                            ->columns(['default' => 1, 'sm' => 2, 'lg' => 5])
+                                                            ->columnSpan(4)
+                                                            ->schema([
+                                                                TextInput::make('compare_at_price')
+                                                                    ->label(new HtmlString('<span class="text-[11px] font-normal text-gray-500 dark:text-gray-400">Harga Coret</span>'))
+                                                                    ->prefix('Rp')
+                                                                    ->numeric()
+                                                                    ->minValue(0),
+                                                                TextInput::make('weight')
+                                                                    ->label(new HtmlString('<span class="text-[11px] font-normal text-gray-500 dark:text-gray-400">Berat Khusus (g)</span>'))
+                                                                    ->numeric()
+                                                                    ->default(0),
+                                                                TextInput::make('low_stock_threshold')
+                                                                    ->label(new HtmlString('<span class="text-[11px] font-normal text-gray-500 dark:text-gray-400">Stok Menipis (<=)</span>'))
+                                                                    ->numeric()
+                                                                    ->minValue(0)
+                                                                    ->default(5),
+                                                                Toggle::make('track_inventory')
+                                                                    ->label(new HtmlString('<span class="text-[11px] font-normal text-gray-500 dark:text-gray-400">Lacak Stok</span>'))
+                                                                    ->inline(false)
+                                                                    ->default(true),
+                                                                Toggle::make('is_enabled')
+                                                                    ->label(new HtmlString('<span class="text-[11px] font-normal text-gray-500 dark:text-gray-400">Aktif</span>'))
+                                                                    ->inline(false)
+                                                                    ->default(true),
+                                                                Toggle::make('image_asset_id_use_upload')
+                                                                    ->label(new HtmlString('<span class="text-[11px] font-normal text-gray-500 dark:text-gray-400">Unggah Foto Baru</span>'))
+                                                                    ->hintIcon('heroicon-o-information-circle', tooltip: 'Aktifkan untuk mengunggah foto baru; biarkan mati untuk memilih dari Galeri Media.')
+                                                                    ->inline(false)
+                                                                    ->default(false)
+                                                                    ->live()
+                                                                    ->dehydrated(false)
+                                                                    ->columnSpan(['default' => 1, 'lg' => 2]),
+                                                                Select::make('image_asset_id')
+                                                                    ->label(new HtmlString('<span class="text-[11px] font-normal text-gray-500 dark:text-gray-400">Foto Varian (Galeri Media)</span>'))
+                                                                    ->hintIcon('heroicon-o-information-circle', tooltip: 'Pilih foto dari Galeri Media. Kosongkan agar otomatis memakai foto warna, swatch, atau foto utama/galeri produk.')
+                                                                    ->searchable()
+                                                                    ->preload()
+                                                                    ->allowHtml()
+                                                                    ->options(static fn (): array => Asset::query()
+                                                                        ->orderBy('name')
+                                                                        ->limit(50)
+                                                                        ->get()
+                                                                        ->mapWithKeys(static fn (Asset $asset): array => [$asset->id => AssetSelect::optionHtml($asset)])
+                                                                        ->all())
+                                                                    ->getSearchResultsUsing(static fn (string $search): array => Asset::query()
+                                                                        ->where('name', 'like', "%{$search}%")
+                                                                        ->orderBy('name')
+                                                                        ->limit(50)
+                                                                        ->get()
+                                                                        ->mapWithKeys(static fn (Asset $asset): array => [$asset->id => AssetSelect::optionHtml($asset)])
+                                                                        ->all())
+                                                                    ->getOptionLabelUsing(static function (mixed $value): ?string {
+                                                                        if (! is_numeric($value)) {
+                                                                            return null;
+                                                                        }
+
+                                                                        $asset = Asset::query()->find((int) $value);
+
+                                                                        return $asset !== null ? AssetSelect::optionHtml($asset) : null;
+                                                                    })
+                                                                    ->visible(fn (Get $get): bool => ! (bool) $get('image_asset_id_use_upload'))
+                                                                    ->live()
+                                                                    ->afterStateUpdated(static function (mixed $state, Set $set): void {
+                                                                        if (filled($state)) {
+                                                                            $set('image_path', null);
+                                                                        }
+                                                                    })
+                                                                    ->columnSpan(['default' => 1, 'lg' => 3]),
+                                                                FileUpload::make('image_path')
+                                                                    ->label(new HtmlString('<span class="text-[11px] font-normal text-gray-500 dark:text-gray-400">Unggah Foto Varian</span>'))
+                                                                    ->hintIcon('heroicon-o-information-circle', tooltip: 'Kosongkan untuk otomatis memakai foto warna, swatch, atau foto utama/galeri produk. Klik ikon foto di kanan untuk menyalin foto ini ke semua ukuran dengan warna yang sama.')
+                                                                    ->image()
+                                                                    ->imageEditor()
+                                                                    ->imagePreviewHeight('120')
+                                                                    ->extraAttributes(['class' => 'max-w-xs'])
+                                                                    ->disk($disk)
+                                                                    ->directory('products/variants')
+                                                                    ->visibility('public')
+                                                                    ->maxSize(5120)
+                                                                    ->visible(fn (Get $get): bool => (bool) $get('image_asset_id_use_upload') || filled($get('image_path')))
+                                                                    ->afterStateUpdated(static function (mixed $state, Set $set): void {
+                                                                        if (filled($state)) {
+                                                                            $set('image_asset_id', null);
+                                                                        }
+                                                                    })
+                                                                    ->columnSpanFull(),
+                                                            ]),
                                                     ]),
                                             ]),
                                     ]),
@@ -514,6 +633,14 @@ class ProductForm
     private static function writeVariantImagePaths(array $beforeRows, array $afterRows, Set $set): void
     {
         foreach ($afterRows as $key => $row) {
+            $afterAssetId = is_numeric($row['image_asset_id'] ?? null) ? (int) $row['image_asset_id'] : null;
+            $beforeAssetId = is_numeric($beforeRows[$key]['image_asset_id'] ?? null) ? (int) $beforeRows[$key]['image_asset_id'] : null;
+
+            if ($afterAssetId !== null && $afterAssetId !== $beforeAssetId) {
+                $set("variant_rows.{$key}.image_asset_id", $afterAssetId);
+                $set("variant_rows.{$key}.image_asset_id_use_upload", false);
+            }
+
             $after = $row['image_path'] ?? null;
 
             if (! is_string($after) || $after === '') {
@@ -530,6 +657,9 @@ class ProductForm
             }
 
             $set("variant_rows.{$key}.image_path", $after);
+            if ($afterAssetId === null) {
+                $set("variant_rows.{$key}.image_asset_id_use_upload", true);
+            }
         }
     }
 }

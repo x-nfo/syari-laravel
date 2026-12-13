@@ -21,7 +21,12 @@ class CartController extends Controller
     public function show(Request $request, string $lang): Response
     {
         $cart = $this->cartService->resolveForRequest($request);
-        $cart->load('items.variant.product.featuredAsset', 'items.variant.featuredAsset');
+        $cart->load(
+            'items.variant.product.featuredAsset',
+            'items.variant.product.imageAsset',
+            'items.variant.featuredAsset',
+            'items.variant.imageAsset',
+        );
         $user = $request->user();
         $summary = $this->cartService->summarize($cart, $user?->email, $user?->id);
         $promo = $summary['promotion'];

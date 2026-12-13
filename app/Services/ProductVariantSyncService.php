@@ -91,6 +91,8 @@ class ProductVariantSyncService
                 'track_inventory' => isset($prev['track_inventory']) ? (bool) $prev['track_inventory'] : true,
                 'low_stock_threshold' => isset($prev['low_stock_threshold']) ? max(0, (int) $prev['low_stock_threshold']) : 5,
                 'weight' => isset($prev['weight']) ? (int) $prev['weight'] : 0,
+                'image_asset_id' => $this->normalizeAssetId($prev['image_asset_id'] ?? null),
+                'image_asset_id_use_upload' => (bool) ($prev['image_asset_id_use_upload'] ?? false),
                 'image_path' => $prev['image_path'] ?? null,
                 'is_enabled' => isset($prev['is_enabled']) ? (bool) $prev['is_enabled'] : true,
             ];
@@ -163,6 +165,12 @@ class ProductVariantSyncService
                 'track_inventory' => $variant->track_inventory,
                 'low_stock_threshold' => $variant->low_stock_threshold,
                 'weight' => $variant->weight,
+                'image_asset_id' => $variant->image_asset_id,
+                'image_asset_id_use_upload' => $variant->image_asset_id === null
+                    && is_string($variant->image_path)
+                    && $variant->image_path !== ''
+                    && ! str_contains($variant->image_path, '://')
+                    && ! str_starts_with($variant->image_path, '//'),
                 'image_path' => $variant->image_path,
                 'is_enabled' => $variant->is_enabled,
             ];
@@ -215,27 +223,40 @@ class ProductVariantSyncService
             ));
         }
 
-        $colorImage = [];
+        /** @var array<string, array{image_asset_id: int|null, image_path: string|null}> $colorMedia */
+        $colorMedia = [];
         foreach ($scopeKeys as $key) {
+            $assetId = $this->normalizeAssetId($rows[$key]['image_asset_id'] ?? null);
             $image = $this->normalizeImagePath($rows[$key]['image_path'] ?? null);
-            if ($image === null) {
+            if ($assetId === null && $image === null) {
                 continue;
             }
             foreach ($rowColorKeys[$key] as $colorKey) {
-                $colorImage[$colorKey] ??= $image;
+                $colorMedia[$colorKey] ??= [
+                    'image_asset_id' => $assetId,
+                    'image_path' => $image,
+                ];
             }
         }
 
         $updated = 0;
         foreach ($scopeKeys as $key) {
+            $rawAssetId = $rows[$key]['image_asset_id'] ?? null;
             $rawImage = $rows[$key]['image_path'] ?? null;
 
-            if ($this->normalizeImagePath($rawImage) !== null || $this->isPendingUpload($rawImage)) {
+            if (
+                $this->normalizeAssetId($rawAssetId) !== null
+                || $this->normalizeImagePath($rawImage) !== null
+                || $this->isPendingUpload($rawImage)
+            ) {
                 continue;
             }
             foreach ($rowColorKeys[$key] as $colorKey) {
-                if (isset($colorImage[$colorKey])) {
-                    $rows[$key]['image_path'] = $colorImage[$colorKey];
+                if (isset($colorMedia[$colorKey])) {
+                    $media = $colorMedia[$colorKey];
+                    $rows[$key]['image_asset_id'] = $media['image_asset_id'];
+                    $rows[$key]['image_path'] = $media['image_path'];
+                    $rows[$key]['image_asset_id_use_upload'] = $media['image_asset_id'] === null && $media['image_path'] !== null;
                     $updated++;
                     break;
                 }
@@ -377,7 +398,12 @@ class ProductVariantSyncService
                 }
 
                 $sku = $this->resolveUniqueSku($rawSku !== '' ? $rawSku : strtoupper(Str::slug($product->slug)).'-VAR', $variant?->id);
+                $imageAssetId = $this->normalizeAssetId($row['image_asset_id'] ?? null);
                 $imagePath = $this->normalizeImagePath($row['image_path'] ?? null);
+
+                if ((bool) ($row['image_asset_id_use_upload'] ?? false) && $imagePath !== null) {
+                    $imageAssetId = null;
+                }
 
                 $submittedStock = max(0, (int) ($row['stock_on_hand'] ?? 0));
                 $originalStock = isset($row['original_stock_on_hand']) && is_numeric($row['original_stock_on_hand'])
@@ -401,6 +427,7 @@ class ProductVariantSyncService
                     'track_inventory' => $trackInventory,
                     'low_stock_threshold' => $lowStockThreshold,
                     'weight' => max(0, (int) ($row['weight'] ?? 0)),
+                    'image_asset_id' => $imageAssetId,
                     'image_path' => $imagePath,
                     'is_enabled' => isset($row['is_enabled']) ? (bool) $row['is_enabled'] : true,
                 ];
@@ -654,6 +681,17 @@ class ProductVariantSyncService
         }
 
         return array_values(array_unique($keys));
+    }
+
+    private function normalizeAssetId(mixed $assetId): ?int
+    {
+        if (! is_numeric($assetId)) {
+            return null;
+        }
+
+        $id = (int) $assetId;
+
+        return $id > 0 ? $id : null;
     }
 
     private function normalizeImagePath(mixed $imagePath): ?string
