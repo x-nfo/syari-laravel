@@ -240,6 +240,18 @@ export default function ProductPage({
         product.option_groups.length > 0 &&
         product.variants.some((v) => v.option_value_ids.length > 0);
 
+    // Groups whose values are never attached to any variant (e.g. a single
+    // "All Size" placeholder on one-size products) must not take part in option
+    // matching. Requiring them would make every combination unsatisfiable, so
+    // every swatch renders as sold out while the selected variant stays buyable.
+    const matchingOptionGroups = product.option_groups.filter((group) =>
+        group.values.some((value) =>
+            product.variants.some((variant) =>
+                variant.option_value_ids.includes(value.id),
+            ),
+        ),
+    );
+
     const [selectedOptions, setSelectedOptions] = useState<
         Record<number, number>
     >(() => buildInitialSelections(product.option_groups, product.variants[0]));
@@ -274,7 +286,7 @@ export default function ProductPage({
 
     const activeVariant = hasMultiDimOptions
         ? (product.variants.find((v) =>
-              product.option_groups.every((g) => {
+              matchingOptionGroups.every((g) => {
                   const chosenId = selectedOptions[g.id];
 
                   return (
@@ -328,7 +340,7 @@ export default function ProductPage({
         const nextSelections = { ...selectedOptions, [groupId]: valueId };
 
         const exactMatch = product.variants.find((v) =>
-            product.option_groups.every((g) => {
+            matchingOptionGroups.every((g) => {
                 const chosen = nextSelections[g.id];
 
                 return (
@@ -366,7 +378,7 @@ export default function ProductPage({
         return product.variants.some(
             (v) =>
                 v.in_stock &&
-                product.option_groups.every((g) => {
+                matchingOptionGroups.every((g) => {
                     const chosen = candidateSelections[g.id];
 
                     return (
