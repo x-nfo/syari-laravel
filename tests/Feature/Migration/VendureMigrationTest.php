@@ -181,6 +181,7 @@ function seedSimulatedVendureDatabase(): void
         $table->integer('productVariantId');
         $table->integer('quantity');
         $table->integer('listPrice');
+        $table->text('adjustments')->nullable();
     });
 
     $schema->create('article', function (Blueprint $table): void {
@@ -416,5 +417,61 @@ test('vendure etl supports dry-run, idempotent migration, bcrypt login compatibi
         ->and($order->statusHistories()->first()?->to_state)->toBe(OrderState::PaymentSubmitted);
 
     // 3. Parity verification command passes 100%
+    $this->artisan('karima:verify-migration --connection=vendure_test')->assertSuccessful();
+});
+
+it('migrates order_line.adjustments discounts and applied promotions idempotently', function (): void {
+    seedSimulatedVendureDatabase();
+
+    $v = DB::connection('vendure_test');
+    $v->table('order')->insert([
+        'id' => 302,
+        'code' => 'KRM-DISCOUNT01',
+        'state' => 'Delivered',
+        'customerId' => 200,
+        'subTotalWithTax' => 63000000, // Rp 700.000 gross - Rp 70.000 discount = Rp 630.000 net
+        'shippingWithTax' => 1500000, // Rp 15.000
+        'shippingAddress' => json_encode(['fullName' => 'Salma', 'city' => 'Bandung']),
+        'orderPlacedAt' => '2026-11-02 10:00:00',
+        'createdAt' => '2026-11-02 10:00:00',
+    ]);
+    $v->table('order_line')->insert([
+        'id' => 402,
+        'orderId' => 302,
+        'productVariantId' => 100,
+        'quantity' => 2,
+        'listPrice' => 35000000,
+        'adjustments' => json_encode([
+            [
+                'amount' => -7000000,
+                'adjustmentSource' => 'PROMOTION:14',
+                'description' => 'Promo Payday',
+                'type' => 'DISTRIBUTED_ORDER_PROMOTION',
+                'data' => ['itemDistribution' => [-3500000, -3500000]],
+            ],
+        ]),
+    ]);
+
+    $this->artisan('karima:migrate-vendure --connection=vendure_test')->assertSuccessful();
+    $this->artisan('karima:migrate-vendure --connection=vendure_test')->assertSuccessful();
+
+    $order = Order::query()->where('code', 'KRM-DISCOUNT01')->firstOrFail();
+    expect($order->subtotal)->toBe(700000)
+        ->and($order->discount_total)->toBe(70000)
+        ->and($order->shipping_total)->toBe(15000)
+        ->and($order->grand_total)->toBe(645000);
+
+    $item = $order->items()->firstOrFail();
+    expect($item->unit_price)->toBe(350000)
+        ->and($item->discount_amount)->toBe(70000)
+        ->and($item->line_total)->toBe(630000);
+
+    expect($order->appliedPromotions)->toHaveCount(1);
+    $applied = $order->appliedPromotions->first();
+    expect($applied?->promotion_id)->toBeNull()
+        ->and($applied?->name)->toBe('Promo Payday')
+        ->and($applied?->bucket)->toBe('order')
+        ->and($applied?->discount_amount)->toBe(70000);
+
     $this->artisan('karima:verify-migration --connection=vendure_test')->assertSuccessful();
 });

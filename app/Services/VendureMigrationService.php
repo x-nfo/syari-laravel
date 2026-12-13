@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\OrderState;
+use App\Enums\PromotionType;
 use App\Enums\ReviewState;
 use App\Enums\StockMovementType;
 use App\Enums\UserRole;
@@ -22,6 +23,7 @@ use App\Models\OptionGroup;
 use App\Models\OptionValue;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\OrderPromotion;
 use App\Models\OrderStatusHistory;
 use App\Models\Page;
 use App\Models\PopupBanner;
@@ -940,9 +942,28 @@ class VendureMigrationService
                 ? (json_decode($row->shippingAddress, true) ?: [])
                 : (is_array($row->shippingAddress ?? null) ? $row->shippingAddress : []);
 
-            $subtotal = $this->toIdr((int) ($row->subTotalWithTax ?? 0), $divideMinorUnits);
+            $netSubtotal = $this->toIdr((int) ($row->subTotalWithTax ?? 0), $divideMinorUnits);
             $shipping = $this->toIdr((int) ($row->shippingWithTax ?? 0), $divideMinorUnits);
-            $grandTotal = $subtotal + $shipping;
+            $grandTotal = $netSubtotal + $shipping;
+
+            $discountTotal = 0;
+            $lineDiscounts = [];
+            $orderPromotions = [];
+            foreach ($orderLines[$vid] ?? [] as $lineIndex => $line) {
+                $parsed = $this->parseOrderLineAdjustments($line->adjustments ?? null, $divideMinorUnits);
+                $lineDiscounts[$lineIndex] = $parsed['discount_amount'];
+                $discountTotal += $parsed['discount_amount'];
+
+                foreach ($parsed['promotions'] as $promoKey => $promoData) {
+                    if (! isset($orderPromotions[$promoKey])) {
+                        $orderPromotions[$promoKey] = $promoData;
+                    } else {
+                        $orderPromotions[$promoKey]['discount_amount'] += $promoData['discount_amount'];
+                    }
+                }
+            }
+
+            $subtotal = $netSubtotal + $discountTotal;
             $state = $this->mapOrderState((string) ($row->state ?? 'ArrangingPayment'));
             $placedAt = $row->orderPlacedAt ?? $row->createdAt ?? now();
 
@@ -971,7 +992,7 @@ class VendureMigrationService
                     'shipping_address' => $shippingAddr,
                     'shipping_courier' => $this->firstShippingLineCourier($row, $source, $schema),
                     'subtotal' => $subtotal,
-                    'discount_total' => 0,
+                    'discount_total' => $discountTotal,
                     'shipping_total' => $shipping,
                     'grand_total' => $grandTotal,
                     'payment_method' => 'bank_transfer',
@@ -1001,11 +1022,12 @@ class VendureMigrationService
 
             // Rebuild items only when absent so reruns stay idempotent.
             if ($order->items()->count() === 0) {
-                foreach ($orderLines[$vid] ?? [] as $line) {
+                foreach ($orderLines[$vid] ?? [] as $lineIndex => $line) {
                     $laravelVariantId = isset($line->productVariantId) ? ($variantMap[(string) $line->productVariantId] ?? null) : null;
                     $variant = $laravelVariantId !== null ? ProductVariant::withTrashed()->with('product')->find($laravelVariantId) : null;
                     $qty = max(1, (int) ($line->quantity ?? 1));
                     $unitPrice = $this->toIdr((int) ($line->listPrice ?? 0), $divideMinorUnits);
+                    $lineDiscount = $lineDiscounts[$lineIndex] ?? 0;
 
                     OrderItem::query()->create([
                         'order_id' => $order->id,
@@ -1015,10 +1037,25 @@ class VendureMigrationService
                         'variant_name' => $variant !== null ? (string) $variant->getTranslation('name', 'id') : 'Default',
                         'sku' => $variant !== null ? $variant->sku : 'LEGACY',
                         'unit_price' => $unitPrice,
-                        'discount_amount' => 0,
+                        'discount_amount' => $lineDiscount,
                         'quantity' => $qty,
-                        'line_total' => $unitPrice * $qty,
+                        'line_total' => max(0, ($unitPrice * $qty) - $lineDiscount),
                         'weight' => $variant !== null ? $variant->effectiveWeight() : 0,
+                    ]);
+                }
+            }
+
+            if ($orderPromotions !== [] && $order->appliedPromotions()->count() === 0) {
+                foreach ($orderPromotions as $promoData) {
+                    OrderPromotion::query()->create([
+                        'order_id' => $order->id,
+                        'promotion_id' => null,
+                        'code' => null,
+                        'name' => $promoData['name'],
+                        'type' => $promoData['type'],
+                        'bucket' => $promoData['bucket'],
+                        'is_automatic' => true,
+                        'discount_amount' => $promoData['discount_amount'],
                     ]);
                 }
             }
@@ -1027,6 +1064,73 @@ class VendureMigrationService
         }
 
         return $count;
+    }
+
+    /**
+     * Parse Vendure `order_line.adjustments` JSON into line discount total and per-promotion breakdown.
+     *
+     * @return array{
+     *     discount_amount: int,
+     *     promotions: array<string, array{name: string, bucket: string, type: PromotionType, discount_amount: int}>
+     * }
+     */
+    private function parseOrderLineAdjustments(mixed $rawAdjustments, bool $divideMinorUnits): array
+    {
+        $items = is_string($rawAdjustments)
+            ? json_decode($rawAdjustments, true)
+            : (is_array($rawAdjustments) ? $rawAdjustments : []);
+
+        if (! is_array($items) || $items === []) {
+            return ['discount_amount' => 0, 'promotions' => []];
+        }
+
+        $discountAmount = 0;
+        $promotions = [];
+
+        foreach ($items as $adj) {
+            if (! is_array($adj)) {
+                continue;
+            }
+
+            $rawAmount = (int) ($adj['amount'] ?? 0);
+            $adjType = (string) ($adj['type'] ?? '');
+            $source = (string) ($adj['adjustmentSource'] ?? '');
+
+            $isPromotion = in_array($adjType, ['PROMOTION', 'DISTRIBUTED_ORDER_PROMOTION'], true)
+                || str_starts_with($source, 'PROMOTION:');
+
+            if (! $isPromotion || $rawAmount >= 0) {
+                continue;
+            }
+
+            $amountIdr = $this->toIdr(abs($rawAmount), $divideMinorUnits);
+            if ($amountIdr <= 0) {
+                continue;
+            }
+
+            $discountAmount += $amountIdr;
+
+            $name = trim((string) ($adj['description'] ?? ''));
+            $name = $name !== '' ? $name : 'Vendure Promotion';
+            $key = $source !== '' ? $source : $name;
+            $isProductBucket = $adjType === 'PROMOTION';
+
+            if (! isset($promotions[$key])) {
+                $promotions[$key] = [
+                    'name' => $name,
+                    'bucket' => $isProductBucket ? 'product' : 'order',
+                    'type' => $isProductBucket ? PromotionType::SpecificProductsFixedItem : PromotionType::FixedOrder,
+                    'discount_amount' => $amountIdr,
+                ];
+            } else {
+                $promotions[$key]['discount_amount'] += $amountIdr;
+            }
+        }
+
+        return [
+            'discount_amount' => $discountAmount,
+            'promotions' => $promotions,
+        ];
     }
 
     /**
