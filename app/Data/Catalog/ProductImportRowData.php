@@ -7,7 +7,6 @@ readonly class ProductImportRowData
     /**
      * @param  array<string, string>  $rawValues
      * @param  list<string>  $collectionSlugs
-     * @param  list<string>  $facetPairs
      * @param  list<string>  $galleryPaths
      * @param  list<array{name: string, code: string, display_type: string, value: string, value_code: string}>  $options
      */
@@ -23,8 +22,6 @@ readonly class ProductImportRowData
         public ?bool $isFeatured,
         public array $collectionSlugs,
         public bool $hasCollectionsColumn,
-        public array $facetPairs,
-        public bool $hasFacetsColumn,
         public ?int $weightG,
         public ?int $lengthCm,
         public ?int $widthCm,

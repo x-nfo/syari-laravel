@@ -35,26 +35,6 @@ return new class extends Migration
             $table->timestamps();
         });
 
-        Schema::create('facets', function (Blueprint $table): void {
-            $table->id();
-            $table->string('vendure_id')->nullable()->unique();
-            $table->string('code')->unique();
-            $table->json('name');
-            $table->boolean('is_private')->default(false);
-            $table->timestamps();
-        });
-
-        Schema::create('facet_values', function (Blueprint $table): void {
-            $table->id();
-            $table->string('vendure_id')->nullable()->unique();
-            $table->foreignId('facet_id')->constrained()->cascadeOnDelete();
-            $table->string('code');
-            $table->json('name');
-            $table->timestamps();
-
-            $table->unique(['facet_id', 'code']);
-        });
-
         Schema::create('products', function (Blueprint $table): void {
             $table->id();
             $table->string('vendure_id')->nullable()->unique();
@@ -87,13 +67,6 @@ return new class extends Migration
             $table->integer('sort_order')->default(0);
 
             $table->primary(['collection_id', 'product_id']);
-        });
-
-        Schema::create('facet_value_product', function (Blueprint $table): void {
-            $table->foreignId('facet_value_id')->constrained()->cascadeOnDelete();
-            $table->foreignId('product_id')->constrained()->cascadeOnDelete();
-
-            $table->primary(['facet_value_id', 'product_id']);
         });
 
         Schema::create('option_groups', function (Blueprint $table): void {
@@ -140,28 +113,17 @@ return new class extends Migration
 
             $table->primary(['option_value_id', 'product_variant_id'], 'opt_val_variant_primary');
         });
-
-        Schema::create('facet_value_product_variant', function (Blueprint $table): void {
-            $table->foreignId('facet_value_id')->constrained()->cascadeOnDelete();
-            $table->foreignId('product_variant_id')->constrained()->cascadeOnDelete();
-
-            $table->primary(['facet_value_id', 'product_variant_id'], 'facet_val_variant_primary');
-        });
     }
 
     public function down(): void
     {
-        Schema::dropIfExists('facet_value_product_variant');
         Schema::dropIfExists('option_value_product_variant');
         Schema::dropIfExists('product_variants');
         Schema::dropIfExists('option_values');
         Schema::dropIfExists('option_groups');
-        Schema::dropIfExists('facet_value_product');
         Schema::dropIfExists('collection_product');
         Schema::dropIfExists('product_assets');
         Schema::dropIfExists('products');
-        Schema::dropIfExists('facet_values');
-        Schema::dropIfExists('facets');
         Schema::dropIfExists('collections');
         Schema::dropIfExists('assets');
     }

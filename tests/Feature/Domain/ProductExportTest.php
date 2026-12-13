@@ -9,8 +9,6 @@ use App\Jobs\ExportProductsJob;
 use App\Models\CatalogTransfer;
 use App\Models\Collection;
 use App\Models\ColorSwatch;
-use App\Models\Facet;
-use App\Models\FacetValue;
 use App\Models\OptionGroup;
 use App\Models\OptionValue;
 use App\Models\Product;
@@ -48,16 +46,6 @@ function createSampleCatalogForExport(): array
         'colors' => ['#111111'],
     ]);
 
-    $facet = Facet::query()->create([
-        'code' => 'material',
-        'name' => ['en' => 'Material', 'id' => 'Bahan'],
-    ]);
-    $facetVal = FacetValue::query()->create([
-        'facet_id' => $facet->id,
-        'code' => 'silk',
-        'name' => ['en' => 'Silk', 'id' => 'Sutra'],
-    ]);
-
     $product = Product::query()->create([
         'slug' => 'abaya-medina',
         'name' => ['en' => 'Medina Silk Abaya', 'id' => 'Abaya Sutra Medina'],
@@ -72,7 +60,6 @@ function createSampleCatalogForExport(): array
         'gallery_paths' => ['products/gallery/1.jpg', 'products/gallery/2.jpg'],
     ]);
     $product->collections()->attach($collection->id);
-    $product->facetValues()->attach($facetVal->id);
 
     $colorGroup = OptionGroup::query()->create([
         'product_id' => $product->id,
@@ -134,7 +121,7 @@ function createSampleCatalogForExport(): array
     ]);
     $varL->optionValues()->sync([$blackVal->id, $sizeL->id]);
 
-    return compact('collection', 'swatch', 'facet', 'facetVal', 'product', 'varM', 'varL');
+    return compact('collection', 'swatch', 'product', 'varM', 'varL');
 }
 
 it('exports products and variants to XLSX and UTF-8 BOM CSV with formula injection protection', function (): void {
@@ -170,7 +157,6 @@ it('exports products and variants to XLSX and UTF-8 BOM CSV with formula injecti
         expect($xlsxRows[0]['values']['product_slug'])->toBe('abaya-medina');
         expect($xlsxRows[0]['values']['variant_sku'])->toBe('ABY-MED-BLK-M');
         expect($xlsxRows[0]['values']['collections'])->toBe('abaya-ramadan');
-        expect($xlsxRows[0]['values']['facets'])->toBe('material:silk');
         expect($xlsxRows[0]['values']['option1_name'])->toBe('Color');
         expect($xlsxRows[0]['values']['option1_display_type'])->toBe('color_swatch');
         expect($xlsxRows[0]['values']['option1_value'])->toBe('Jet Black');
@@ -243,7 +229,6 @@ it('generates a 3-sheet dynamic XLSX template including live DB references', fun
         $joinedRefs = implode("\n", $referenceContents);
         expect($joinedRefs)->toContain('abaya-ramadan');
         expect($joinedRefs)->toContain('Jet Black');
-        expect($joinedRefs)->toContain('material:silk');
     } finally {
         @unlink($templatePath);
     }

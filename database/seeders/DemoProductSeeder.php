@@ -4,8 +4,6 @@ namespace Database\Seeders;
 
 use App\Models\Collection;
 use App\Models\ColorSwatch;
-use App\Models\Facet;
-use App\Models\FacetValue;
 use App\Models\OptionGroup;
 use App\Models\OptionValue;
 use App\Models\Product;
@@ -22,7 +20,6 @@ class DemoProductSeeder extends Seeder
     public function run(): void
     {
         $collections = $this->seedCollections();
-        $materialValues = $this->seedMaterialFacet();
 
         $sizes = ['S', 'M', 'L', 'XL'];
 
@@ -35,7 +32,6 @@ class DemoProductSeeder extends Seeder
                     'en' => 'Soft babydoll pashmina that drapes beautifully and stays cool. Perfect for daily wear or formal occasions.',
                 ],
                 'collection' => $collections['hijab'],
-                'material' => $materialValues['babydoll'],
                 'colors' => [
                     ['code' => 'mocha', 'name' => ['id' => 'Mocha', 'en' => 'Mocha']],
                     ['code' => 'dusty-pink', 'name' => ['id' => 'Dusty Pink', 'en' => 'Dusty Pink']],
@@ -53,7 +49,6 @@ class DemoProductSeeder extends Seeder
                     'en' => 'Loose A-line dress with a mandarin collar. Cut from premium breathable rayon.',
                 ],
                 'collection' => $collections['gamis'],
-                'material' => $materialValues['rayon'],
                 'colors' => [
                     ['code' => 'espresso', 'name' => ['id' => 'Espresso', 'en' => 'Espresso']],
                     ['code' => 'sage-green', 'name' => ['id' => 'Sage Green', 'en' => 'Sage Green']],
@@ -72,7 +67,6 @@ class DemoProductSeeder extends Seeder
                     'en' => 'Button-front cardigan that completes a modest look. Lightweight linen.',
                 ],
                 'collection' => $collections['outer'],
-                'material' => $materialValues['linen'],
                 'colors' => [
                     ['code' => 'ivory', 'name' => ['id' => 'Ivory', 'en' => 'Ivory']],
                     ['code' => 'taupe', 'name' => ['id' => 'Taupe', 'en' => 'Taupe']],
@@ -90,7 +84,6 @@ class DemoProductSeeder extends Seeder
                     'en' => 'Chest-coverage inner hijab in moisture-wicking jersey. Opaque and comfortable.',
                 ],
                 'collection' => $collections['inner'],
-                'material' => $materialValues['jersey'],
                 'colors' => [
                     ['code' => 'black', 'name' => ['id' => 'Black', 'en' => 'Black']],
                     ['code' => 'broken-white', 'name' => ['id' => 'Broken White', 'en' => 'Broken White']],
@@ -137,34 +130,6 @@ class DemoProductSeeder extends Seeder
     }
 
     /**
-     * @return array<string, FacetValue>
-     */
-    private function seedMaterialFacet(): array
-    {
-        $facet = Facet::query()->firstOrCreate(
-            ['code' => 'material'],
-            ['name' => ['id' => 'Bahan', 'en' => 'Material']],
-        );
-
-        $materials = [
-            'babydoll' => ['id' => 'Babydoll', 'en' => 'Babydoll'],
-            'rayon' => ['id' => 'Rayon Premium', 'en' => 'Premium Rayon'],
-            'linen' => ['id' => 'Linen', 'en' => 'Linen'],
-            'jersey' => ['id' => 'Jersey', 'en' => 'Jersey'],
-        ];
-
-        $out = [];
-        foreach ($materials as $code => $name) {
-            $out[$code] = FacetValue::query()->firstOrCreate(
-                ['facet_id' => $facet->id, 'code' => $code],
-                ['name' => ['id' => $name['id'], 'en' => $name['en']]],
-            );
-        }
-
-        return $out;
-    }
-
-    /**
      * @param  array<string, mixed>  $data
      * @param  array<int, string>  $allSizes
      */
@@ -184,8 +149,6 @@ class DemoProductSeeder extends Seeder
         $product->collections()->sync([
             $data['collection']->id => ['sort_order' => 0],
         ]);
-
-        $product->facetValues()->sync([$data['material']->id]);
 
         $colorGroup = OptionGroup::query()->updateOrCreate(
             ['product_id' => $product->id, 'code' => 'color'],

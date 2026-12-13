@@ -104,11 +104,10 @@ class CollectionFilterService
                 'featuredAsset',
                 'assets',
                 'collections',
-                'facetValues',
                 'optionGroups.values.colorSwatch',
                 'variants' => static fn ($q) => $q
                     ->where('is_enabled', true)
-                    ->with(['facetValues', 'optionValues.optionGroup', 'optionValues.colorSwatch'])
+                    ->with(['optionValues.optionGroup', 'optionValues.colorSwatch'])
                     ->orderBy('price'),
             ])
             ->latest('products.created_at')

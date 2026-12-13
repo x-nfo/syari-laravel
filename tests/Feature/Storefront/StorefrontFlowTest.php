@@ -7,8 +7,6 @@ use App\Mail\AwaitingPaymentMail;
 use App\Mail\ContactFormMail;
 use App\Models\Article;
 use App\Models\Collection;
-use App\Models\Facet;
-use App\Models\FacetValue;
 use App\Models\NewsletterSubscription;
 use App\Models\Order;
 use App\Models\Page;
@@ -235,23 +233,12 @@ test('product detail page returns scored related products excluding itself with 
         'is_active' => true,
     ]);
 
-    $facet = Facet::query()->create([
-        'code' => 'material',
-        'name' => ['id' => 'Bahan', 'en' => 'Material'],
-    ]);
-    $silk = FacetValue::query()->create([
-        'facet_id' => $facet->id,
-        'code' => 'silk',
-        'name' => ['id' => 'Silk', 'en' => 'Silk'],
-    ]);
-
     $main = Product::query()->create([
         'slug' => 'abaya-utama',
         'name' => ['id' => 'Abaya Utama', 'en' => 'Main Abaya'],
         'is_enabled' => true,
     ]);
     $main->collections()->attach($collection->id);
-    $main->facetValues()->attach($silk->id);
     $mainVariant = ProductVariant::query()->create([
         'product_id' => $main->id,
         'sku' => 'MAIN-01',
@@ -274,14 +261,13 @@ test('product detail page returns scored related products excluding itself with 
         'product_variant_id' => $mainVariant->id,
     ]);
 
-    // Highest relevance: shares BOTH collection and facet + has compare_at_price
+    // Highest relevance: shares the collection, is in stock, and has a compare-at price
     $bestMatch = Product::query()->create([
         'slug' => 'abaya-silk-terkait',
         'name' => ['id' => 'Abaya Silk Terkait', 'en' => 'Related Silk Abaya'],
         'is_enabled' => true,
     ]);
     $bestMatch->collections()->attach($collection->id);
-    $bestMatch->facetValues()->attach($silk->id);
     ProductVariant::query()->create([
         'product_id' => $bestMatch->id,
         'sku' => 'REL-BEST',
@@ -291,7 +277,7 @@ test('product detail page returns scored related products excluding itself with 
         'stock_on_hand' => 8,
     ]);
 
-    // Medium relevance: shares only collection
+    // Lower relevance: shares the collection but has no stock
     $collectionMatch = Product::query()->create([
         'slug' => 'abaya-koleksi-sama',
         'name' => ['id' => 'Abaya Koleksi Sama', 'en' => 'Same Collection Abaya'],
@@ -303,10 +289,10 @@ test('product detail page returns scored related products excluding itself with 
         'sku' => 'REL-COL',
         'name' => ['id' => 'M', 'en' => 'M'],
         'price' => 380000,
-        'stock_on_hand' => 5,
+        'stock_on_hand' => 0,
     ]);
 
-    // Fallback catalog item: no shared collection or facet
+    // Fallback catalog item: no shared collection
     $fallback = Product::query()->create([
         'slug' => 'khimar-lainnya',
         'name' => ['id' => 'Khimar Lainnya', 'en' => 'Other Khimar'],
@@ -324,7 +310,6 @@ test('product detail page returns scored related products excluding itself with 
         ->get('/id/products/abaya-utama')
         ->assertOk()
         ->assertInertia(fn ($page) => $page
-            ->where('product.material', 'Silk')
             ->where('product.size_guide_html', '<p>Size M: LD 102cm</p>')
             ->where('product.wishlisted_variant_ids', [$mainVariant->id])
             ->where('product.cart_items', [])

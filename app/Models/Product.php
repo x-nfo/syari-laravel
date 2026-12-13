@@ -159,14 +159,6 @@ class Product extends Model
     }
 
     /**
-     * @return BelongsToMany<FacetValue, $this>
-     */
-    public function facetValues(): BelongsToMany
-    {
-        return $this->belongsToMany(FacetValue::class, 'facet_value_product');
-    }
-
-    /**
      * @return HasMany<OptionGroup, $this>
      */
     public function optionGroups(): HasMany

@@ -86,9 +86,8 @@ class HomeController extends Controller
                 'featuredAsset',
                 'assets',
                 'collections',
-                'facetValues',
                 'optionGroups.values.colorSwatch',
-                'variants' => static fn ($q) => $q->where('is_enabled', true)->with('facetValues')->orderBy('price'),
+                'variants' => static fn ($q) => $q->where('is_enabled', true)->orderBy('price'),
             ])
             ->where('is_enabled', true)
             ->orderByDesc('is_featured')

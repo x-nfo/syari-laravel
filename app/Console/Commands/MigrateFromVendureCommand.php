@@ -14,7 +14,7 @@ class MigrateFromVendureCommand extends Command
         {--no-minor-units : Do not divide Vendure currency values by 100}
         {--dry-run : Write into an outer transaction and roll back at the end}
         {--no-transaction : Skip the outer transaction (useful when the target is SQLite)}
-        {--taxonomy-only : Seed only assets, collections, and facets (lets the CSV import products afterward)}';
+        {--taxonomy-only : Seed only assets, collections, and color swatches (lets the CSV import products afterward)}';
 
     protected $description = 'Idempotently migrate Karima catalog, users (with bcrypt hashes), orders, and CMS content from Vendure PostgreSQL';
 
