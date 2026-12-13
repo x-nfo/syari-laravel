@@ -234,6 +234,12 @@ function buildFixture(Connection $source): void
         $t->integer('productVariantId')->nullable();
         $t->integer('quantity')->default(1);
         $t->bigInteger('listPrice')->default(0);
+        $t->text('adjustments')->nullable();
+    });
+
+    $schema->create('order_promotions_promotion', function (Blueprint $t): void {
+        $t->integer('orderId');
+        $t->integer('promotionId');
     });
 
     $schema->create('product_review', function (Blueprint $t): void {
@@ -250,6 +256,7 @@ function buildFixture(Connection $source): void
         $t->integer('id')->primary();
         $t->string('couponCode')->nullable();
         $t->integer('usageLimit')->nullable();
+        $t->integer('perCustomerUsageLimit')->nullable();
         $t->timestamp('startsAt')->nullable();
         $t->timestamp('endsAt')->nullable();
         $t->boolean('enabled')->default(false);
@@ -257,6 +264,13 @@ function buildFixture(Connection $source): void
         $t->text('conditions')->nullable();
         $t->text('actions')->nullable();
         $t->timestamp('deletedAt')->nullable();
+    });
+
+    $schema->create('promotion_translation', function (Blueprint $t): void {
+        $t->integer('baseId');
+        $t->string('languageCode');
+        $t->string('name');
+        $t->text('description')->nullable();
     });
 
     $schema->create('article', function (Blueprint $t): void {
@@ -392,18 +406,44 @@ function buildFixture(Connection $source): void
     ]);
 
     $source->table('order')->insert([
-        ['id' => 100, 'code' => 'KRM-A', 'state' => 'Delivered', 'customerId' => 5, 'customFieldsPaymentreceiptid' => 1, 'shippingAddress' => json_encode(['fullName' => 'Anggia Vella', 'phoneNumber' => '0812', 'city' => 'BANDUNG']), 'couponCodes' => '', 'subTotalWithTax' => 74900000, 'shippingWithTax' => 1000000, 'orderPlacedAt' => '2026-06-02 17:45:26', 'createdAt' => '2026-06-02 10:00:00', 'updatedAt' => '2026-06-03 10:00:00'],
-        ['id' => 101, 'code' => 'KRM-B', 'state' => 'Cancelled', 'customerId' => 5, 'customFieldsPaymentreceiptid' => null, 'orderPlacedAt' => null, 'shippingAddress' => json_encode([]), 'couponCodes' => '', 'subTotalWithTax' => 50000000, 'shippingWithTax' => 0, 'orderPlacedAt' => null, 'createdAt' => '2026-07-01 10:00:00', 'updatedAt' => '2026-07-02 10:00:00'],
-        ['id' => 102, 'code' => 'KRM-CART', 'state' => 'AddingItems', 'customerId' => null, 'customFieldsPaymentreceiptid' => null, 'shippingAddress' => json_encode([]), 'couponCodes' => '', 'subTotalWithTax' => 0, 'shippingWithTax' => 0, 'orderPlacedAt' => null, 'createdAt' => now()->subMinutes(5)->toDateTimeString(), 'updatedAt' => now()->subMinutes(5)->toDateTimeString()],
+        ['id' => 100, 'code' => 'KRM-A', 'state' => 'Delivered', 'customerId' => 5, 'customFieldsPaymentreceiptid' => 1, 'shippingAddress' => json_encode(['fullName' => 'Anggia Vella', 'phoneNumber' => '0812', 'city' => 'BANDUNG']), 'couponCodes' => '["RAYA10"]', 'subTotalWithTax' => 69900000, 'shippingWithTax' => 1000000, 'orderPlacedAt' => '2026-06-02 17:45:26', 'createdAt' => '2026-06-02 10:00:00', 'updatedAt' => '2026-06-03 10:00:00'],
+        ['id' => 101, 'code' => 'KRM-B', 'state' => 'Cancelled', 'customerId' => 5, 'customFieldsPaymentreceiptid' => null, 'shippingAddress' => json_encode([]), 'couponCodes' => '', 'subTotalWithTax' => 50000000, 'shippingWithTax' => 0, 'orderPlacedAt' => null, 'createdAt' => '2026-07-01 10:00:00', 'updatedAt' => '2026-07-02 10:00:00'],
+        ['id' => 102, 'code' => 'KRM-CART', 'state' => 'AddingItems', 'customerId' => null, 'customFieldsPaymentreceiptid' => null, 'shippingAddress' => json_encode([]), 'couponCodes' => '["RAYA10"]', 'subTotalWithTax' => 0, 'shippingWithTax' => 0, 'orderPlacedAt' => null, 'createdAt' => now()->subMinutes(5)->toDateTimeString(), 'updatedAt' => now()->subMinutes(5)->toDateTimeString()],
     ]);
     $source->table('order_line')->insert([
-        ['id' => 1, 'orderId' => 100, 'productVariantId' => 10, 'quantity' => 1, 'listPrice' => 74900000],
-        ['id' => 2, 'orderId' => 101, 'productVariantId' => 13, 'quantity' => 1, 'listPrice' => 50000000],
-        ['id' => 3, 'orderId' => 102, 'productVariantId' => 10, 'quantity' => 2, 'listPrice' => 74900000],
+        ['id' => 1, 'orderId' => 100, 'productVariantId' => 10, 'quantity' => 1, 'listPrice' => 74900000, 'adjustments' => json_encode([['amount' => -5000000, 'description' => 'Raya 50k', 'type' => 'PROMOTION']])],
+        ['id' => 2, 'orderId' => 101, 'productVariantId' => 13, 'quantity' => 1, 'listPrice' => 50000000, 'adjustments' => null],
+        ['id' => 3, 'orderId' => 102, 'productVariantId' => 10, 'quantity' => 2, 'listPrice' => 74900000, 'adjustments' => null],
+    ]);
+    $source->table('order_promotions_promotion')->insert([
+        ['orderId' => 100, 'promotionId' => 1],
     ]);
 
     $source->table('promotion')->insert([
-        ['id' => 1, 'couponCode' => 'RAYA10', 'usageLimit' => 100, 'enabled' => true, 'customFieldsIscleanedup' => true],
+        [
+            'id' => 1,
+            'couponCode' => 'raya10',
+            'usageLimit' => 100,
+            'perCustomerUsageLimit' => 2,
+            'enabled' => true,
+            'customFieldsIscleanedup' => true,
+            'conditions' => json_encode([['code' => 'minimum_order_amount', 'args' => [['name' => 'amount', 'value' => '20000000']]]]),
+            'actions' => json_encode([['code' => 'order_fixed_discount', 'args' => [['name' => 'discount', 'value' => '5000000']]]]),
+        ],
+        [
+            'id' => 2,
+            'couponCode' => 'FREEONGKIR',
+            'usageLimit' => 50,
+            'perCustomerUsageLimit' => 1,
+            'enabled' => false,
+            'customFieldsIscleanedup' => false,
+            'conditions' => json_encode([]),
+            'actions' => json_encode([['code' => 'free_shipping', 'args' => []]]),
+        ],
+    ]);
+    $source->table('promotion_translation')->insert([
+        ['baseId' => 1, 'languageCode' => 'en', 'name' => 'Raya 50k Off', 'description' => 'Diskon Raya'],
+        ['baseId' => 2, 'languageCode' => 'en', 'name' => 'Free Ongkir', 'description' => 'Gratis Ongkir'],
     ]);
 
     $source->table('article')->insert(['id' => 1, 'slug' => 'hello', 'title' => 'Hello', 'body' => '<p>World</p>', 'isPublished' => true, 'createdAt' => '2026-03-01 00:00:00', 'updatedAt' => '2026-03-01 00:00:00']);
@@ -468,7 +508,7 @@ it('migrates the fixture into karima tables and reports parity', function (): vo
 
     $delivered = Order::where('vendure_id', '100')->firstOrFail();
     expect($delivered->state)->toBe(OrderState::Delivered)
-        ->and((int) $delivered->grand_total)->toBe(759000)
+        ->and((int) $delivered->grand_total)->toBe(709000)
         ->and($delivered->items()->count())->toBe(1)
         ->and($delivered->payment_receipt_path)->toBe('source/aa/cover.webp')
         ->and($delivered->paid_at)->not->toBeNull()
@@ -481,16 +521,25 @@ it('migrates the fixture into karima tables and reports parity', function (): vo
 
     expect(Order::where('vendure_id', '102')->exists())->toBeFalse();
     expect(DB::table('carts')->where('session_id', 'vendure-102')->exists())->toBeTrue();
+    expect(DB::table('carts')->where('session_id', 'vendure-102')->value('coupon_code'))->toBe('RAYA10');
     expect((int) DB::table('cart_items')->value('quantity'))->toBe(2);
 
     expect(DB::table('wishlist_items')->count())->toBe(1);
-    expect(DB::table('promotions')->count())->toBe(0);
+    expect(DB::table('promotions')->count())->toBe(2);
+    expect($delivered->discount_total)->toBe(50000)
+        ->and($delivered->subtotal)->toBe(749000)
+        ->and($delivered->grand_total)->toBe(709000)
+        ->and($delivered->coupon_code)->toBe('RAYA10')
+        ->and($delivered->appliedPromotions()->count())->toBe(1);
+    expect(DB::table('stock_movements')->count())->toBeGreaterThan(0);
 
     $checks = app(VendureMigrationService::class)->verify('vendure_fixture');
     expect($checks['products']['match'])->toBeTrue()
         ->and($checks['variants']['match'])->toBeTrue()
         ->and($checks['orders']['match'])->toBeTrue()
-        ->and($checks['orders_revenue_idr']['match'])->toBeTrue();
+        ->and($checks['orders_revenue_idr']['match'])->toBeTrue()
+        ->and($checks['promotions']['match'])->toBeTrue()
+        ->and($checks['stock_movements']['match'])->toBeTrue();
 });
 
 it('is idempotent across repeated runs', function (): void {

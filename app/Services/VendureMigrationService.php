@@ -29,6 +29,7 @@ use App\Models\Product;
 use App\Models\ProductReview;
 use App\Models\ProductVariant;
 use App\Models\PromoBanner;
+use App\Models\Promotion;
 use App\Models\SiteSetting;
 use App\Models\StockMovement;
 use App\Models\User;
@@ -117,8 +118,19 @@ class VendureMigrationService
         $customerToUserMap = $this->migrateCustomersAndUsers($source, $sourceConnection);
         $counts['customers'] = count($customerToUserMap);
 
+        $facetMap = Schema::hasTable('facet_values')
+            ? DB::table('facet_values')
+                ->whereNotNull('vendure_id')
+                ->pluck('id', 'vendure_id')
+                ->map(static fn ($id): int => (int) $id)
+                ->all()
+            : [];
+
+        $promotionMap = $this->migratePromotions($source, $sourceConnection, $facetMap, $variantMap, $divideMinorUnits);
+        $counts['promotions'] = count($promotionMap);
+
         $counts['addresses'] = $this->migrateAddresses($source, $sourceConnection, $customerToUserMap);
-        $counts['orders'] = $this->migrateOrders($source, $sourceConnection, $customerToUserMap, $variantMap, $assetMap, $divideMinorUnits);
+        $counts['orders'] = $this->migrateOrders($source, $sourceConnection, $customerToUserMap, $variantMap, $assetMap, $promotionMap, $divideMinorUnits);
         $counts['carts'] = $this->migrateDraftCarts($source, $sourceConnection, $variantMap);
         $counts['articles'] = $this->migrateArticles($source, $sourceConnection);
         $counts['pages'] = $this->migratePages($source, $sourceConnection);
@@ -239,6 +251,29 @@ class VendureMigrationService
             'source' => $migratedOrderIds->count(),
             'target' => $ordersWithHistory,
             'match' => $migratedOrderIds->count() === $ordersWithHistory,
+        ];
+
+        $sourcePromotions = $schema->hasTable('promotion') ? $source->table('promotion')->count() : 0;
+        $targetPromotions = Promotion::query()->whereNotNull('vendure_id')->count();
+        $checks['promotions'] = [
+            'source' => $sourcePromotions,
+            'target' => $targetPromotions,
+            'match' => $sourcePromotions === $targetPromotions,
+        ];
+
+        $variantsExpectingInitial = ProductVariant::query()
+            ->whereNotNull('vendure_id')
+            ->where('track_inventory', true)
+            ->where('stock_on_hand', '>', 0)
+            ->pluck('id');
+        $variantsWithMovement = StockMovement::query()
+            ->whereIn('product_variant_id', $variantsExpectingInitial)
+            ->distinct()
+            ->count('product_variant_id');
+        $checks['stock_movements'] = [
+            'source' => $variantsExpectingInitial->count(),
+            'target' => $variantsWithMovement,
+            'match' => $variantsExpectingInitial->count() === $variantsWithMovement,
         ];
 
         return $checks;
@@ -458,6 +493,12 @@ class VendureMigrationService
             $label = $this->optionValueLabel($code);
             $hexes = $this->hexesFromCode($code);
             $swatch = $this->optionSwatchKey($trans, $code);
+            $swatchId = $swatch !== null ? ($this->swatchIds[$swatch['slug']] ?? null) : null;
+
+            if ($hexes === [] && $swatchId !== null) {
+                $swatchColors = ColorSwatch::query()->find($swatchId)?->resolvedColors() ?? [];
+                $hexes = $swatchColors;
+            }
 
             $value = OptionValue::query()->updateOrCreate(
                 ['vendure_id' => $vid],
@@ -467,7 +508,7 @@ class VendureMigrationService
                     'name' => $this->localisedLabel($trans['name'] ?? [], $label),
                     'color_hex' => $hexes[0] ?? null,
                     'color_hexes' => $hexes !== [] ? $hexes : null,
-                    'color_swatch_id' => $swatch !== null ? ($this->swatchIds[$swatch['slug']] ?? null) : null,
+                    'color_swatch_id' => $swatchId,
                 ],
             );
             $valueMap[$vid] = $value->id;
@@ -811,6 +852,7 @@ class VendureMigrationService
      * @param  array<string, int>  $customerToUserMap
      * @param  array<string, int>  $variantMap
      * @param  array<string, int>  $assetMap
+     * @param  array<string, int>  $promotionMap
      */
     private function migrateOrders(
         ConnectionInterface $source,
@@ -818,6 +860,7 @@ class VendureMigrationService
         array $customerToUserMap,
         array $variantMap,
         array $assetMap,
+        array $promotionMap,
         bool $divideMinorUnits,
     ): int {
         $schema = Schema::connection($conn);
@@ -838,6 +881,22 @@ class VendureMigrationService
             }
         }
 
+        $orderPromotions = [];
+        if ($schema->hasTable('order_promotions_promotion')) {
+            foreach ($source->table('order_promotions_promotion')->get() as $pivot) {
+                $orderPromotions[(string) $pivot->orderId][] = (string) $pivot->promotionId;
+            }
+        }
+
+        $orderSurcharges = [];
+        if ($schema->hasTable('surcharge')) {
+            foreach ($source->table('surcharge')->get() as $surcharge) {
+                if ($surcharge->orderId !== null) {
+                    $orderSurcharges[(string) $surcharge->orderId][] = $surcharge;
+                }
+            }
+        }
+
         foreach ($orders as $row) {
             $vid = (string) $row->id;
             $code = (string) ($row->code ?? "KRM-LEGACY-{$vid}");
@@ -855,24 +914,47 @@ class VendureMigrationService
             $shipping = $this->toIdr((int) ($row->shippingWithTax ?? 0), $divideMinorUnits);
             $grandTotal = $netSubtotal + $shipping;
 
-            $discountTotal = 0;
-            $lineDiscounts = [];
-            $orderPromotions = [];
-            foreach ($orderLines[$vid] ?? [] as $lineIndex => $line) {
-                $parsed = $this->parseOrderLineAdjustments($line->adjustments ?? null, $divideMinorUnits);
-                $lineDiscounts[$lineIndex] = $parsed['discount_amount'];
-                $discountTotal += $parsed['discount_amount'];
-
-                foreach ($parsed['promotions'] as $promoKey => $promoData) {
-                    if (! isset($orderPromotions[$promoKey])) {
-                        $orderPromotions[$promoKey] = $promoData;
+            $linesForOrder = $orderLines[$vid] ?? [];
+            $grossLinesIdr = 0;
+            $lineDiscountsIdr = 0;
+            $lineDiscountById = [];
+            $adjustmentPromotions = [];
+            foreach ($linesForOrder as $line) {
+                $qty = max(1, (int) ($line->quantity ?? 1));
+                $unitPrice = $this->toIdr((int) ($line->listPrice ?? 0), $divideMinorUnits);
+                $grossLinesIdr += $unitPrice * $qty;
+                $parsedAdj = $this->extractLineAdjustments($line->adjustments ?? null, $divideMinorUnits);
+                $lineDiscount = $parsedAdj['discount_amount'];
+                $lineDiscountsIdr += $lineDiscount;
+                $lineDiscountById[(string) ($line->id ?? spl_object_id($line))] = $lineDiscount;
+                foreach ($parsedAdj['promotions'] as $promoKey => $promoData) {
+                    if (! isset($adjustmentPromotions[$promoKey])) {
+                        $adjustmentPromotions[$promoKey] = $promoData;
                     } else {
-                        $orderPromotions[$promoKey]['discount_amount'] += $promoData['discount_amount'];
+                        $adjustmentPromotions[$promoKey]['discount_amount'] += $promoData['discount_amount'];
                     }
                 }
             }
 
+            $surchargeDiscountIdr = 0;
+            foreach ($orderSurcharges[$vid] ?? [] as $surcharge) {
+                $listPrice = (int) ($surcharge->listPrice ?? 0);
+                if ($listPrice < 0) {
+                    $surchargeDiscountIdr += $this->toIdr(abs($listPrice), $divideMinorUnits);
+                }
+            }
+
+            $discountTotal = max($lineDiscountsIdr + $surchargeDiscountIdr, max(0, $grossLinesIdr - $netSubtotal));
             $subtotal = $netSubtotal + $discountTotal;
+
+            $linkedPromotionIds = [];
+            foreach ($orderPromotions[$vid] ?? [] as $promoVid) {
+                if (isset($promotionMap[$promoVid])) {
+                    $linkedPromotionIds[] = $promotionMap[$promoVid];
+                }
+            }
+            $couponCode = $this->firstCouponCode($row->couponCodes ?? null);
+            $primaryPromotionId = $linkedPromotionIds[0] ?? null;
             $state = $this->mapOrderState((string) ($row->state ?? 'ArrangingPayment'));
             $placedAt = $row->orderPlacedAt ?? $row->createdAt ?? now();
 
@@ -904,6 +986,8 @@ class VendureMigrationService
                     'discount_total' => $discountTotal,
                     'shipping_total' => $shipping,
                     'grand_total' => $grandTotal,
+                    'coupon_code' => $couponCode,
+                    'promotion_id' => $primaryPromotionId,
                     'payment_method' => 'bank_transfer',
                     'payment_receipt_path' => is_string($receiptPath) ? $receiptPath : null,
                     'payment_receipt_disk' => 'r2',
@@ -915,6 +999,7 @@ class VendureMigrationService
             );
 
             $this->stampLifecycleTimestamps($order, $state, $row);
+            $this->syncOrderPromotions($order, $linkedPromotionIds, $discountTotal, $adjustmentPromotions);
 
             // Legacy orders arrive mid-lifecycle: record their imported state so the admin timeline
             // has an origin entry. Existing entries are never duplicated on rerun.
@@ -931,12 +1016,12 @@ class VendureMigrationService
 
             // Rebuild items only when absent so reruns stay idempotent.
             if ($order->items()->count() === 0) {
-                foreach ($orderLines[$vid] ?? [] as $lineIndex => $line) {
+                foreach ($linesForOrder as $line) {
                     $laravelVariantId = isset($line->productVariantId) ? ($variantMap[(string) $line->productVariantId] ?? null) : null;
                     $variant = $laravelVariantId !== null ? ProductVariant::withTrashed()->with('product')->find($laravelVariantId) : null;
                     $qty = max(1, (int) ($line->quantity ?? 1));
                     $unitPrice = $this->toIdr((int) ($line->listPrice ?? 0), $divideMinorUnits);
-                    $lineDiscount = $lineDiscounts[$lineIndex] ?? 0;
+                    $lineDiscount = $lineDiscountById[(string) ($line->id ?? spl_object_id($line))] ?? 0;
 
                     OrderItem::query()->create([
                         'order_id' => $order->id,
@@ -954,92 +1039,10 @@ class VendureMigrationService
                 }
             }
 
-            if ($orderPromotions !== [] && $order->appliedPromotions()->count() === 0) {
-                foreach ($orderPromotions as $promoData) {
-                    OrderPromotion::query()->create([
-                        'order_id' => $order->id,
-                        'promotion_id' => null,
-                        'code' => null,
-                        'name' => $promoData['name'],
-                        'type' => $promoData['type'],
-                        'bucket' => $promoData['bucket'],
-                        'is_automatic' => true,
-                        'discount_amount' => $promoData['discount_amount'],
-                    ]);
-                }
-            }
-
             $count++;
         }
 
         return $count;
-    }
-
-    /**
-     * Parse Vendure `order_line.adjustments` JSON into line discount total and per-promotion breakdown.
-     *
-     * @return array{
-     *     discount_amount: int,
-     *     promotions: array<string, array{name: string, bucket: string, type: PromotionType, discount_amount: int}>
-     * }
-     */
-    private function parseOrderLineAdjustments(mixed $rawAdjustments, bool $divideMinorUnits): array
-    {
-        $items = is_string($rawAdjustments)
-            ? json_decode($rawAdjustments, true)
-            : (is_array($rawAdjustments) ? $rawAdjustments : []);
-
-        if (! is_array($items) || $items === []) {
-            return ['discount_amount' => 0, 'promotions' => []];
-        }
-
-        $discountAmount = 0;
-        $promotions = [];
-
-        foreach ($items as $adj) {
-            if (! is_array($adj)) {
-                continue;
-            }
-
-            $rawAmount = (int) ($adj['amount'] ?? 0);
-            $adjType = (string) ($adj['type'] ?? '');
-            $source = (string) ($adj['adjustmentSource'] ?? '');
-
-            $isPromotion = in_array($adjType, ['PROMOTION', 'DISTRIBUTED_ORDER_PROMOTION'], true)
-                || str_starts_with($source, 'PROMOTION:');
-
-            if (! $isPromotion || $rawAmount >= 0) {
-                continue;
-            }
-
-            $amountIdr = $this->toIdr(abs($rawAmount), $divideMinorUnits);
-            if ($amountIdr <= 0) {
-                continue;
-            }
-
-            $discountAmount += $amountIdr;
-
-            $name = trim((string) ($adj['description'] ?? ''));
-            $name = $name !== '' ? $name : 'Vendure Promotion';
-            $key = $source !== '' ? $source : $name;
-            $isProductBucket = $adjType === 'PROMOTION';
-
-            if (! isset($promotions[$key])) {
-                $promotions[$key] = [
-                    'name' => $name,
-                    'bucket' => $isProductBucket ? 'product' : 'order',
-                    'type' => $isProductBucket ? PromotionType::SpecificProductsFixedItem : PromotionType::FixedOrder,
-                    'discount_amount' => $amountIdr,
-                ];
-            } else {
-                $promotions[$key]['discount_amount'] += $amountIdr;
-            }
-        }
-
-        return [
-            'discount_amount' => $discountAmount,
-            'promotions' => $promotions,
-        ];
     }
 
     /**
@@ -1122,7 +1125,7 @@ class VendureMigrationService
             // creating a duplicate basket for the same legacy order.
             $cart = Cart::query()->updateOrCreate(
                 ['session_id' => 'vendure-'.$row->id],
-                ['user_id' => null, 'coupon_code' => null],
+                ['user_id' => null, 'coupon_code' => $this->firstCouponCode($row->couponCodes ?? null)],
             );
 
             foreach ($lines as $line) {
@@ -1862,11 +1865,17 @@ class VendureMigrationService
      */
     private function isColorDimension(string $code, string $label): bool
     {
-        if (in_array(strtolower($code), ['color', 'colour'], true)) {
+        $normalizedCode = strtolower(trim($code));
+        if (in_array($normalizedCode, ['color', 'colour', 'warna'], true)) {
             return true;
         }
 
-        return in_array(strtolower(trim($label)), ['color', 'colour', 'warna'], true);
+        $normalizedLabel = strtolower(trim($label));
+
+        return in_array($normalizedLabel, ['color', 'colour', 'warna'], true)
+            || str_contains($normalizedLabel, 'color')
+            || str_contains($normalizedLabel, 'colour')
+            || str_contains($normalizedLabel, 'warna');
     }
 
     private function optionValueLabel(string $code): string
@@ -2245,6 +2254,7 @@ class VendureMigrationService
         }
 
         $sort = (int) ColorSwatch::query()->max('sort_order');
+        $this->swatchIds = ColorSwatch::query()->pluck('id', 'code')->map(static fn ($id): int => (int) $id)->all();
         $map = [];
 
         foreach ($hexesByCode as $slug => $item) {
@@ -2268,9 +2278,8 @@ class VendureMigrationService
             }
 
             $map[$slug] = $swatch->id;
+            $this->swatchIds[$slug] = $swatch->id;
         }
-
-        $this->swatchIds = $map;
 
         return $map;
     }
@@ -2292,6 +2301,432 @@ class VendureMigrationService
         }
 
         return array_keys($hexes);
+    }
+
+    /**
+     * Migrate Vendure promotions and coupon rules into Karima's promotions table.
+     *
+     * @param  array<string, int>  $facetValueMap
+     * @param  array<string, int>  $variantMap
+     * @return array<string, int> vendure promotion id -> laravel promotions id
+     */
+    private function migratePromotions(
+        ConnectionInterface $source,
+        string $conn,
+        array $facetValueMap,
+        array $variantMap,
+        bool $divideMinorUnits,
+    ): array {
+        $schema = Schema::connection($conn);
+        if (! $schema->hasTable('promotion')) {
+            return [];
+        }
+
+        $translations = $schema->hasTable('promotion_translation')
+            ? $this->loadTranslations($source, $conn, 'promotion_translation')
+            : [];
+
+        $usageCounts = [];
+        if ($schema->hasTable('order_promotions_promotion')) {
+            $query = $source->table('order_promotions_promotion as opp');
+            if ($schema->hasTable('order')) {
+                $query->join('order as o', 'o.id', '=', 'opp.orderId')
+                    ->where('o.state', '!=', 'AddingItems');
+            }
+            foreach ($query->select('opp.promotionId', DB::raw('COUNT(*) as total'))->groupBy('opp.promotionId')->get() as $usageRow) {
+                $usageCounts[(string) $usageRow->promotionId] = (int) $usageRow->total;
+            }
+        }
+
+        $variantToProduct = $variantMap !== []
+            ? ProductVariant::withTrashed()
+                ->whereIn('id', array_values($variantMap))
+                ->pluck('product_id', 'id')
+                ->map(static fn ($pid): int => (int) $pid)
+                ->all()
+            : [];
+
+        $map = [];
+        foreach ($source->table('promotion')->orderBy('id')->get() as $row) {
+            $vid = (string) $row->id;
+            $trans = $translations[$vid] ?? [];
+
+            $rawCode = strtoupper(trim((string) ($row->couponCode ?? '')));
+            $code = $rawCode !== '' ? $this->resolvePromotionCode($rawCode, $vid) : null;
+
+            $name = $this->firstFilled($trans['name'] ?? []) ?? ($code ?? "Promo #{$vid}");
+            $description = $this->firstFilled($trans['description'] ?? []);
+
+            $actions = $this->decodeOperationList($row->actions ?? null);
+            $conditions = $this->decodeOperationList($row->conditions ?? null);
+
+            $mapped = $this->mapVendurePromotionOperations(
+                $actions,
+                $conditions,
+                $facetValueMap,
+                $variantMap,
+                $variantToProduct,
+                $divideMinorUnits,
+            );
+
+            $isActive = (bool) ($row->enabled ?? false)
+                && ($row->deletedAt ?? null) === null
+                && $mapped['supported'];
+
+            $promotion = Promotion::query()->updateOrCreate(
+                ['vendure_id' => $vid],
+                [
+                    'code' => $code,
+                    'name' => $name,
+                    'description' => $description,
+                    'type' => $mapped['type'],
+                    'discount_value' => $mapped['discount_value'],
+                    'min_order_amount' => $mapped['min_order_amount'],
+                    'target_product_ids' => $mapped['target_product_ids'] !== [] ? $mapped['target_product_ids'] : null,
+                    'target_facet_value_ids' => $mapped['target_facet_value_ids'] !== [] ? $mapped['target_facet_value_ids'] : null,
+                    'starts_at' => $row->startsAt ?? null,
+                    'ends_at' => $row->endsAt ?? null,
+                    'usage_limit' => isset($row->usageLimit) ? (int) $row->usageLimit : null,
+                    'per_customer_limit' => isset($row->perCustomerUsageLimit) ? (int) $row->perCustomerUsageLimit : null,
+                    'is_active' => $isActive,
+                    'is_cleaned_up' => (bool) ($row->customFieldsIscleanedup ?? false),
+                ],
+            );
+
+            $promotion->forceFill(['usage_count' => $usageCounts[$vid] ?? 0])->saveQuietly();
+            $map[$vid] = $promotion->id;
+        }
+
+        return $map;
+    }
+
+    /**
+     * @param  list<array{code: string, args: array<string, mixed>}>  $actions
+     * @param  list<array{code: string, args: array<string, mixed>}>  $conditions
+     * @param  array<string, int>  $facetValueMap
+     * @param  array<string, int>  $variantMap
+     * @param  array<int, int>  $variantToProduct
+     * @return array{
+     *     type: PromotionType,
+     *     discount_value: int,
+     *     min_order_amount: int,
+     *     target_product_ids: list<int>,
+     *     target_facet_value_ids: list<int>,
+     *     supported: bool,
+     * }
+     */
+    private function mapVendurePromotionOperations(
+        array $actions,
+        array $conditions,
+        array $facetValueMap,
+        array $variantMap,
+        array $variantToProduct,
+        bool $divideMinorUnits,
+    ): array {
+        $type = PromotionType::FixedOrder;
+        $discountValue = 0;
+        $targetProductIds = [];
+        $targetFacetValueIds = [];
+        $supported = true;
+
+        $action = $actions[0] ?? null;
+        if ($action !== null) {
+            $args = $action['args'];
+            switch ($action['code']) {
+                case 'order_fixed_discount':
+                    $type = PromotionType::FixedOrder;
+                    $discountValue = $this->toIdr((int) ($args['discount'] ?? 0), $divideMinorUnits);
+                    break;
+
+                case 'order_percentage_discount':
+                    $type = PromotionType::PercentageOrder;
+                    $discountValue = (int) ($args['discount'] ?? 0);
+                    break;
+
+                case 'products_percentage_discount':
+                    $type = PromotionType::SpecificProductsPercentage;
+                    $discountValue = (int) ($args['discount'] ?? 0);
+                    $targetProductIds = $this->mapVariantIdsToProductIds($args['productVariantIds'] ?? null, $variantMap, $variantToProduct);
+                    break;
+
+                case 'facet_based_discount':
+                    $type = PromotionType::SpecificProductsPercentage;
+                    $discountValue = (int) ($args['discount'] ?? 0);
+                    $targetFacetValueIds = $this->mapVendureIds($args['facets'] ?? null, $facetValueMap);
+                    break;
+
+                case 'specific_products_fixed_item_discount':
+                    $type = PromotionType::SpecificProductsFixedItem;
+                    $discountValue = $this->toIdr((int) ($args['amount'] ?? 0), $divideMinorUnits);
+                    $targetFacetValueIds = $this->mapVendureIds($args['facetValueIds'] ?? null, $facetValueMap);
+                    break;
+
+                case 'order_line_fixed_discount':
+                    $type = PromotionType::SpecificProductsFixedItem;
+                    $discountValue = $this->toIdr((int) ($args['discount'] ?? 0), $divideMinorUnits);
+                    break;
+
+                case 'free_shipping':
+                    $type = PromotionType::ShippingDiscount;
+                    $discountValue = 0;
+                    break;
+
+                default:
+                    $supported = false;
+                    break;
+            }
+        } else {
+            $supported = false;
+        }
+
+        $minOrderAmount = 0;
+        foreach ($conditions as $condition) {
+            $cArgs = $condition['args'];
+            if ($condition['code'] === 'minimum_order_amount') {
+                $minOrderAmount = $this->toIdr((int) ($cArgs['amount'] ?? 0), $divideMinorUnits);
+            } elseif ($condition['code'] === 'at_least_n_with_facets' && $targetFacetValueIds === []) {
+                $targetFacetValueIds = $this->mapVendureIds($cArgs['facets'] ?? null, $facetValueMap);
+            } elseif ($condition['code'] === 'contains_products' && $targetProductIds === []) {
+                $targetProductIds = $this->mapVariantIdsToProductIds($cArgs['productVariantIds'] ?? null, $variantMap, $variantToProduct);
+            }
+        }
+
+        return [
+            'type' => $type,
+            'discount_value' => max(0, $discountValue),
+            'min_order_amount' => max(0, $minOrderAmount),
+            'target_product_ids' => $targetProductIds,
+            'target_facet_value_ids' => $targetFacetValueIds,
+            'supported' => $supported,
+        ];
+    }
+
+    /**
+     * @return list<array{code: string, args: array<string, mixed>}>
+     */
+    private function decodeOperationList(mixed $raw): array
+    {
+        $decoded = is_string($raw) ? json_decode($raw, true) : (is_array($raw) ? $raw : null);
+        if (! is_array($decoded)) {
+            return [];
+        }
+
+        $operations = [];
+        foreach ($decoded as $op) {
+            if (! is_array($op) || ! is_string($op['code'] ?? null)) {
+                continue;
+            }
+            $args = [];
+            foreach ($op['args'] ?? [] as $arg) {
+                if (is_array($arg) && is_string($arg['name'] ?? null)) {
+                    $args[$arg['name']] = $arg['value'] ?? null;
+                }
+            }
+            $operations[] = [
+                'code' => $op['code'],
+                'args' => $args,
+            ];
+        }
+
+        return $operations;
+    }
+
+    /**
+     * @param  array<string, int>  $idMap
+     * @return list<int>
+     */
+    private function mapVendureIds(mixed $rawIds, array $idMap): array
+    {
+        $ids = is_string($rawIds) ? json_decode($rawIds, true) : (is_array($rawIds) ? $rawIds : []);
+        if (! is_array($ids)) {
+            return [];
+        }
+
+        $mapped = [];
+        foreach ($ids as $vid) {
+            $key = (string) $vid;
+            if (isset($idMap[$key])) {
+                $mapped[$idMap[$key]] = true;
+            }
+        }
+
+        return array_keys($mapped);
+    }
+
+    /**
+     * @param  array<string, int>  $variantMap
+     * @param  array<int, int>  $variantToProduct
+     * @return list<int>
+     */
+    private function mapVariantIdsToProductIds(mixed $rawVariantIds, array $variantMap, array $variantToProduct): array
+    {
+        $mappedVariantIds = $this->mapVendureIds($rawVariantIds, $variantMap);
+        $productIds = [];
+        foreach ($mappedVariantIds as $variantId) {
+            if (isset($variantToProduct[$variantId])) {
+                $productIds[$variantToProduct[$variantId]] = true;
+            }
+        }
+
+        return array_keys($productIds);
+    }
+
+    private function resolvePromotionCode(string $code, string $vendureId): string
+    {
+        $existing = Promotion::query()->where('vendure_id', $vendureId)->value('code');
+        if (is_string($existing) && ($existing === $code || preg_match('/^'.preg_quote($code, '/').'-V\d+$/', $existing) === 1)) {
+            return $existing;
+        }
+
+        $ownedByAnother = Promotion::query()
+            ->where('code', $code)
+            ->where(function ($q) use ($vendureId): void {
+                $q->whereNull('vendure_id')->orWhere('vendure_id', '!=', $vendureId);
+            })
+            ->exists();
+
+        return $ownedByAnother ? "{$code}-V{$vendureId}" : $code;
+    }
+
+    /**
+     * @return array{
+     *     discount_amount: int,
+     *     promotions: array<string, array{name: string, bucket: string, type: PromotionType, discount_amount: int}>
+     * }
+     */
+    private function extractLineAdjustments(mixed $rawAdjustments, bool $divideMinorUnits): array
+    {
+        $adjustments = is_string($rawAdjustments)
+            ? json_decode($rawAdjustments, true)
+            : (is_array($rawAdjustments) ? $rawAdjustments : []);
+
+        if (! is_array($adjustments)) {
+            return ['discount_amount' => 0, 'promotions' => []];
+        }
+
+        $rawDiscount = 0;
+        $promotions = [];
+        foreach ($adjustments as $adj) {
+            if (! is_array($adj)) {
+                continue;
+            }
+            $amount = (int) ($adj['amount'] ?? 0);
+            if ($amount >= 0) {
+                continue;
+            }
+
+            $rawDiscount += abs($amount);
+            $adjType = (string) ($adj['type'] ?? '');
+            $source = (string) ($adj['adjustmentSource'] ?? '');
+            $isPromotion = in_array($adjType, ['PROMOTION', 'DISTRIBUTED_ORDER_PROMOTION'], true)
+                || str_starts_with($source, 'PROMOTION:');
+
+            if (! $isPromotion) {
+                continue;
+            }
+
+            $amountIdr = $this->toIdr(abs($amount), $divideMinorUnits);
+            if ($amountIdr <= 0) {
+                continue;
+            }
+
+            $name = trim((string) ($adj['description'] ?? ''));
+            $name = $name !== '' ? $name : 'Vendure Promotion';
+            $key = $source !== '' ? $source : $name;
+            $isProductBucket = $adjType === 'PROMOTION';
+
+            if (! isset($promotions[$key])) {
+                $promotions[$key] = [
+                    'name' => $name,
+                    'bucket' => $isProductBucket ? 'product' : 'order',
+                    'type' => $isProductBucket ? PromotionType::SpecificProductsFixedItem : PromotionType::FixedOrder,
+                    'discount_amount' => $amountIdr,
+                ];
+            } else {
+                $promotions[$key]['discount_amount'] += $amountIdr;
+            }
+        }
+
+        return [
+            'discount_amount' => $rawDiscount > 0 ? $this->toIdr($rawDiscount, $divideMinorUnits) : 0,
+            'promotions' => $promotions,
+        ];
+    }
+
+    private function firstCouponCode(mixed $rawCouponCodes): ?string
+    {
+        if (is_string($rawCouponCodes)) {
+            $trimmed = trim($rawCouponCodes);
+            if ($trimmed === '' || $trimmed === '[]') {
+                return null;
+            }
+            $decoded = json_decode($trimmed, true);
+            $list = is_array($decoded) ? $decoded : explode(',', $trimmed);
+        } elseif (is_array($rawCouponCodes)) {
+            $list = $rawCouponCodes;
+        } else {
+            return null;
+        }
+
+        foreach ($list as $code) {
+            $normalized = strtoupper(trim((string) $code));
+            if ($normalized !== '') {
+                return $normalized;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  list<int>  $promotionIds
+     * @param  array<string, array{name: string, bucket: string, type: PromotionType, discount_amount: int}>  $adjustmentPromotions
+     */
+    private function syncOrderPromotions(Order $order, array $promotionIds, int $discountTotal, array $adjustmentPromotions = []): void
+    {
+        if ($order->appliedPromotions()->exists()) {
+            return;
+        }
+
+        if ($promotionIds !== []) {
+            $promotions = Promotion::query()->whereIn('id', $promotionIds)->get()->keyBy('id');
+            $count = count($promotionIds);
+
+            foreach ($promotionIds as $idx => $promotionId) {
+                $promotion = $promotions->get($promotionId);
+                if ($promotion === null) {
+                    continue;
+                }
+
+                $allocatedDiscount = $idx === 0 && $count === 1 ? $discountTotal : 0;
+
+                OrderPromotion::query()->create([
+                    'order_id' => $order->id,
+                    'promotion_id' => $promotion->id,
+                    'code' => $promotion->code,
+                    'name' => $promotion->name,
+                    'type' => $promotion->type,
+                    'bucket' => $promotion->type->bucket(),
+                    'is_automatic' => $promotion->code === null,
+                    'discount_amount' => $allocatedDiscount,
+                ]);
+            }
+
+            return;
+        }
+
+        foreach ($adjustmentPromotions as $promoData) {
+            OrderPromotion::query()->create([
+                'order_id' => $order->id,
+                'promotion_id' => null,
+                'code' => null,
+                'name' => $promoData['name'],
+                'type' => $promoData['type'],
+                'bucket' => $promoData['bucket'],
+                'is_automatic' => true,
+                'discount_amount' => $promoData['discount_amount'],
+            ]);
+        }
     }
 
     /**
