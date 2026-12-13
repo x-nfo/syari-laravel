@@ -2,8 +2,11 @@
 
 use App\Enums\OrderState;
 use App\Enums\ReviewState;
+use App\Enums\UserRole;
 use App\Models\Article;
 use App\Models\Asset;
+use App\Models\Cart;
+use App\Models\CartItem;
 use App\Models\HeroBanner;
 use App\Models\NewsletterSubscription;
 use App\Models\Order;
@@ -124,6 +127,15 @@ function seedSimulatedVendureDatabase(): void
         $table->string('passwordHash')->nullable();
     });
 
+    $schema->create('role', function (Blueprint $table): void {
+        $table->id();
+        $table->string('code');
+    });
+
+    $schema->create('user_roles_user', function (Blueprint $table): void {
+        $table->integer('userId');
+        $table->integer('roleId');
+    });
     $schema->create('customer', function (Blueprint $table): void {
         $table->id();
         $table->string('firstName');
@@ -215,7 +227,6 @@ function seedSimulatedVendureDatabase(): void
         $table->integer('rating');
         $table->string('state')->default('approved');
     });
-
     $schema->create('wishlist_item', function (Blueprint $table): void {
         $table->id();
         $table->integer('customerId');
@@ -306,6 +317,42 @@ function seedSimulatedVendureDatabase(): void
     $src->table('product_review')->insert(['id' => 1, 'productId' => 5, 'customerId' => 200, 'summary' => 'Nyaman sekali', 'body' => 'Adem dipakai', 'rating' => 5, 'state' => 'approved']);
     $src->table('wishlist_item')->insert(['id' => 1, 'customerId' => 200, 'productVariantId' => 50]);
     $src->table('newsletter_subscription')->insert(['id' => 1, 'email' => 'salma@karimasyari.com', 'isVerified' => true]);
+
+    // Legacy admin: user 101 holds the super-admin role, so it must map to UserRole::Admin.
+    $src->table('user')->insert(['id' => 101, 'identifier' => 'admin@karimasyari.com', 'verified' => true]);
+    $src->table('role')->insert(['id' => 1, 'code' => 'super-admin']);
+    $src->table('user_roles_user')->insert(['userId' => 101, 'roleId' => 1]);
+    $src->table('customer')->insert([
+        'id' => 201,
+        'firstName' => 'Admin',
+        'lastName' => 'Karima',
+        'emailAddress' => 'admin@karimasyari.com',
+        'phoneNumber' => null,
+        'userId' => 101,
+    ]);
+
+    // Duplicate review (product 5 by customer 200 again): must be skipped, not abort the migration.
+    $src->table('product_review')->insert(['id' => 2, 'productId' => 5, 'customerId' => 200, 'summary' => 'Dup', 'body' => 'Dup', 'rating' => 4, 'state' => 'pending']);
+
+    // Draft cart (state=AddingItems, recent): must migrate once, and re-running must not duplicate.
+    $src->table('order')->insert([
+        'id' => 301,
+        'code' => 'KRM-DRAFT-301',
+        'state' => 'AddingItems',
+        'customerId' => 200,
+        'subTotalWithTax' => 35000000,
+        'shippingWithTax' => 0,
+        'shippingAddress' => null,
+        'customFieldsPaymentreceiptid' => null,
+        'orderPlacedAt' => null,
+        'createdAt' => now()->subDay(),
+    ]);
+    $src->table('order_line')->insert([
+        'orderId' => 301,
+        'productVariantId' => 50,
+        'quantity' => 1,
+        'listPrice' => 35000000,
+    ]);
 }
 
 test('vendure etl supports dry-run, idempotent migration, bcrypt login compatibility, and 100% parity check', function (): void {
@@ -354,6 +401,19 @@ test('vendure etl supports dry-run, idempotent migration, bcrypt login compatibi
         ->and(WishlistItem::query()->count())->toBe(1)
         ->and(NewsletterSubscription::query()->count())->toBe(1)
         ->and(SiteSetting::current()->under_construction)->toBeFalse();
+
+    // Admin role mapping from Vendure RBAC tables
+    expect(User::query()->where('email', 'admin@karimasyari.com')->first()?->role)->toBe(UserRole::Admin);
+
+    // Duplicate review skipped (unique product_id+user_id), draft cart migrated once then idempotent
+    expect(ProductReview::query()->count())->toBe(1)
+        ->and(Cart::query()->where('session_id', 'vendure-301')->count())->toBe(1)
+        ->and(CartItem::query()->whereHas('cart', fn ($q) => $q->where('session_id', 'vendure-301'))->count())->toBe(1);
+
+    // Legacy order gets a status-history origin entry (not duplicated on rerun)
+    expect($order->statusHistories()->count())->toBe(1)
+        ->and($order->statusHistories()->first()?->actor_type)->toBe('system')
+        ->and($order->statusHistories()->first()?->to_state)->toBe(OrderState::PaymentSubmitted);
 
     // 3. Parity verification command passes 100%
     $this->artisan('karima:verify-migration --connection=vendure_test')->assertSuccessful();
