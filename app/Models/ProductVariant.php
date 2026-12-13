@@ -160,14 +160,6 @@ class ProductVariant extends Model
     }
 
     /**
-     * @return BelongsToMany<FacetValue, $this>
-     */
-    public function facetValues(): BelongsToMany
-    {
-        return $this->belongsToMany(FacetValue::class, 'facet_value_product_variant');
-    }
-
-    /**
      * @return array<string, string>
      */
     protected function casts(): array

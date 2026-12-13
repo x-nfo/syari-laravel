@@ -75,32 +75,6 @@ function buildFixture(Connection $source): void
         $t->text('description')->nullable();
     });
 
-    $schema->create('facet', function (Blueprint $t): void {
-        $t->integer('id')->primary();
-        $t->string('code');
-        $t->boolean('isPrivate')->default(false);
-    });
-
-    $schema->create('facet_translation', function (Blueprint $t): void {
-        $t->integer('id')->primary();
-        $t->integer('baseId');
-        $t->string('languageCode');
-        $t->string('name')->nullable();
-    });
-
-    $schema->create('facet_value', function (Blueprint $t): void {
-        $t->integer('id')->primary();
-        $t->integer('facetId');
-        $t->string('code');
-    });
-
-    $schema->create('facet_value_translation', function (Blueprint $t): void {
-        $t->integer('id')->primary();
-        $t->integer('baseId');
-        $t->string('languageCode');
-        $t->string('name')->nullable();
-    });
-
     $schema->create('product', function (Blueprint $t): void {
         $t->integer('id')->primary();
         $t->integer('featuredAssetId')->nullable();
@@ -127,11 +101,6 @@ function buildFixture(Connection $source): void
         $t->integer('productId');
         $t->integer('assetId');
         $t->integer('position')->default(0);
-    });
-
-    $schema->create('product_facet_values_facet_value', function (Blueprint $t): void {
-        $t->integer('productId');
-        $t->integer('facetValueId');
     });
 
     $schema->create('collection_product_variants_product_variant', function (Blueprint $t): void {
@@ -348,11 +317,6 @@ function buildFixture(Connection $source): void
         ['id' => 5, 'baseId' => 3, 'languageCode' => 'id', 'name' => '', 'slug' => ''],
     ]);
 
-    $source->table('facet')->insert(['id' => 1, 'code' => 'category', 'isPrivate' => false]);
-    $source->table('facet_translation')->insert(['id' => 1, 'baseId' => 1, 'languageCode' => 'en', 'name' => 'Category']);
-    $source->table('facet_value')->insert(['id' => 1, 'facetId' => 1, 'code' => 'abaya']);
-    $source->table('facet_value_translation')->insert(['id' => 1, 'baseId' => 1, 'languageCode' => 'id', 'name' => 'Abaya']);
-
     $source->table('product')->insert([
         ['id' => 1, 'featuredAssetId' => 1, 'enabled' => true, 'customFieldsWeight' => 500, 'deletedAt' => null],
         ['id' => 2, 'featuredAssetId' => null, 'enabled' => false, 'customFieldsWeight' => 0, 'deletedAt' => '2026-05-01 00:00:00'],
@@ -363,7 +327,6 @@ function buildFixture(Connection $source): void
         ['id' => 3, 'baseId' => 2, 'languageCode' => 'en', 'name' => 'Old Test', 'slug' => 'old-test', 'description' => 'x'],
     ]);
     $source->table('product_asset')->insert(['id' => 1, 'productId' => 1, 'assetId' => 1, 'position' => 0]);
-    $source->table('product_facet_values_facet_value')->insert(['productId' => 1, 'facetValueId' => 1]);
 
     $source->table('product_option_group')->insert([
         ['id' => 1, 'productId' => 1, 'code' => 'color'],
@@ -486,7 +449,6 @@ it('migrates the fixture into karima tables and reports parity', function (): vo
         ->and($variant->getTranslations('name'))->toBe(['id' => 'Safa S', 'en' => 'Safa S']);
 
     expect(DB::table('option_value_product_variant')->count())->toBe(3);
-    expect(DB::table('facet_value_product')->count())->toBe(1);
     expect(DB::table('product_assets')->count())->toBe(1);
 
     // Media Library links + alt text seeded from the legacy asset name
@@ -563,7 +525,6 @@ it('exports the legacy catalog as import-ready rows without touching karima tabl
         ->and($row['price_idr'])->toBe(749000)
         ->and($row['stock_on_hand'])->toBe(3)
         ->and($row['collections'])->toBe('abaya')
-        ->and($row['facets'])->toBe('category:abaya')
         ->and($row['image_path'])->toBe('preview/aa/cover__preview.webp')
         ->and($row['option1_display_type'])->toBe('color_swatch');
 

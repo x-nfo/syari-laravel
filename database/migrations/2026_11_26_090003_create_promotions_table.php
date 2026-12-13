@@ -18,7 +18,6 @@ return new class extends Migration
             $table->unsignedBigInteger('discount_value')->default(0);
             $table->unsignedBigInteger('min_order_amount')->default(0);
             $table->json('target_product_ids')->nullable();
-            $table->json('target_facet_value_ids')->nullable();
             $table->timestamp('starts_at')->nullable();
             $table->timestamp('ends_at')->nullable();
             $table->unsignedInteger('usage_limit')->nullable();

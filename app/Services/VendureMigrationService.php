@@ -13,8 +13,6 @@ use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\Collection;
 use App\Models\ColorSwatch;
-use App\Models\Facet;
-use App\Models\FacetValue;
 use App\Models\FeaturedCollection;
 use App\Models\HeroBanner;
 use App\Models\NewsletterSubscription;
@@ -99,13 +97,10 @@ class VendureMigrationService
         $collectionMap = $this->migrateCollections($source, $sourceConnection, $assetMap);
         $counts['collections'] = count($collectionMap);
 
-        $facetMap = $this->migrateFacets($source, $sourceConnection);
-        $counts['facet_values'] = count($facetMap);
-
-        $productMap = $this->migrateProducts($source, $sourceConnection, $assetMap, $facetMap);
+        $productMap = $this->migrateProducts($source, $sourceConnection, $assetMap);
         $counts['products'] = count($productMap);
 
-        $variantMap = $this->migrateVariants($source, $sourceConnection, $productMap, $assetMap, $facetMap, $divideMinorUnits);
+        $variantMap = $this->migrateVariants($source, $sourceConnection, $productMap, $assetMap, $divideMinorUnits);
         $counts['variants'] = count($variantMap);
 
         $this->migrateColorSwatches($source, $sourceConnection);
@@ -153,7 +148,6 @@ class VendureMigrationService
         $pairs = [
             'assets' => ['source' => fn () => $live('asset'), 'target' => Asset::query()->whereNotNull('vendure_id')->count()],
             'collections' => ['source' => fn () => $this->countMigratableCollections($source, $schema), 'target' => Collection::query()->whereNotNull('vendure_id')->count()],
-            'facet_values' => ['source' => fn () => $live('facet_value'), 'target' => FacetValue::query()->whereNotNull('vendure_id')->count()],
             'products' => [
                 'source' => fn () => $schema->hasTable('product') ? $source->table('product')->count() : 0,
                 'target' => Product::withTrashed()->whereNotNull('vendure_id')->count(),
@@ -353,67 +347,10 @@ class VendureMigrationService
     }
 
     /**
-     * @return array<string, int> Map of vendure facet_value ID -> Laravel FacetValue ID
-     */
-    private function migrateFacets(ConnectionInterface $source, string $conn): array
-    {
-        $schema = Schema::connection($conn);
-        if (! $schema->hasTable('facet') || ! $schema->hasTable('facet_value')) {
-            return [];
-        }
-
-        $facetTranslations = $this->loadTranslations($source, $conn, 'facet_translation');
-        $facetMap = [];
-
-        foreach ($source->table('facet')->get() as $row) {
-            $vid = (string) $row->id;
-            $trans = $facetTranslations[$vid] ?? [];
-            $code = (string) ($row->code ?? "facet-{$vid}");
-
-            $facet = Facet::query()->updateOrCreate(
-                ['vendure_id' => $vid],
-                [
-                    'code' => $code,
-                    'name' => $this->localisedName($trans['name'] ?? [], $code),
-                    'is_private' => (bool) ($row->isPrivate ?? false),
-                ],
-            );
-            $facetMap[$vid] = $facet->id;
-        }
-
-        $valueTranslations = $this->loadTranslations($source, $conn, 'facet_value_translation');
-        $valueMap = [];
-
-        foreach ($source->table('facet_value')->get() as $row) {
-            $vid = (string) $row->id;
-            $facetId = $facetMap[(string) ($row->facetId ?? '')] ?? null;
-            if ($facetId === null) {
-                continue;
-            }
-
-            $trans = $valueTranslations[$vid] ?? [];
-            $code = (string) ($row->code ?? "val-{$vid}");
-
-            $val = FacetValue::query()->updateOrCreate(
-                ['vendure_id' => $vid],
-                [
-                    'facet_id' => $facetId,
-                    'code' => $code,
-                    'name' => $this->localisedName($trans['name'] ?? [], $code),
-                ],
-            );
-            $valueMap[$vid] = $val->id;
-        }
-
-        return $valueMap;
-    }
-
-    /**
      * @param  array<string, int>  $assetMap
-     * @param  array<string, int>  $facetValueMap
      * @return array<string, int>
      */
-    private function migrateProducts(ConnectionInterface $source, string $conn, array $assetMap, array $facetValueMap): array
+    private function migrateProducts(ConnectionInterface $source, string $conn, array $assetMap): array
     {
         $schema = Schema::connection($conn);
         if (! $schema->hasTable('product')) {
@@ -459,19 +396,6 @@ class VendureMigrationService
             $product->forceFill(['deleted_at' => $row->deletedAt ?? null])->saveQuietly();
             $map[$vid] = $product->id;
             $this->productSlugs[$vid] = $slug;
-        }
-
-        if ($schema->hasTable('product_facet_values_facet_value')) {
-            foreach ($source->table('product_facet_values_facet_value')->get() as $pivot) {
-                $pid = $map[(string) ($pivot->productId ?? '')] ?? null;
-                $fvid = $facetValueMap[(string) ($pivot->facetValueId ?? '')] ?? null;
-                if ($pid !== null && $fvid !== null) {
-                    DB::table('facet_value_product')->insertOrIgnore([
-                        'product_id' => $pid,
-                        'facet_value_id' => $fvid,
-                    ]);
-                }
-            }
         }
 
         return $map;
@@ -565,7 +489,6 @@ class VendureMigrationService
     /**
      * @param  array<string, int>  $productMap
      * @param  array<string, int>  $assetMap
-     * @param  array<string, int>  $facetValueMap
      * @return array<string, int>
      */
     private function migrateVariants(
@@ -573,7 +496,6 @@ class VendureMigrationService
         string $conn,
         array $productMap,
         array $assetMap,
-        array $facetValueMap,
         bool $divideMinorUnits,
     ): array {
         $schema = Schema::connection($conn);
@@ -646,19 +568,6 @@ class VendureMigrationService
             $map[$vid] = $variant->id;
 
             $this->recordOpeningStock($variant, (int) ($stocks[$vid] ?? 0));
-        }
-
-        if ($schema->hasTable('product_variant_facet_values_facet_value')) {
-            foreach ($source->table('product_variant_facet_values_facet_value')->get() as $pivot) {
-                $variantId = $map[(string) ($pivot->productVariantId ?? '')] ?? null;
-                $fvid = $facetValueMap[(string) ($pivot->facetValueId ?? '')] ?? null;
-                if ($variantId !== null && $fvid !== null) {
-                    DB::table('facet_value_product_variant')->insertOrIgnore([
-                        'facet_value_id' => $fvid,
-                        'product_variant_id' => $variantId,
-                    ]);
-                }
-            }
         }
 
         $this->variantVendureToLaravel = $map;
@@ -1950,20 +1859,6 @@ class VendureMigrationService
             }
         }
 
-        $facetValueCodes = [];
-        if ($schema->hasTable('facet') && $schema->hasTable('facet_value')) {
-            $facetCodes = [];
-            foreach ($source->table('facet')->get() as $row) {
-                $facetCodes[(string) $row->id] = (string) ($row->code ?? '');
-            }
-            foreach ($source->table('facet_value')->get() as $row) {
-                $facetCode = $facetCodes[(string) ($row->facetId ?? '')] ?? '';
-                if ($facetCode !== '') {
-                    $facetValueCodes[(string) $row->id] = $facetCode.':'.(string) ($row->code ?? '');
-                }
-            }
-        }
-
         // Index only (id, deleted) so the live-first order stays stable across pages without
         // materialising every product row up front.
         $productIndex = [];
@@ -1999,7 +1894,6 @@ class VendureMigrationService
             $stocks = [];
             $optionPairs = [];
             $collectionsByProduct = [];
-            $facetsByProduct = [];
             $galleries = [];
 
             if ($variantIds !== []) {
@@ -2035,15 +1929,6 @@ class VendureMigrationService
                         if ($slug !== null && $pid !== null) {
                             $collectionsByProduct[$pid][$slug] = true;
                         }
-                    }
-                }
-            }
-
-            if ($schema->hasTable('product_facet_values_facet_value')) {
-                foreach ($source->table('product_facet_values_facet_value')->whereIn('productId', $productIds)->get() as $pivot) {
-                    $pair = $facetValueCodes[(string) ($pivot->facetValueId ?? '')] ?? null;
-                    if ($pair !== null) {
-                        $facetsByProduct[(string) ($pivot->productId ?? '')][] = $pair;
                     }
                 }
             }
@@ -2113,7 +1998,6 @@ class VendureMigrationService
                 $description = $this->localisedDescription($trans['description'] ?? []) ?? ['id' => '', 'en' => ''];
 
                 $collectionsPipe = implode('|', array_keys($collectionsByProduct[$pid] ?? []));
-                $facetsPipe = implode('|', array_values(array_unique($facetsByProduct[$pid] ?? [])));
                 $galleryPipe = implode('|', array_values(array_filter($galleries[$pid] ?? [])));
                 $imagePath = isset($row->featuredAssetId) ? ($assetPaths[(string) $row->featuredAssetId] ?? '') : '';
 
@@ -2159,7 +2043,6 @@ class VendureMigrationService
                         (bool) ($row->enabled ?? true) ? 1 : 0,
                         0,
                         $collectionsPipe,
-                        $facetsPipe,
                         (int) ($row->customFieldsWeight ?? 0),
                         isset($row->customFieldsLength) ? (int) $row->customFieldsLength : null,
                         isset($row->customFieldsWidth) ? (int) $row->customFieldsWidth : null,
@@ -2208,13 +2091,11 @@ class VendureMigrationService
 
         $assetMap = $this->migrateAssets($source, $sourceConnection);
         $collectionMap = $this->migrateCollections($source, $sourceConnection, $assetMap);
-        $facetMap = $this->migrateFacets($source, $sourceConnection);
         $swatchCount = count($this->migrateColorSwatches($source, $sourceConnection));
 
         return [
             'assets' => count($assetMap),
             'collections' => count($collectionMap),
-            'facet_values' => count($facetMap),
             'color_swatches' => $swatchCount,
         ];
     }

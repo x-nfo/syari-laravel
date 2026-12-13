@@ -83,31 +83,24 @@ class PromotionService
                 'featuredAsset',
                 'assets',
                 'collections',
-                'facetValues',
                 'optionGroups.values.colorSwatch',
-                'variants' => static fn ($q) => $q->where('is_enabled', true)->with('facetValues')->orderBy('price'),
+                'variants' => static fn ($q) => $q->where('is_enabled', true)->orderBy('price'),
             ])
             ->where('is_enabled', true);
 
         if ($promotion->type->targetsProducts()) {
             $productIds = array_map('intval', $promotion->target_product_ids ?? []);
             $collectionIds = array_map('intval', $promotion->target_collection_ids ?? []);
-            $facetIds = array_map('intval', $promotion->target_facet_value_ids ?? []);
-
-            if ($productIds === [] && $collectionIds === [] && $facetIds === []) {
+            if ($productIds === [] && $collectionIds === []) {
                 return new EloquentCollection;
             }
 
-            $query->where(static function ($q) use ($productIds, $collectionIds, $facetIds): void {
+            $query->where(static function ($q) use ($productIds, $collectionIds): void {
                 if ($productIds !== []) {
                     $q->orWhereIn('products.id', $productIds);
                 }
                 if ($collectionIds !== []) {
                     $q->orWhereHas('collections', static fn ($cq) => $cq->whereIn('collections.id', $collectionIds));
-                }
-                if ($facetIds !== []) {
-                    $q->orWhereHas('facetValues', static fn ($fq) => $fq->whereIn('facet_values.id', $facetIds))
-                        ->orWhereHas('variants.facetValues', static fn ($vfq) => $vfq->whereIn('facet_values.id', $facetIds));
                 }
             });
         }
@@ -380,15 +373,6 @@ class PromotionService
             }
         }
 
-        $targetFacetValueIds = array_map('intval', $promotion->target_facet_value_ids ?? []);
-        if ($targetFacetValueIds !== []) {
-            $product->loadMissing('facetValues');
-            $productFacetIds = array_map('intval', $product->facetValues->pluck('id')->all());
-            if (array_intersect($targetFacetValueIds, $productFacetIds) !== []) {
-                return true;
-            }
-        }
-
         return false;
     }
 
@@ -402,15 +386,6 @@ class PromotionService
         $targetProductIds = array_map('intval', $promotion->target_product_ids ?? []);
         if ($targetProductIds !== [] && in_array($variant->product_id, $targetProductIds, true)) {
             return true;
-        }
-
-        $targetFacetValueIds = array_map('intval', $promotion->target_facet_value_ids ?? []);
-        if ($targetFacetValueIds !== []) {
-            $variant->loadMissing('facetValues');
-            $variantFacetIds = array_map('intval', $variant->facetValues->pluck('id')->all());
-            if (array_intersect($targetFacetValueIds, $variantFacetIds) !== []) {
-                return true;
-            }
         }
 
         return false;
@@ -549,11 +524,10 @@ class PromotionService
                 $productDiscount = min($eligibleSubtotal, max(0, $promotion->discount_value));
             }
         } elseif ($promotion->type->targetsProducts()) {
-            $cart->loadMissing('items.variant.product.facetValues', 'items.variant.product.collections', 'items.variant.facetValues');
+            $cart->loadMissing('items.variant.product.collections');
 
             $targetProductIds = array_map('intval', $promotion->target_product_ids ?? []);
             $targetCollectionIds = array_map('intval', $promotion->target_collection_ids ?? []);
-            $targetFacetValueIds = array_map('intval', $promotion->target_facet_value_ids ?? []);
 
             $matchedTotal = 0;
 
@@ -569,24 +543,13 @@ class PromotionService
 
                 $matchesProduct = $targetProductIds !== [] && in_array($variant->product_id, $targetProductIds, true);
                 $matchesCollection = false;
-                $matchesFacet = false;
 
                 if ($targetCollectionIds !== [] && $variant->product !== null) {
                     $productCollectionIds = array_map('intval', $variant->product->collections->pluck('id')->all());
                     $matchesCollection = array_intersect($targetCollectionIds, $productCollectionIds) !== [];
                 }
 
-                if ($targetFacetValueIds !== []) {
-                    $variantFacetIds = $variant->facetValues->pluck('id')->all();
-                    $productFacetIds = $variant->product !== null
-                        ? $variant->product->facetValues->pluck('id')->all()
-                        : [];
-                    $allFacetIds = array_map('intval', array_merge($variantFacetIds, $productFacetIds));
-
-                    $matchesFacet = array_intersect($targetFacetValueIds, $allFacetIds) !== [];
-                }
-
-                if (! ($matchesProduct || $matchesCollection || $matchesFacet)) {
+                if (! ($matchesProduct || $matchesCollection)) {
                     continue;
                 }
 

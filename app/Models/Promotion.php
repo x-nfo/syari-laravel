@@ -22,7 +22,6 @@ use Illuminate\Support\Facades\DB;
  * @property int $min_order_amount
  * @property array<int, int>|null $target_product_ids
  * @property array<int, int>|null $target_collection_ids
- * @property array<int, int>|null $target_facet_value_ids
  * @property CarbonImmutable|null $starts_at
  * @property CarbonImmutable|null $ends_at
  * @property int|null $usage_limit
@@ -48,7 +47,6 @@ use Illuminate\Support\Facades\DB;
     'min_order_amount',
     'target_product_ids',
     'target_collection_ids',
-    'target_facet_value_ids',
     'starts_at',
     'ends_at',
     'usage_limit',
@@ -356,7 +354,6 @@ class Promotion extends Model
             'min_order_amount' => 'integer',
             'target_product_ids' => 'array',
             'target_collection_ids' => 'array',
-            'target_facet_value_ids' => 'array',
             'starts_at' => 'datetime',
             'ends_at' => 'datetime',
             'usage_limit' => 'integer',
