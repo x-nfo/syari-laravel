@@ -213,6 +213,46 @@ class VendureMigratedDataSeeder extends Seeder
                 }
             }
 
+            if (Schema::hasTable('product_assets')) {
+                foreach ($data['product_assets'] ?? [] as $row) {
+                    $newProductId = $productMap[(int) ($row['product_id'] ?? 0)] ?? null;
+                    $newAssetId = $assetMap[(int) ($row['asset_id'] ?? 0)] ?? null;
+                    if ($newProductId === null || $newAssetId === null) {
+                        continue;
+                    }
+
+                    DB::table('product_assets')->updateOrInsert(
+                        [
+                            'product_id' => $newProductId,
+                            'asset_id' => $newAssetId,
+                        ],
+                        [
+                            'sort_order' => (int) ($row['sort_order'] ?? 0),
+                        ],
+                    );
+                }
+            }
+
+            if (Schema::hasTable('product_variant_assets')) {
+                foreach ($data['product_variant_assets'] ?? [] as $row) {
+                    $newVariantId = $variantMap[(int) ($row['product_variant_id'] ?? 0)] ?? null;
+                    $newAssetId = $assetMap[(int) ($row['asset_id'] ?? 0)] ?? null;
+                    if ($newVariantId === null || $newAssetId === null) {
+                        continue;
+                    }
+
+                    DB::table('product_variant_assets')->updateOrInsert(
+                        [
+                            'product_variant_id' => $newVariantId,
+                            'asset_id' => $newAssetId,
+                        ],
+                        [
+                            'sort_order' => (int) ($row['sort_order'] ?? 0),
+                        ],
+                    );
+                }
+            }
+
             $promotionMap = [];
             foreach ($data['promotions'] ?? [] as $row) {
                 $oldId = $row['id'] ?? null;

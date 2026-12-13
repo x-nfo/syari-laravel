@@ -113,6 +113,7 @@ class VendureMigrationService
         $counts['option_groups'] = $this->countSafe($source, $sourceConnection, 'product_option_group');
 
         $this->migrateProductAssets($source, $sourceConnection, $productMap, $assetMap);
+        $this->migrateVariantAssets($source, $sourceConnection, $variantMap, $assetMap);
         $this->migrateCollectionsPivot($source, $sourceConnection, $collectionMap, $variantMap);
 
         $customerToUserMap = $this->migrateCustomersAndUsers($source, $sourceConnection);
@@ -274,6 +275,61 @@ class VendureMigrationService
             'source' => $variantsExpectingInitial->count(),
             'target' => $variantsWithMovement,
             'match' => $variantsExpectingInitial->count() === $variantsWithMovement,
+        ];
+
+        $migratedProductIds = Product::withTrashed()->whereNotNull('vendure_id')->pluck('id');
+        $sourceProductAssets = $schema->hasTable('product_asset') ? $source->table('product_asset')->count() : 0;
+        $targetProductAssets = DB::table('product_assets')->whereIn('product_id', $migratedProductIds)->count();
+        $checks['product_assets'] = [
+            'source' => $sourceProductAssets,
+            'target' => $targetProductAssets,
+            'match' => $sourceProductAssets === $targetProductAssets,
+        ];
+
+        $sourceVariantAssets = $schema->hasTable('product_variant_asset') ? $source->table('product_variant_asset')->count() : 0;
+        $migratedVariantIdsForAssets = ProductVariant::withTrashed()->whereNotNull('vendure_id')->pluck('id');
+        $targetVariantAssets = Schema::hasTable('product_variant_assets')
+            ? DB::table('product_variant_assets')->whereIn('product_variant_id', $migratedVariantIdsForAssets)->count()
+            : 0;
+        $checks['product_variant_assets'] = [
+            'source' => $sourceVariantAssets,
+            'target' => $targetVariantAssets,
+            'match' => $sourceVariantAssets === $targetVariantAssets,
+        ];
+
+        $sourceOptionGroups = $schema->hasTable('product_option_group')
+            ? $source->table('product_option_group')->whereNotNull('productId')->count()
+            : 0;
+        $targetOptionGroups = OptionGroup::query()->whereNotNull('vendure_id')->count();
+        $checks['option_groups'] = [
+            'source' => $sourceOptionGroups,
+            'target' => $targetOptionGroups,
+            'match' => $sourceOptionGroups === $targetOptionGroups,
+        ];
+
+        $sourceOptionValues = 0;
+        if ($schema->hasTable('product_option') && $schema->hasTable('product_option_group')) {
+            $validGroupIds = $source->table('product_option_group')->whereNotNull('productId')->pluck('id');
+            $sourceOptionValues = $source->table('product_option')->whereIn('groupId', $validGroupIds)->count();
+        }
+        $targetOptionValues = OptionValue::query()->whereNotNull('vendure_id')->count();
+        $checks['option_values'] = [
+            'source' => $sourceOptionValues,
+            'target' => $targetOptionValues,
+            'match' => $sourceOptionValues === $targetOptionValues,
+        ];
+
+        $sourceVariantOptions = $schema->hasTable('product_variant_options_product_option')
+            ? $source->table('product_variant_options_product_option')->count()
+            : 0;
+        $migratedVariantIds = ProductVariant::withTrashed()->whereNotNull('vendure_id')->pluck('id');
+        $targetVariantOptions = DB::table('option_value_product_variant')
+            ->whereIn('product_variant_id', $migratedVariantIds)
+            ->count();
+        $checks['variant_options'] = [
+            'source' => $sourceVariantOptions,
+            'target' => $targetVariantOptions,
+            'match' => $sourceVariantOptions === $targetVariantOptions,
         ];
 
         return $checks;
@@ -657,6 +713,9 @@ class VendureMigrationService
             return;
         }
 
+        /** @var array<int, list<int>> $expectedByProduct */
+        $expectedByProduct = [];
+
         foreach ($source->table('product_asset')->orderBy('position')->get() as $row) {
             $pid = $productMap[(string) ($row->productId ?? '')] ?? null;
             $assetId = $assetMap[(string) ($row->assetId ?? '')] ?? null;
@@ -664,11 +723,65 @@ class VendureMigrationService
                 continue;
             }
 
-            DB::table('product_assets')->insertOrIgnore([
-                'product_id' => $pid,
-                'asset_id' => $assetId,
-                'sort_order' => (int) ($row->position ?? 0),
-            ]);
+            $expectedByProduct[$pid][] = $assetId;
+
+            DB::table('product_assets')->updateOrInsert(
+                [
+                    'product_id' => $pid,
+                    'asset_id' => $assetId,
+                ],
+                [
+                    'sort_order' => (int) ($row->position ?? 0),
+                ],
+            );
+        }
+
+        foreach ($expectedByProduct as $pid => $assetIds) {
+            DB::table('product_assets')
+                ->where('product_id', $pid)
+                ->whereNotIn('asset_id', $assetIds)
+                ->delete();
+        }
+    }
+
+    /**
+     * @param  array<string, int>  $variantMap
+     * @param  array<string, int>  $assetMap
+     */
+    private function migrateVariantAssets(ConnectionInterface $source, string $conn, array $variantMap, array $assetMap): void
+    {
+        if (! Schema::connection($conn)->hasTable('product_variant_asset') || ! Schema::hasTable('product_variant_assets')) {
+            return;
+        }
+
+        /** @var array<int, list<int>> $expectedByVariant */
+        $expectedByVariant = [];
+
+        foreach ($source->table('product_variant_asset')->orderBy('position')->get() as $row) {
+            $vid = $variantMap[(string) ($row->productVariantId ?? '')] ?? null;
+            $assetId = $assetMap[(string) ($row->assetId ?? '')] ?? null;
+            if ($vid === null || $assetId === null) {
+                continue;
+            }
+
+            $expectedByVariant[$vid][] = $assetId;
+
+            DB::table('product_variant_assets')->updateOrInsert(
+                [
+                    'product_variant_id' => $vid,
+                    'asset_id' => $assetId,
+                ],
+                [
+                    'sort_order' => (int) ($row->position ?? 0),
+                ],
+            );
+        }
+
+        foreach ($expectedByVariant as $vid => $assetIds) {
+            DB::table('product_variant_assets')
+                ->where('product_variant_id', $vid)
+                ->whereNotIn('asset_id', $assetIds)
+                ->delete();
         }
     }
 
@@ -2346,6 +2459,8 @@ class VendureMigrationService
                 ->all()
             : [];
 
+        $hasTargetFacetValueIds = Schema::hasColumn('promotions', 'target_facet_value_ids');
+
         $map = [];
         foreach ($source->table('promotion')->orderBy('id')->get() as $row) {
             $vid = (string) $row->id;
@@ -2373,24 +2488,29 @@ class VendureMigrationService
                 && ($row->deletedAt ?? null) === null
                 && $mapped['supported'];
 
+            $attributes = [
+                'code' => $code,
+                'name' => $name,
+                'description' => $description,
+                'type' => $mapped['type'],
+                'discount_value' => $mapped['discount_value'],
+                'min_order_amount' => $mapped['min_order_amount'],
+                'target_product_ids' => $mapped['target_product_ids'] !== [] ? $mapped['target_product_ids'] : null,
+                'starts_at' => $row->startsAt ?? null,
+                'ends_at' => $row->endsAt ?? null,
+                'usage_limit' => isset($row->usageLimit) ? (int) $row->usageLimit : null,
+                'per_customer_limit' => isset($row->perCustomerUsageLimit) ? (int) $row->perCustomerUsageLimit : null,
+                'is_active' => $isActive,
+                'is_cleaned_up' => (bool) ($row->customFieldsIscleanedup ?? false),
+            ];
+
+            if ($hasTargetFacetValueIds) {
+                $attributes['target_facet_value_ids'] = $mapped['target_facet_value_ids'] !== [] ? $mapped['target_facet_value_ids'] : null;
+            }
+
             $promotion = Promotion::query()->updateOrCreate(
                 ['vendure_id' => $vid],
-                [
-                    'code' => $code,
-                    'name' => $name,
-                    'description' => $description,
-                    'type' => $mapped['type'],
-                    'discount_value' => $mapped['discount_value'],
-                    'min_order_amount' => $mapped['min_order_amount'],
-                    'target_product_ids' => $mapped['target_product_ids'] !== [] ? $mapped['target_product_ids'] : null,
-                    'target_facet_value_ids' => $mapped['target_facet_value_ids'] !== [] ? $mapped['target_facet_value_ids'] : null,
-                    'starts_at' => $row->startsAt ?? null,
-                    'ends_at' => $row->endsAt ?? null,
-                    'usage_limit' => isset($row->usageLimit) ? (int) $row->usageLimit : null,
-                    'per_customer_limit' => isset($row->perCustomerUsageLimit) ? (int) $row->perCustomerUsageLimit : null,
-                    'is_active' => $isActive,
-                    'is_cleaned_up' => (bool) ($row->customFieldsIscleanedup ?? false),
-                ],
+                $attributes,
             );
 
             $promotion->forceFill(['usage_count' => $usageCounts[$vid] ?? 0])->saveQuietly();

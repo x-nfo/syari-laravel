@@ -84,6 +84,7 @@ class HomeController extends Controller
         $featuredProducts = Product::query()
             ->with([
                 'featuredAsset',
+                'imageAsset',
                 'assets',
                 'collections',
                 'optionGroups.values.colorSwatch',

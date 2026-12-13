@@ -102,6 +102,7 @@ class CollectionFilterService
         $catalogProducts = $baseQuery
             ->with([
                 'featuredAsset',
+                'imageAsset',
                 'assets',
                 'collections',
                 'optionGroups.values.colorSwatch',

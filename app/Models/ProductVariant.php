@@ -85,7 +85,30 @@ class ProductVariant extends Model
             return MediaHelper::url($this->image_path);
         }
 
-        return $this->featuredAsset?->sourceUrl();
+        if ($this->featuredAsset !== null) {
+            return $this->featuredAsset->sourceUrl();
+        }
+
+        return $this->assets->first()?->sourceUrl();
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    public function galleryUrls(): array
+    {
+        $urls = [];
+
+        $own = $this->ownImageUrl();
+        if ($own !== null) {
+            $urls[] = $own;
+        }
+
+        foreach ($this->assets as $asset) {
+            $urls[] = $asset->sourceUrl();
+        }
+
+        return array_values(array_unique($urls));
     }
 
     /**
@@ -149,6 +172,16 @@ class ProductVariant extends Model
     public function imageAsset(): BelongsTo
     {
         return $this->belongsTo(Asset::class, 'image_asset_id');
+    }
+
+    /**
+     * @return BelongsToMany<Asset, $this>
+     */
+    public function assets(): BelongsToMany
+    {
+        return $this->belongsToMany(Asset::class, 'product_variant_assets')
+            ->withPivot('sort_order')
+            ->orderByPivot('sort_order');
     }
 
     /**

@@ -86,6 +86,10 @@ class Product extends Model
     {
         $urls = [];
 
+        if ($this->imageAsset !== null) {
+            $urls[] = $this->imageAsset->sourceUrl();
+        }
+
         if ($this->image_path !== null && $this->image_path !== '') {
             $primary = MediaHelper::url($this->image_path);
             if ($primary !== null) {

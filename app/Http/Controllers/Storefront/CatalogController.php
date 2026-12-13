@@ -91,7 +91,7 @@ class CatalogController extends Controller
                 'sizeGuide',
                 'collections.defaultSizeGuide',
                 'optionGroups.values.colorSwatch',
-                'variants' => static fn ($q) => $q->where('is_enabled', true)->with(['featuredAsset', 'imageAsset', 'optionValues.optionGroup']),
+                'variants' => static fn ($q) => $q->where('is_enabled', true)->with(['featuredAsset', 'imageAsset', 'assets', 'optionValues.optionGroup']),
             ])
             ->where('slug', $slug)
             ->where('is_enabled', true)
@@ -281,6 +281,7 @@ class CatalogController extends Controller
 
         $baseWith = [
             'featuredAsset',
+            'imageAsset',
             'assets',
             'collections',
             'optionGroups.values.colorSwatch',
@@ -348,6 +349,8 @@ class CatalogController extends Controller
             $products = Product::query()
                 ->with([
                     'featuredAsset',
+                    'imageAsset',
+                    'assets',
                     'collections',
                     'variants' => static fn ($q) => $q->where('is_enabled', true)->orderBy('price'),
                 ])

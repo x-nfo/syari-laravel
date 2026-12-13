@@ -81,6 +81,7 @@ class PromotionService
         $query = Product::query()
             ->with([
                 'featuredAsset',
+                'imageAsset',
                 'assets',
                 'collections',
                 'optionGroups.values.colorSwatch',

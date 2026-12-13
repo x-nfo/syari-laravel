@@ -418,10 +418,12 @@ class ProductVariantSyncService
                     ? (int) $rawCompareAt
                     : null;
 
+                $variantName = $this->buildVariantName($product, $label);
+
                 $payload = [
                     'product_id' => $product->id,
                     'sku' => $sku,
-                    'name' => ['en' => $label, 'id' => $label],
+                    'name' => $variantName,
                     'price' => $variantPrice,
                     'compare_at_price' => $compareAtPrice,
                     'track_inventory' => $trackInventory,
@@ -715,6 +717,38 @@ class ProductVariantSyncService
         }
 
         return false;
+    }
+
+    /**
+     * Build localised variant names that preserve the product name prefix before option labels.
+     *
+     * @return array{en: string, id: string}
+     */
+    private function buildVariantName(Product $product, string $label): array
+    {
+        $enProductName = trim((string) ($product->getTranslation('name', 'en') ?: $product->getTranslation('name', 'id')));
+        $idProductName = trim((string) ($product->getTranslation('name', 'id') ?: $enProductName));
+        $optionText = trim(preg_replace('/\s*\/\s*/', ' ', $label) ?? $label);
+
+        if ($optionText === '' || strcasecmp($optionText, 'Default') === 0) {
+            return [
+                'en' => $enProductName !== '' ? $enProductName : 'Default',
+                'id' => $idProductName !== '' ? $idProductName : 'Default',
+            ];
+        }
+
+        $prefix = static function (string $productName, string $suffix): string {
+            if ($productName === '' || Str::startsWith(Str::lower($suffix), Str::lower($productName))) {
+                return $suffix;
+            }
+
+            return "{$productName} {$suffix}";
+        };
+
+        return [
+            'en' => $prefix($enProductName, $optionText),
+            'id' => $prefix($idProductName, $optionText),
+        ];
     }
 
     private function resolveUniqueSku(string $baseSku, ?int $ignoreVariantId = null): string
