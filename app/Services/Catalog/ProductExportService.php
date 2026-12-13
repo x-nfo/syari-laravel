@@ -6,8 +6,6 @@ use App\Enums\CatalogTransferStatus;
 use App\Models\CatalogTransfer;
 use App\Models\Collection;
 use App\Models\ColorSwatch;
-use App\Models\Facet;
-use App\Models\FacetValue;
 use App\Models\OptionGroup;
 use App\Models\OptionValue;
 use App\Models\Product;
@@ -218,7 +216,6 @@ class ProductExportService
         $query = $this->buildProductQuery($filters)
             ->with([
                 'collections',
-                'facetValues.facet',
                 'optionGroups' => static fn ($q) => $q->orderBy('id'),
                 'variants' => static fn ($q) => $q
                     ->when(! $includeDisabledVariants, static fn (Builder $vq): Builder => $vq->where('is_enabled', true))
@@ -238,19 +235,6 @@ class ProductExportService
             $collectionsPipe = $product->collections
                 ->pluck('slug')
                 ->filter(static fn ($s): bool => is_string($s) && $s !== '')
-                ->values()
-                ->implode('|');
-
-            $facetsPipe = $product->facetValues
-                ->map(static function (FacetValue $fv): ?string {
-                    $facetCode = $fv->facet?->code;
-                    if ($facetCode === null || $facetCode === '') {
-                        return null;
-                    }
-
-                    return "{$facetCode}:{$fv->code}";
-                })
-                ->filter()
                 ->values()
                 ->implode('|');
 
@@ -309,7 +293,6 @@ class ProductExportService
                     $product->is_enabled ? 1 : 0,
                     $product->is_featured ? 1 : 0,
                     $collectionsPipe,
-                    $facetsPipe,
                     $product->weight,
                     $product->length,
                     $product->width,
@@ -361,16 +344,8 @@ class ProductExportService
             $rows[] = ['Color Swatch (option value)', $swatch->name, "code: {$swatch->code} ({$hexes})"];
         }
 
-        foreach (Facet::query()->with('values')->orderBy('code')->get() as $facet) {
-            $facetName = (string) ($facet->getTranslation('name', 'id', false) ?: $facet->getTranslation('name', 'en', false) ?: $facet->code);
-            foreach ($facet->values as $val) {
-                $valName = (string) ($val->getTranslation('name', 'id', false) ?: $val->getTranslation('name', 'en', false) ?: $val->code);
-                $rows[] = ['Facet (facets)', "{$facet->code}:{$val->code}", "{$facetName}: {$valName}"];
-            }
-        }
-
         if ($rows === []) {
-            $rows[] = ['Info', '-', 'Belum ada data koleksi, color swatch, atau facet di database.'];
+            $rows[] = ['Info', '-', 'Belum ada data koleksi atau color swatch di database.'];
         }
 
         return $rows;

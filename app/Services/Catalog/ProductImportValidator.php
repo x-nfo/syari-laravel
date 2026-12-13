@@ -7,7 +7,6 @@ use App\Data\Catalog\ProductImportRowData;
 use App\Data\Catalog\ProductImportValidationResult;
 use App\Enums\ProductImportMode;
 use App\Models\Collection;
-use App\Models\FacetValue;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use Illuminate\Support\Str;
@@ -49,15 +48,6 @@ class ProductImportValidator
         // Pre-load master & existing lookup maps once (eliminates N+1 queries)
         /** @var array<string, int> $collectionsBySlug */
         $collectionsBySlug = Collection::query()->pluck('id', 'slug')->map(static fn ($id): int => (int) $id)->all();
-
-        /** @var array<string, int> $facetsByPair */
-        $facetsByPair = [];
-        foreach (FacetValue::query()->with('facet')->get() as $fv) {
-            $facetCode = $fv->facet?->code;
-            if ($facetCode !== null && $facetCode !== '') {
-                $facetsByPair["{$facetCode}:{$fv->code}"] = $fv->id;
-            }
-        }
 
         /** @var array<string, array{id: int, deleted: bool}> $existingProducts */
         $existingProducts = [];
@@ -168,14 +158,6 @@ class ProductImportValidator
                 foreach ($collectionSlugs as $colSlug) {
                     if (! isset($collectionsBySlug[$colSlug])) {
                         $this->pushRowError($rowErrors, $errorsForRow, $rowNumber, $slug, $sku, 'collections', "Slug koleksi '{$colSlug}' tidak ditemukan di database.");
-                    }
-                }
-
-                // Facets (reject unknown facet:value pairs)
-                $facetPairs = ProductSpreadsheetSchema::parsePipeList($raw['facets'] ?? '');
-                foreach ($facetPairs as $pair) {
-                    if (! isset($facetsByPair[$pair])) {
-                        $this->pushRowError($rowErrors, $errorsForRow, $rowNumber, $slug, $sku, 'facets', "Facet '{$pair}' tidak ditemukan di database (format: facet_code:value_code).");
                     }
                 }
 
@@ -319,8 +301,6 @@ class ProductImportValidator
                         isFeatured: $isFeatured,
                         collectionSlugs: $collectionSlugs,
                         hasCollectionsColumn: isset($headerSet['collections']),
-                        facetPairs: $facetPairs,
-                        hasFacetsColumn: isset($headerSet['facets']),
                         weightG: $weightG,
                         lengthCm: $lengthCm,
                         widthCm: $widthCm,

@@ -146,7 +146,6 @@ interface ProductProps {
         name: string;
         description: string;
         weight: number;
-        material?: string | null;
         size_guide?: SizeGuideData | null;
         size_guide_html?: string | null;
         wishlisted_variant_ids?: number[];
@@ -1231,20 +1230,6 @@ export default function ProductPage({
                                                 </div>
                                             )}
                                         </div>
-                                    </div>
-                                )}
-
-                                {/* Karima Material Composition */}
-                                {product.material && (
-                                    <div>
-                                        <h4 className="text-[10px] font-normal tracking-[0.28em] text-karima-ink/45 uppercase lg:text-[11px]">
-                                            {locale === 'en'
-                                                ? 'Material Composition'
-                                                : 'Komposisi Bahan'}
-                                        </h4>
-                                        <p className="mt-1 font-serif text-sm text-karima-brand/70 md:text-base lg:text-lg">
-                                            {product.material}
-                                        </p>
                                     </div>
                                 )}
 

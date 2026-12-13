@@ -90,9 +90,8 @@ class CatalogController extends Controller
                 'collections',
                 'sizeGuide',
                 'collections.defaultSizeGuide',
-                'facetValues.facet',
                 'optionGroups.values.colorSwatch',
-                'variants' => static fn ($q) => $q->where('is_enabled', true)->with(['featuredAsset', 'imageAsset', 'optionValues.optionGroup', 'facetValues']),
+                'variants' => static fn ($q) => $q->where('is_enabled', true)->with(['featuredAsset', 'imageAsset', 'optionValues.optionGroup']),
             ])
             ->where('slug', $slug)
             ->where('is_enabled', true)
@@ -141,13 +140,6 @@ class CatalogController extends Controller
                     ->all();
             }
         }
-
-        $materialFacet = $product->facetValues->first(static function ($fv): bool {
-            $facet = $fv->facet;
-            $code = $facet !== null ? strtolower($facet->code) : '';
-
-            return in_array($code, ['material', 'bahan', 'fabric'], true);
-        });
 
         $sizeGuidePage = Page::findPublishedCached('size-guide');
 
@@ -203,7 +195,6 @@ class CatalogController extends Controller
                 'name' => (string) $product->getTranslation('name', $lang),
                 'description' => $rawProductDesc !== '' ? Str::sanitizeHtml($rawProductDesc) : '',
                 'weight' => $product->weight,
-                'material' => $materialFacet !== null ? (string) $materialFacet->getTranslation('name', $lang) : null,
                 'size_guide' => $sizeGuide,
                 'size_guide_html' => $sizeGuide === null && $sizeGuidePage !== null && $sizeGuidePage['body'] !== ''
                     ? Str::sanitizeHtml($sizeGuidePage['body'])
@@ -274,7 +265,7 @@ class CatalogController extends Controller
     }
 
     /**
-     * Resolve up to 10 related products ranked by shared collections & facet values
+     * Resolve up to 10 related products ranked by shared collections
      * (mirroring the previous Karima storefront recommendation algorithm), with fallback to latest catalog items.
      *
      * @param  EloquentCollection<int, Promotion>  $activePromotions
@@ -287,31 +278,24 @@ class CatalogController extends Controller
         int $limit = 10,
     ): array {
         $collectionIds = array_map('intval', $product->collections->pluck('id')->all());
-        $facetIds = array_map('intval', $product->facetValues->pluck('id')->all());
 
         $baseWith = [
             'featuredAsset',
             'assets',
             'collections',
-            'facetValues',
             'optionGroups.values.colorSwatch',
-            'variants' => static fn ($q) => $q->where('is_enabled', true)->with('facetValues')->orderBy('price'),
+            'variants' => static fn ($q) => $q->where('is_enabled', true)->orderBy('price'),
         ];
 
         $candidates = collect();
 
-        if ($collectionIds !== [] || $facetIds !== []) {
+        if ($collectionIds !== []) {
             $candidates = Product::query()
                 ->with($baseWith)
                 ->where('is_enabled', true)
                 ->where('id', '!=', $product->id)
-                ->where(static function ($q) use ($collectionIds, $facetIds): void {
-                    if ($collectionIds !== []) {
-                        $q->orWhereHas('collections', static fn ($cq) => $cq->whereIn('collections.id', $collectionIds));
-                    }
-                    if ($facetIds !== []) {
-                        $q->orWhereHas('facetValues', static fn ($fq) => $fq->whereIn('facet_values.id', $facetIds));
-                    }
+                ->where(static function ($q) use ($collectionIds): void {
+                    $q->orWhereHas('collections', static fn ($cq) => $cq->whereIn('collections.id', $collectionIds));
                 })
                 ->limit(36)
                 ->get();
@@ -332,17 +316,15 @@ class CatalogController extends Controller
             $candidates = $candidates->concat($fallback);
         }
 
-        $scored = $candidates->map(static function (Product $candidate) use ($collectionIds, $facetIds): array {
+        $scored = $candidates->map(static function (Product $candidate) use ($collectionIds): array {
             $candCollectionIds = array_map('intval', $candidate->collections->pluck('id')->all());
-            $candFacetIds = array_map('intval', $candidate->facetValues->pluck('id')->all());
 
             $sharedCollections = $collectionIds !== [] ? count(array_intersect($collectionIds, $candCollectionIds)) : 0;
-            $sharedFacets = $facetIds !== [] ? count(array_intersect($facetIds, $candFacetIds)) : 0;
             $inStockBonus = $candidate->variants->contains(static fn (ProductVariant $v): bool => $v->hasStockFor(1)) ? 0.1 : 0.0;
 
             return [
                 'product' => $candidate,
-                'score' => ($sharedFacets * 1.0) + ($sharedCollections * 0.5) + $inStockBonus,
+                'score' => ($sharedCollections * 1.0) + $inStockBonus,
             ];
         });
 
@@ -367,8 +349,7 @@ class CatalogController extends Controller
                 ->with([
                     'featuredAsset',
                     'collections',
-                    'facetValues',
-                    'variants' => static fn ($q) => $q->where('is_enabled', true)->with('facetValues')->orderBy('price'),
+                    'variants' => static fn ($q) => $q->where('is_enabled', true)->orderBy('price'),
                 ])
                 ->where('is_enabled', true)
                 ->where(static function ($q) use ($like): void {

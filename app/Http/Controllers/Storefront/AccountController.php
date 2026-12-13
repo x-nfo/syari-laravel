@@ -255,9 +255,7 @@ class AccountController extends Controller
             ->with([
                 'variant.product.featuredAsset',
                 'variant.product.collections',
-                'variant.product.facetValues',
                 'variant.featuredAsset',
-                'variant.facetValues',
             ])
             ->where('user_id', $user->id)
             ->latest()

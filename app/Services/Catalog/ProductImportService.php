@@ -12,7 +12,6 @@ use App\Filament\Resources\Products\Pages\CreateProduct;
 use App\Models\CatalogTransfer;
 use App\Models\Collection;
 use App\Models\ColorSwatch;
-use App\Models\FacetValue;
 use App\Models\OptionGroup;
 use App\Models\OptionValue;
 use App\Models\Product;
@@ -99,15 +98,6 @@ class ProductImportService
         /** @var array<string, int> $collectionsBySlug */
         $collectionsBySlug = Collection::query()->pluck('id', 'slug')->map(static fn ($id): int => (int) $id)->all();
 
-        /** @var array<string, int> $facetsByPair */
-        $facetsByPair = [];
-        foreach (FacetValue::query()->with('facet')->get() as $fv) {
-            $facetCode = $fv->facet?->code;
-            if ($facetCode !== null && $facetCode !== '') {
-                $facetsByPair["{$facetCode}:{$fv->code}"] = $fv->id;
-            }
-        }
-
         /** @var array<string, ColorSwatch> $swatchesByCode */
         $swatchesByCode = ColorSwatch::query()->get()->keyBy('code')->all();
 
@@ -127,7 +117,6 @@ class ProductImportService
                     transfer: $transfer,
                     actor: $actor,
                     collectionsBySlug: $collectionsBySlug,
-                    facetsByPair: $facetsByPair,
                     swatchesByCode: $swatchesByCode,
                 );
 
@@ -208,7 +197,6 @@ class ProductImportService
      *
      * @param  list<ProductImportRowData>  $rows
      * @param  array<string, int>  $collectionsBySlug
-     * @param  array<string, int>  $facetsByPair
      * @param  array<string, ColorSwatch>  $swatchesByCode
      * @return array{product_created: bool, variants_created: int, variants_updated: int}
      */
@@ -219,7 +207,6 @@ class ProductImportService
         CatalogTransfer $transfer,
         ?User $actor,
         array $collectionsBySlug,
-        array $facetsByPair,
         array $swatchesByCode,
     ): array {
         return DB::transaction(function () use (
@@ -229,7 +216,6 @@ class ProductImportService
             $transfer,
             $actor,
             $collectionsBySlug,
-            $facetsByPair,
             $swatchesByCode,
         ): array {
             $primary = $rows[0];
@@ -340,25 +326,6 @@ class ProductImportService
                 $product->collections()->sync($collectionIds);
             } elseif ($primary->hasCollectionsColumn && $options->syncEmptyCollections) {
                 $product->collections()->sync([]);
-            }
-
-            // Sync Facets (collect union across group rows)
-            $facetPairs = [];
-            foreach ($rows as $r) {
-                foreach ($r->facetPairs as $pair) {
-                    $facetPairs[] = $pair;
-                }
-            }
-            $facetPairs = array_values(array_unique($facetPairs));
-
-            if ($facetPairs !== []) {
-                $facetIds = [];
-                foreach ($facetPairs as $pair) {
-                    if (isset($facetsByPair[$pair])) {
-                        $facetIds[] = $facetsByPair[$pair];
-                    }
-                }
-                $product->facetValues()->sync($facetIds);
             }
 
             // Sync OptionGroups & OptionValues non-destructively

@@ -26,7 +26,6 @@ class ProductSpreadsheetSchema
             'is_featured',
             // Taxonomy & Shipping
             'collections',
-            'facets',
             'weight_g',
             'length_cm',
             'width_cm',
@@ -465,7 +464,6 @@ class ProductSpreadsheetSchema
             ['stock_on_hand', 'Jumlah stok awal/target (angka >= 0). Untuk varian existing, stok hanya diubah sesuai Kebijakan Stok yang dipilih saat import.'],
             ['track_inventory / is_enabled / is_featured', 'Nilai boolean: 1 / 0, true / false, ya / tidak, aktif / nonaktif.'],
             ['collections', 'Slug koleksi dipisahkan pipe (|), contoh: abaya|new-arrivals. Lihat sheet Referensi untuk daftar slug valid.'],
-            ['facets', 'Format facet_code:value_code dipisahkan pipe (|), contoh: material:silk|occasion:formal.'],
             ['option1..3_display_type', 'Nilai yang diizinkan: pill (tombol teks), color_swatch (lingkaran warna), variant_image (thumbnail varian).'],
             ['ColorSwatch Otomatis', 'Jika display_type = color_swatch atau variant_image, nama nilai warna akan dicocokkan otomatis dengan master Color Swatch (sheet Referensi).'],
             ['image_path / gallery_paths', 'Path relatif di storage katalog (mis. products/abaya.jpg) atau URL media internal Karima. Pisahkan gallery_paths dengan pipe (|).'],

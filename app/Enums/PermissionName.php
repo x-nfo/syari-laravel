@@ -46,11 +46,6 @@ enum PermissionName: string
     case ColorSwatchesUpdate = 'color_swatches.update';
     case ColorSwatchesDelete = 'color_swatches.delete';
 
-    case FacetsView = 'facets.view';
-    case FacetsCreate = 'facets.create';
-    case FacetsUpdate = 'facets.update';
-    case FacetsDelete = 'facets.delete';
-
     case SizeGuidesView = 'size_guides.view';
     case SizeGuidesCreate = 'size_guides.create';
     case SizeGuidesUpdate = 'size_guides.update';
@@ -171,11 +166,6 @@ enum PermissionName: string
             self::ColorSwatchesUpdate => 'Ubah Color Swatch',
             self::ColorSwatchesDelete => 'Hapus Color Swatch',
 
-            self::FacetsView => 'Lihat Facet & Filter',
-            self::FacetsCreate => 'Tambah Facet',
-            self::FacetsUpdate => 'Ubah Facet & Nilai Facet',
-            self::FacetsDelete => 'Hapus Facet',
-
             self::SizeGuidesView => 'Lihat Panduan Ukuran',
             self::SizeGuidesCreate => 'Buat Panduan Ukuran',
             self::SizeGuidesUpdate => 'Ubah Panduan Ukuran',
@@ -289,10 +279,6 @@ enum PermissionName: string
             self::ColorSwatchesCreate,
             self::ColorSwatchesUpdate,
             self::ColorSwatchesDelete,
-            self::FacetsView,
-            self::FacetsCreate,
-            self::FacetsUpdate,
-            self::FacetsDelete,
             self::SizeGuidesView,
             self::SizeGuidesCreate,
             self::SizeGuidesUpdate,

@@ -7,8 +7,6 @@ use App\Events\OrderCancelled;
 use App\Events\OrderPaid;
 use App\Events\OrderPlaced;
 use App\Events\PaymentReceiptUploaded;
-use App\Models\Facet;
-use App\Models\FacetValue;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductVariant;
@@ -36,15 +34,11 @@ test('order code matches karima jakarta format', function (): void {
 test('guest checkout creates unactivated customer, applies specific-product discount, decrements stock, and dispatches event', function (): void {
     Event::fake([OrderPlaced::class]);
 
-    $facet = Facet::query()->create(['code' => 'promo-tag', 'name' => ['id' => 'Promo', 'en' => 'Promo']]);
-    $facetValue = FacetValue::query()->create(['facet_id' => $facet->id, 'code' => 'ramadan', 'name' => ['id' => 'Ramadan', 'en' => 'Ramadan']]);
-
     $productA = Product::query()->create([
         'slug' => 'gamis-karima-a',
         'name' => ['id' => 'Gamis Karima A', 'en' => 'Karima Dress A'],
         'weight' => 450,
     ]);
-    $productA->facetValues()->attach($facetValue->id);
 
     $variantA = ProductVariant::query()->create([
         'product_id' => $productA->id,
@@ -76,7 +70,7 @@ test('guest checkout creates unactivated customer, applies specific-product disc
         'name' => 'Potongan 25rb per item Ramadan',
         'type' => PromotionType::SpecificProductsFixedItem,
         'discount_value' => 25000,
-        'target_facet_value_ids' => [$facetValue->id],
+        'target_product_ids' => [$productA->id],
         'is_active' => true,
     ]);
 
