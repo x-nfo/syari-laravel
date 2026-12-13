@@ -365,7 +365,33 @@ class ProductForm
                                             ]),
 
                                         Section::make('Langkah 2 — Matriks Varian (Harga, Stok, SKU & Foto)')
-                                            ->description('Sesuaikan harga masing-masing (mis. biaya tambahan XL), harga coret, jumlah stok, SKU, atau foto varian opsional.')
+                                            ->description('Sesuaikan harga masing-masing (mis. biaya tambahan XL), harga coret, jumlah stok, SKU, atau foto varian opsional. Satu foto cukup diunggah sekali per warna, lalu klik "Samakan Foto per Warna". Kosongkan foto varian agar foto warna, swatch, atau foto utama/galeri produk otomatis dipakai.')
+                                            ->headerActions([
+                                                Action::make('syncColorImages')
+                                                    ->label('Samakan Foto per Warna')
+                                                    ->icon('heroicon-o-photo')
+                                                    ->color('gray')
+                                                    ->tooltip('Isi otomatis foto varian yang masih kosong dari foto warna yang sama')
+                                                    ->action(function (Get $get, Set $set): void {
+                                                        /** @var array<int|string, array<string, mixed>> $rows */
+                                                        $rows = is_array($get('variant_rows')) ? $get('variant_rows') : [];
+                                                        /** @var array<int, array<string, mixed>> $options */
+                                                        $options = is_array($get('variant_options')) ? $get('variant_options') : [];
+
+                                                        $result = app(ProductVariantSyncService::class)->propagateImagesByColor($rows, $options);
+
+                                                        $set('variant_rows', $result['rows']);
+
+                                                        $notification = Notification::make()
+                                                            ->title($result['updated'] > 0
+                                                                ? 'Foto warna diterapkan ke '.$result['updated'].' varian ukuran kosong'
+                                                                : 'Tidak ada foto varian kosong yang bisa diisi');
+
+                                                        $result['updated'] > 0 ? $notification->success() : $notification->warning();
+
+                                                        $notification->send();
+                                                    }),
+                                            ])
                                             ->schema([
                                                 Repeater::make('variant_rows')
                                                     ->hiddenLabel()
@@ -373,6 +399,41 @@ class ProductForm
                                                     ->addable(false)
                                                     ->reorderable(false)
                                                     ->collapsible()
+                                                    ->extraItemActions([
+                                                        Action::make('applyImageToColor')
+                                                            ->label('Terapkan foto ke semua ukuran warna ini')
+                                                            ->tooltip('Terapkan foto ke semua ukuran warna ini')
+                                                            ->icon('heroicon-o-photo')
+                                                            ->visible(function (Get $get): bool {
+                                                                /** @var array<int, array<string, mixed>> $options */
+                                                                $options = is_array($get('variant_options')) ? $get('variant_options') : [];
+
+                                                                return app(ProductVariantSyncService::class)->colorGroupCodes($options) !== [];
+                                                            })
+                                                            ->action(function (array $arguments, Get $get, Set $set): void {
+                                                                /** @var array<int|string, array<string, mixed>> $rows */
+                                                                $rows = is_array($get('variant_rows')) ? $get('variant_rows') : [];
+                                                                /** @var array<int, array<string, mixed>> $options */
+                                                                $options = is_array($get('variant_options')) ? $get('variant_options') : [];
+
+                                                                $result = app(ProductVariantSyncService::class)->propagateImagesByColor(
+                                                                    $rows,
+                                                                    $options,
+                                                                    $arguments['item'] ?? null,
+                                                                );
+
+                                                                $set('variant_rows', $result['rows']);
+
+                                                                $notification = Notification::make()
+                                                                    ->title($result['updated'] > 0
+                                                                        ? 'Foto diterapkan ke '.$result['updated'].' ukuran dengan warna sama'
+                                                                        : 'Tidak ada ukuran lain dengan warna ini yang perlu diisi fotonya');
+
+                                                                $result['updated'] > 0 ? $notification->success() : $notification->warning();
+
+                                                                $notification->send();
+                                                            }),
+                                                    ])
                                                     ->itemLabel(function (array $state): string {
                                                         $label = (string) ($state['label'] ?? 'Varian');
                                                         $priceInt = (int) ($state['price'] ?? 0);
@@ -427,6 +488,7 @@ class ProductForm
                                                             ->default(true),
                                                         FileUpload::make('image_path')
                                                             ->label('Foto Varian (Opsional)')
+                                                            ->helperText('Kosongkan untuk otomatis memakai foto warna, swatch, atau foto utama/galeri produk. Klik ikon foto di kanan untuk menyalin foto ini ke semua ukuran dengan warna yang sama.')
                                                             ->image()
                                                             ->disk($disk)
                                                             ->directory('products/variants')

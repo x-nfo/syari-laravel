@@ -185,6 +185,95 @@ class ProductVariantSyncService
     }
 
     /**
+     * Copy variant image paths across sizes that share the same color option value.
+     * Only variant rows without an image are filled, so manual overrides stay intact.
+     * The stored path is reused, so no extra media file is written per size.
+     *
+     * @param  array<int|string, array<string, mixed>>  $rows
+     * @param  array<int, array<string, mixed>>  $optionGroupsInput
+     * @return array{rows: array<int|string, array<string, mixed>>, updated: int}
+     */
+    public function propagateImagesByColor(array $rows, array $optionGroupsInput, int|string|null $onlyRowKey = null): array
+    {
+        $colorCodes = $this->colorGroupCodes($optionGroupsInput);
+
+        if ($colorCodes === [] || $rows === []) {
+            return ['rows' => $rows, 'updated' => 0];
+        }
+
+        $rowColorKeys = [];
+        foreach ($rows as $key => $row) {
+            $rowColorKeys[$key] = $this->rowColorKeys(is_array($row) ? $row : [], $colorCodes);
+        }
+
+        $scopeKeys = array_keys($rows);
+        if ($onlyRowKey !== null && isset($rowColorKeys[$onlyRowKey]) && $rowColorKeys[$onlyRowKey] !== []) {
+            $scopeKeys = array_keys(array_filter(
+                $rowColorKeys,
+                static fn (array $keys): bool => array_intersect($keys, $rowColorKeys[$onlyRowKey]) !== [],
+            ));
+        }
+
+        $colorImage = [];
+        foreach ($scopeKeys as $key) {
+            $image = $this->normalizeImagePath($rows[$key]['image_path'] ?? null);
+            if ($image === null) {
+                continue;
+            }
+            foreach ($rowColorKeys[$key] as $colorKey) {
+                $colorImage[$colorKey] ??= $image;
+            }
+        }
+
+        $updated = 0;
+        foreach ($scopeKeys as $key) {
+            if ($this->normalizeImagePath($rows[$key]['image_path'] ?? null) !== null) {
+                continue;
+            }
+            foreach ($rowColorKeys[$key] as $colorKey) {
+                if (isset($colorImage[$colorKey])) {
+                    $rows[$key]['image_path'] = $colorImage[$colorKey];
+                    $updated++;
+                    break;
+                }
+            }
+        }
+
+        return ['rows' => $rows, 'updated' => $updated];
+    }
+
+    /**
+     * Option group codes that represent garment colors ("Warna", "Color", or swatch/image displays).
+     *
+     * @param  array<int, array<string, mixed>>  $optionGroupsInput
+     * @return array<int, string>
+     */
+    public function colorGroupCodes(array $optionGroupsInput): array
+    {
+        $codes = [];
+
+        foreach ($optionGroupsInput as $group) {
+            if (! is_array($group)) {
+                continue;
+            }
+
+            $name = trim((string) ($group['name'] ?? ''));
+            if ($name === '') {
+                continue;
+            }
+
+            $isColorDisplay = in_array((string) ($group['display_type'] ?? 'pill'), ['color_swatch', 'variant_image'], true);
+            $isColorName = Str::contains(Str::lower($name), ['warna', 'color', 'colour']);
+
+            if ($isColorDisplay || $isColorName) {
+                $codes[] = Str::slug($name);
+            }
+        }
+
+        return array_values(array_unique($codes));
+    }
+
+    /**
      * Synchronize the form's simple or multi-dimensional variant state into DB tables atomically.
      *
      * @param  array<string, mixed>  $state
@@ -220,6 +309,9 @@ class ProductVariantSyncService
             }
 
             $normalizedGroups = $this->normalizeOptionGroups($optionInputs);
+
+            // 1a. New size rows in the same color inherit the color photo that already exists.
+            $rows = $this->propagateImagesByColor($rows, $optionInputs)['rows'];
 
             // 1. Sync OptionGroups & OptionValues (including display_type & color swatch metadata)
             /** @var array<string, int> $valueLookup */
@@ -286,10 +378,7 @@ class ProductVariantSyncService
                 }
 
                 $sku = $this->resolveUniqueSku($rawSku !== '' ? $rawSku : strtoupper(Str::slug($product->slug)).'-VAR', $variant?->id);
-                $imagePath = $row['image_path'] ?? null;
-                if (is_array($imagePath)) {
-                    $imagePath = reset($imagePath) ?: null;
-                }
+                $imagePath = $this->normalizeImagePath($row['image_path'] ?? null);
 
                 $submittedStock = max(0, (int) ($row['stock_on_hand'] ?? 0));
                 $originalStock = isset($row['original_stock_on_hand']) && is_numeric($row['original_stock_on_hand'])
@@ -313,7 +402,7 @@ class ProductVariantSyncService
                     'track_inventory' => $trackInventory,
                     'low_stock_threshold' => $lowStockThreshold,
                     'weight' => max(0, (int) ($row['weight'] ?? 0)),
-                    'image_path' => is_string($imagePath) && $imagePath !== '' ? $imagePath : null,
+                    'image_path' => $imagePath,
                     'is_enabled' => isset($row['is_enabled']) ? (bool) $row['is_enabled'] : true,
                 ];
 
@@ -543,6 +632,38 @@ class ProductVariantSyncService
         }
 
         return $result;
+    }
+
+    /**
+     * @param  array<string, mixed>  $row
+     * @param  array<int, string>  $colorCodes
+     * @return array<int, string>
+     */
+    private function rowColorKeys(array $row, array $colorCodes): array
+    {
+        $keys = [];
+
+        foreach ((array) ($row['option_pairs'] ?? []) as $pair) {
+            if (! is_array($pair)) {
+                continue;
+            }
+
+            $groupCode = (string) ($pair['group_code'] ?? '');
+            if (in_array($groupCode, $colorCodes, true)) {
+                $keys[] = "{$groupCode}:".((string) ($pair['value_code'] ?? ''));
+            }
+        }
+
+        return array_values(array_unique($keys));
+    }
+
+    private function normalizeImagePath(mixed $imagePath): ?string
+    {
+        if (is_array($imagePath)) {
+            $imagePath = reset($imagePath) ?: null;
+        }
+
+        return is_string($imagePath) && trim($imagePath) !== '' ? trim($imagePath) : null;
     }
 
     private function resolveUniqueSku(string $baseSku, ?int $ignoreVariantId = null): string
