@@ -5,6 +5,8 @@ use App\Enums\UserRole;
 use App\Models\Asset;
 use App\Models\Collection;
 use App\Models\ColorSwatch;
+use App\Models\OptionGroup;
+use App\Models\OptionValue;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductReview;
@@ -593,9 +595,51 @@ it('seeds color swatches from vendure hex option codes during taxonomy migration
     $nightfall = ColorSwatch::where('code', 'nightfall')->firstOrFail();
     expect($nightfall->colors)->toBe(['#000000', '#FFFFFF']);
 
-    // Re-running must not duplicate or overwrite curated swatches.
+    // Re-running must not duplicate swatches.
     app(VendureMigrationService::class)->migrateTaxonomy('vendure_fixture');
     expect(ColorSwatch::where('code', 'teal')->count())->toBe(1);
+});
+
+it('seeds multi-tone swatches, overwrites a curated hex, and links option values', function (): void {
+    $source = DB::connection('vendure_fixture');
+
+    // Legacy group with no code but a "Color" translation: must still render as a swatch picker.
+    $source->table('product_option_group')->insert(['id' => 3, 'productId' => 1, 'code' => '']);
+    $source->table('product_option_group_translation')->insert(['id' => 1, 'baseId' => 3, 'languageCode' => 'en', 'name' => 'Color']);
+    $source->table('product_option')->insert([
+        ['id' => 5, 'groupId' => 3, 'code' => '#d9c8a8 / #b89f86'],
+        ['id' => 6, 'groupId' => 3, 'code' => 'indigo'],
+    ]);
+    $source->table('product_option_translation')->insert([
+        ['id' => 3, 'baseId' => 5, 'languageCode' => 'en', 'name' => 'Dusty Pink'],
+        ['id' => 4, 'baseId' => 6, 'languageCode' => 'en', 'name' => 'Indigo'],
+    ]);
+
+    // Curated swatch that collides with a legacy label: legacy tones win.
+    ColorSwatch::create(['code' => 'teal', 'name' => 'Teal', 'hex' => '#000000', 'colors' => ['#000000']]);
+
+    $counts = app(VendureMigrationService::class)->migrate('vendure_fixture');
+
+    expect($counts['color_swatches'])->toBeGreaterThan(0)
+        ->and(ColorSwatch::where('code', 'teal')->firstOrFail()->colors)->toBe(['#112233'])
+        ->and(ColorSwatch::where('code', 'dusty-pink')->firstOrFail()->colors)->toBe(['#D9C8A8', '#B89F86']);
+
+    $group = OptionGroup::where('vendure_id', '3')->firstOrFail();
+    expect($group->display_type)->toBe('color_swatch');
+
+    $pinkValue = OptionValue::where('vendure_id', '5')->firstOrFail();
+    expect($pinkValue->color_hex)->toBe('#D9C8A8')
+        ->and($pinkValue->color_hexes)->toBe(['#D9C8A8', '#B89F86'])
+        ->and($pinkValue->color_swatch_id)->toBe(ColorSwatch::where('code', 'dusty-pink')->value('id'));
+
+    // Label-only legacy colours never invented a hex, and stay unlinked.
+    $indigo = OptionValue::where('vendure_id', '6')->firstOrFail();
+    expect($indigo->color_hex)->toBeNull()
+        ->and($indigo->color_swatch_id)->toBeNull();
+
+    // Rerun keeps one swatch per label.
+    app(VendureMigrationService::class)->migrate('vendure_fixture');
+    expect(ColorSwatch::where('code', 'dusty-pink')->count())->toBe(1);
 });
 
 it('writes the vendure catalog export to a csv file', function (): void {

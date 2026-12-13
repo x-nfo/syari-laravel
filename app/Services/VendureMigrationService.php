@@ -72,6 +72,9 @@ class VendureMigrationService
     /** @var array<string, string> vendure product id -> final laravel slug */
     private array $productSlugs = [];
 
+    /** @var array<string, int> color swatch slug -> laravel color_swatches id */
+    private array $swatchIds = [];
+
     public function __construct(
         private ?InventoryService $inventoryService = null,
     ) {
@@ -104,6 +107,9 @@ class VendureMigrationService
 
         $variantMap = $this->migrateVariants($source, $sourceConnection, $productMap, $assetMap, $facetMap, $divideMinorUnits);
         $counts['variants'] = count($variantMap);
+
+        $this->migrateColorSwatches($source, $sourceConnection);
+        $counts['color_swatches'] = count($this->swatchIds);
 
         $this->migrateOptionGroups($source, $sourceConnection, $productMap);
         $counts['option_groups'] = $this->countSafe($source, $sourceConnection, 'product_option_group');
@@ -499,14 +505,15 @@ class VendureMigrationService
             $trans = $groupTranslations[$vid] ?? [];
             $code = (string) ($row->code ?? 'option');
             $label = $this->optionGroupLabel($code);
+            $name = $this->localisedLabel($trans['name'] ?? [], $label);
 
             $group = OptionGroup::query()->updateOrCreate(
                 ['vendure_id' => $vid],
                 [
                     'product_id' => $productId,
                     'code' => $code,
-                    'name' => $this->localisedLabel($trans['name'] ?? [], $label),
-                    'display_type' => $this->isColorDimension($code, $label) ? 'color_swatch' : 'pill',
+                    'name' => $name,
+                    'display_type' => $this->isColorDimension($code, $this->firstFilled($trans['name'] ?? []) ?? $label) ? 'color_swatch' : 'pill',
                 ],
             );
             $groupMap[$vid] = $group->id;
@@ -523,6 +530,8 @@ class VendureMigrationService
             $trans = $valueTranslations[$vid] ?? [];
             $code = (string) ($row->code ?? "opt-{$vid}");
             $label = $this->optionValueLabel($code);
+            $hexes = $this->hexesFromCode($code);
+            $swatch = $this->optionSwatchKey($trans, $code);
 
             $value = OptionValue::query()->updateOrCreate(
                 ['vendure_id' => $vid],
@@ -530,7 +539,9 @@ class VendureMigrationService
                     'option_group_id' => $groupId,
                     'code' => $code,
                     'name' => $this->localisedLabel($trans['name'] ?? [], $label),
-                    'color_hex' => $this->hexFromCode($code),
+                    'color_hex' => $hexes[0] ?? null,
+                    'color_hexes' => $hexes !== [] ? $hexes : null,
+                    'color_swatch_id' => $swatch !== null ? ($this->swatchIds[$swatch['slug']] ?? null) : null,
                 ],
             );
             $valueMap[$vid] = $value->id;
@@ -1854,9 +1865,19 @@ class VendureMigrationService
         return Str::headline($code !== '' ? $code : 'Nilai');
     }
 
-    private function hexFromCode(string $code): ?string
+    /**
+     * Resolve the ColorSwatch identity (label + slug) an option value maps to. Vendure keeps the
+     * readable label in the translation and falls back to the raw code when it is missing.
+     *
+     * @param  array<string, array<string, string>>  $trans
+     * @return array{label: string, slug: string}|null
+     */
+    private function optionSwatchKey(array $trans, string $code): ?array
     {
-        return preg_match('/^#[0-9a-fA-F]{3,8}$/', $code) === 1 ? $code : null;
+        $label = $this->firstFilled($trans['name'] ?? []) ?? $code;
+        $slug = Str::slug($label);
+
+        return $slug !== '' ? ['label' => $label, 'slug' => $slug] : null;
     }
 
     private function toIdr(int $amount, bool $divideMinorUnits): int
@@ -2188,7 +2209,7 @@ class VendureMigrationService
         $assetMap = $this->migrateAssets($source, $sourceConnection);
         $collectionMap = $this->migrateCollections($source, $sourceConnection, $assetMap);
         $facetMap = $this->migrateFacets($source, $sourceConnection);
-        $swatchCount = $this->migrateColorSwatches($source, $sourceConnection);
+        $swatchCount = count($this->migrateColorSwatches($source, $sourceConnection));
 
         return [
             'assets' => count($assetMap),
@@ -2201,15 +2222,19 @@ class VendureMigrationService
     /**
      * Vendure keeps the hex code in product_option.code while the readable label lives in the
      * translation. Seed the ColorSwatch master from that pair so the CSV importer (which only carries
-     * the label) can still resolve color_hex. Existing curated swatches are never overwritten.
+     * the label) can still resolve color_hex.
      *
-     * @return int number of swatches created
+     * Hex tones found in the legacy dump are authoritative: a swatch whose code already exists is
+     * refreshed with them (multi-tone labels collect every tone across products), while image_path
+     * and sort_order stay untouched.
+     *
+     * @return array<string, int> swatch slug -> laravel color_swatches id
      */
-    private function migrateColorSwatches(ConnectionInterface $source, string $conn): int
+    private function migrateColorSwatches(ConnectionInterface $source, string $conn): array
     {
         $schema = Schema::connection($conn);
         if (! $schema->hasTable('product_option') || ! $schema->hasTable('product_option_translation')) {
-            return 0;
+            return [];
         }
 
         $translations = $this->loadTranslations($source, $conn, 'product_option_translation');
@@ -2223,49 +2248,58 @@ class VendureMigrationService
                 continue;
             }
 
-            $label = $this->firstFilled($translations[(string) $row->id]['name'] ?? []) ?? $code;
-            $slug = Str::slug($label);
-            if ($slug === '') {
+            $key = $this->optionSwatchKey($translations[(string) $row->id] ?? [], $code);
+            if ($key === null) {
                 continue;
             }
 
-            $hexesByCode[$slug]['label'] ??= $label;
+            $hexesByCode[$key['slug']]['label'] ??= $key['label'];
             foreach ($hexes as $hex) {
-                $hexesByCode[$slug]['hexes'][$hex] = true;
+                $hexesByCode[$key['slug']]['hexes'][$hex] = true;
             }
         }
 
         $sort = (int) ColorSwatch::query()->max('sort_order');
-        $created = 0;
+        $map = [];
 
         foreach ($hexesByCode as $slug => $item) {
             $colors = array_keys($item['hexes']);
-            if (ColorSwatch::query()->where('code', $slug)->exists()) {
-                continue;
+            $swatch = ColorSwatch::query()->where('code', $slug)->first();
+
+            if ($swatch === null) {
+                $swatch = ColorSwatch::query()->create([
+                    'code' => $slug,
+                    'name' => $item['label'],
+                    'hex' => $colors[0],
+                    'colors' => $colors,
+                    'sort_order' => ++$sort,
+                ]);
+            } else {
+                $swatch->update([
+                    'name' => $item['label'],
+                    'hex' => $colors[0],
+                    'colors' => $colors,
+                ]);
             }
 
-            ColorSwatch::query()->create([
-                'code' => $slug,
-                'name' => $item['label'],
-                'hex' => $colors[0],
-                'colors' => $colors,
-                'sort_order' => ++$sort,
-            ]);
-            $created++;
+            $map[$slug] = $swatch->id;
         }
 
-        return $created;
+        $this->swatchIds = $map;
+
+        return $map;
     }
 
     /**
-     * Vendure colour codes come as a single hex or a "/"-separated multi-tone list ("#d9c8a8/#b89f86").
+     * Vendure colour codes come as a single hex or a multi-tone list separated by "/", ",", "|", "+"
+     * or whitespace ("#d9c8a8/#b89f86"). Every hex-looking part is normalised through ColorSwatch.
      *
      * @return list<string>
      */
     private function hexesFromCode(string $code): array
     {
         $hexes = [];
-        foreach (explode('/', $code) as $part) {
+        foreach (preg_split('/[\s,\/|+]+/', trim($code)) ?: [] as $part) {
             $hex = ColorSwatch::sanitizeHex($part);
             if ($hex !== null) {
                 $hexes[$hex] = true;
