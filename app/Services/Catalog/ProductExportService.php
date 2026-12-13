@@ -220,7 +220,7 @@ class ProductExportService
                 'variants' => static fn ($q) => $q
                     ->when(! $includeDisabledVariants, static fn (Builder $vq): Builder => $vq->where('is_enabled', true))
                     ->orderBy('id')
-                    ->with(['optionValues.optionGroup']),
+                    ->with(['optionValues.optionGroup', 'imageAsset']),
             ])
             ->orderBy('id');
 
@@ -321,7 +321,7 @@ class ProductExportService
                     $optionSlots[2]['value'] ?? '',
                     $product->image_path ?? '',
                     $galleryPipe,
-                    $variant->image_path ?? '',
+                    $variant->image_path ?: ($variant->imageAsset?->source_path ?? ''),
                 ];
             }
         }

@@ -23,7 +23,8 @@ final class AssetSelect extends Select
             ->relationship('featuredAsset', 'name')
             ->searchable(['name'])
             ->preload()
-            ->getOptionLabelFromRecordUsing(static fn (Asset $record): string => self::optionLabel($record))
+            ->allowHtml()
+            ->getOptionLabelFromRecordUsing(static fn (Asset $record): string => self::optionHtml($record))
             ->helperText('Pilih aset dari Media Library. Unggah aset baru di menu Katalog → Media Library.');
     }
 
@@ -37,17 +38,26 @@ final class AssetSelect extends Select
             ->multiple()
             ->searchable(['name'])
             ->preload()
-            ->getOptionLabelFromRecordUsing(static fn (Asset $record): string => self::optionLabel($record))
+            ->allowHtml()
+            ->getOptionLabelFromRecordUsing(static fn (Asset $record): string => self::optionHtml($record))
             ->helperText('Aset tambahan dari Media Library akan digabung ke galeri.');
     }
 
-    private static function optionLabel(Asset $asset): string
+    public static function optionHtml(Asset $asset): string
     {
+        $safeName = e($asset->name);
         $dimensions = $asset->width && $asset->height
-            ? " ({$asset->width}×{$asset->height})"
+            ? ' <span style="color:#6b7280;font-size:0.75rem;">('.$asset->width.'×'.$asset->height.')</span>'
             : '';
 
-        return $asset->name.$dimensions;
+        if (! $asset->isImage()) {
+            return "<span style=\"display:inline-flex;align-items:center;gap:8px;\"><span>{$safeName}{$dimensions}</span></span>";
+        }
+
+        $safeUrl = e($asset->url(preferPreview: true));
+        $thumb = "<img src=\"{$safeUrl}\" alt=\"\" style=\"width:28px;height:28px;object-fit:cover;border-radius:4px;border:1px solid rgba(0,0,0,0.1);flex-shrink:0;\" />";
+
+        return "<span style=\"display:inline-flex;align-items:center;gap:8px;\">{$thumb}<span>{$safeName}{$dimensions}</span></span>";
     }
 
     /**

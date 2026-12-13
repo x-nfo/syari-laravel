@@ -38,7 +38,12 @@ class CheckoutController extends Controller
     public function index(Request $request, string $lang): Response|RedirectResponse
     {
         $cart = $this->cartService->resolveForRequest($request);
-        $cart->load('items.variant.product');
+        $cart->load(
+            'items.variant.product.featuredAsset',
+            'items.variant.product.imageAsset',
+            'items.variant.featuredAsset',
+            'items.variant.imageAsset',
+        );
 
         if ($cart->items->isEmpty()) {
             return redirect()->route('storefront.cart', ['lang' => $lang]);

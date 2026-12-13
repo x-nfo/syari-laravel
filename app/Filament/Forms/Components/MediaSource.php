@@ -150,7 +150,8 @@ final class MediaSource
                 ->relationship($relation, 'name', $modifyRelationshipQuery)
                 ->searchable(['name'])
                 ->preload()
-                ->getOptionLabelFromRecordUsing(static fn (Asset $record): string => self::optionLabel($record))
+                ->allowHtml()
+                ->getOptionLabelFromRecordUsing(static fn (Asset $record): string => AssetSelect::optionHtml($record))
                 ->visible(fn (Get $get): bool => ! (bool) $get("{$assetField}_use_upload"))
                 ->dehydrated(fn (Get $get): bool => ! (bool) $get("{$assetField}_use_upload"))
                 ->helperText(static function (?Model $record) use ($pathField): string {
@@ -190,14 +191,5 @@ final class MediaSource
             fileHelperText: 'Format MP4 atau WEBM, maksimal 50 MB. Gambar banner di atas dipakai sebagai poster/fallback.',
             modifyRelationshipQuery: static fn (Builder $query): Builder => $query->where('mime_type', 'like', 'video/%'),
         );
-    }
-
-    private static function optionLabel(Asset $asset): string
-    {
-        $dimensions = $asset->width && $asset->height
-            ? " ({$asset->width}×{$asset->height})"
-            : '';
-
-        return $asset->name.$dimensions;
     }
 }
