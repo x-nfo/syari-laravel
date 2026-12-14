@@ -438,7 +438,7 @@ export default function StorefrontLayout({
                                 <img
                                     src={headerLogoSrc}
                                     alt={storeName}
-                                    className="h-10 w-auto object-contain sm:h-8"
+                                    className="h-7 w-auto object-contain sm:h-8"
                                 />
                             ) : (
                                 <img
@@ -446,7 +446,7 @@ export default function StorefrontLayout({
                                     alt={storeName}
                                     width={128}
                                     height={32}
-                                    className="h-10 w-auto sm:h-7"
+                                    className="h-7 w-auto sm:h-7"
                                 />
                             )}
                         </Link>
