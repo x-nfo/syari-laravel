@@ -144,9 +144,9 @@ class AccountController extends Controller
     {
         $user = $request->user();
         abort_if($user === null, 403);
-        abort_unless($address->user_id === $user->id, 404);
+        abort_unless((int) $address->user_id === (int) $user->id, 404);
 
-        $address->update($this->validateAddress($request));
+        $address->update($this->validateAddress($request, filled($address->rajaongkir_destination_id)));
 
         return back()->with('success', $lang === 'en' ? 'Address updated.' : 'Alamat berhasil diperbarui.');
     }
@@ -155,7 +155,7 @@ class AccountController extends Controller
     {
         $user = $request->user();
         abort_if($user === null, 403);
-        abort_unless($address->user_id === $user->id, 404);
+        abort_unless((int) $address->user_id === (int) $user->id, 404);
 
         $shippingDefault = $address->is_default_shipping;
         $billingDefault = $address->is_default_billing;
@@ -179,7 +179,7 @@ class AccountController extends Controller
     {
         $user = $request->user();
         abort_if($user === null, 403);
-        abort_unless($address->user_id === $user->id, 404);
+        abort_unless((int) $address->user_id === (int) $user->id, 404);
 
         $validated = $request->validate([
             'type' => ['required', 'string', Rule::in(['shipping', 'billing'])],
@@ -198,7 +198,7 @@ class AccountController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function validateAddress(Request $request): array
+    private function validateAddress(Request $request, bool $requireDestination = true): array
     {
         return $request->validate([
             'full_name' => ['required', 'string', 'max:120'],
@@ -208,7 +208,7 @@ class AccountController extends Controller
             'city' => ['required', 'string', 'max:120'],
             'province' => ['nullable', 'string', 'max:120'],
             'postal_code' => ['nullable', 'string', 'max:20'],
-            'rajaongkir_destination_id' => ['required', 'string', 'max:32'],
+            'rajaongkir_destination_id' => [$requireDestination ? 'required' : 'nullable', 'string', 'max:32'],
         ]);
     }
 

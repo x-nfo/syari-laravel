@@ -12,7 +12,9 @@ import {
 import { useState, type FormEvent, type ReactNode } from 'react';
 import InputError from '@/components/input-error';
 import PasswordInput from '@/components/password-input';
-import DestinationSearch from '@/components/storefront/destination-search';
+import DestinationSearch, {
+    formatDestinationCity,
+} from '@/components/storefront/destination-search';
 import { KarimaButton } from '@/components/storefront/karima-button';
 import {
     Dialog,
@@ -888,6 +890,8 @@ function AddressFormModal({
 }) {
     const tx = (id: string, en: string) => (locale === 'en' ? en : id);
 
+    const [submitError, setSubmitError] = useState<string | null>(null);
+
     const form = useForm({
         full_name: address?.full_name ?? '',
         phone: address?.phone ?? '',
@@ -901,10 +905,21 @@ function AddressFormModal({
 
     const submit = (event: FormEvent) => {
         event.preventDefault();
+        setSubmitError(null);
 
         const options = {
             preserveScroll: true,
             onSuccess: () => onClose(),
+            onError: (errors: Record<string, string>) => {
+                if (Object.keys(errors).length === 0) {
+                    setSubmitError(
+                        tx(
+                            'Gagal menyimpan alamat. Silakan coba lagi.',
+                            'Failed to save address. Please try again.',
+                        ),
+                    );
+                }
+            },
         };
 
         if (address) {
@@ -1089,9 +1104,9 @@ function AddressFormModal({
                                             rajaongkir_destination_id: String(
                                                 destination.id,
                                             ),
-                                            city:
-                                                destination.city_name ||
-                                                destination.label,
+                                            city: formatDestinationCity(
+                                                destination,
+                                            ),
                                             province:
                                                 destination.province_name ||
                                                 prev.province,
@@ -1210,20 +1225,31 @@ function AddressFormModal({
                         </div>
                     </div>
 
-                    <DialogFooter className="border-t border-karima-brand/10 px-6 py-4">
-                        <KarimaButton type="button" onClick={onClose}>
-                            {tx('Batal', 'Cancel')}
-                        </KarimaButton>
-                        <KarimaButton
-                            type="submit"
-                            variant="primary"
-                            disabled={form.processing}
-                        >
-                            {form.processing && (
-                                <LoaderCircle className="h-4 w-4 animate-spin" />
-                            )}
-                            {tx('Simpan Alamat', 'Save Address')}
-                        </KarimaButton>
+                    <DialogFooter className="flex-col gap-2 border-t border-karima-brand/10 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="text-xs text-red-700">
+                            {submitError ||
+                                (form.hasErrors
+                                    ? tx(
+                                          'Periksa kembali kolom yang ditandai merah.',
+                                          'Please check the highlighted fields above.',
+                                      )
+                                    : null)}
+                        </div>
+                        <div className="flex items-center justify-end gap-2">
+                            <KarimaButton type="button" onClick={onClose}>
+                                {tx('Batal', 'Cancel')}
+                            </KarimaButton>
+                            <KarimaButton
+                                type="submit"
+                                variant="primary"
+                                disabled={form.processing}
+                            >
+                                {form.processing && (
+                                    <LoaderCircle className="h-4 w-4 animate-spin" />
+                                )}
+                                {tx('Simpan Alamat', 'Save Address')}
+                            </KarimaButton>
+                        </div>
                     </DialogFooter>
                 </form>
             </DialogContent>

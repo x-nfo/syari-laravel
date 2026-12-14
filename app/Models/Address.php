@@ -75,6 +75,7 @@ class Address extends Model
     protected function casts(): array
     {
         return [
+            'user_id' => 'integer',
             'is_default_shipping' => 'boolean',
             'is_default_billing' => 'boolean',
         ];

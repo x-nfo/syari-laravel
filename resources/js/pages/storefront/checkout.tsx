@@ -34,13 +34,10 @@ interface ShippingOption {
     etd: string;
 }
 
-interface DestinationOption {
-    id: number;
-    label: string;
-    city_name?: string;
-    province_name?: string;
-    zip_code?: string;
-}
+import {
+    formatDestinationCity,
+    type DestinationOption,
+} from '@/components/storefront/destination-search';
 
 interface SavedAddress {
     id: number;
@@ -389,7 +386,7 @@ export default function CheckoutPage({
         form.setData((prev) => ({
             ...prev,
             rajaongkir_destination_id: String(dest.id),
-            city: dest.city_name || prev.city || dest.label,
+            city: formatDestinationCity(dest) || prev.city,
             province: dest.province_name || prev.province,
             postal_code: dest.zip_code || prev.postal_code,
         }));

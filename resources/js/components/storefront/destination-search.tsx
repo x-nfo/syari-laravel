@@ -4,9 +4,38 @@ import { Input } from '@/components/ui/input';
 export interface DestinationOption {
     id: number;
     label: string;
+    subdistrict_name?: string;
+    district_name?: string;
     city_name?: string;
     province_name?: string;
     zip_code?: string;
+}
+
+/**
+ * Format full Indonesian region hierarchy (kelurahan/kecamatan/kota) for the
+ * `city` column (max 120 chars), falling back to `city_name` or `label`.
+ */
+export function formatDestinationCity(destination: DestinationOption): string {
+    const parts = [
+        destination.subdistrict_name,
+        destination.district_name,
+        destination.city_name,
+    ]
+        .map((part) => part?.trim() ?? '')
+        .filter((part) => part !== '');
+
+    const unique: string[] = [];
+    for (const part of parts) {
+        if (!unique.some((existing) => existing.toLowerCase() === part.toLowerCase())) {
+            unique.push(part);
+        }
+    }
+
+    if (unique.length > 0) {
+        return unique.join(', ').slice(0, 120);
+    }
+
+    return (destination.city_name || destination.label || '').trim().slice(0, 120);
 }
 
 interface DestinationSearchProps {

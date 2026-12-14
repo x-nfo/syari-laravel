@@ -237,3 +237,22 @@ test('account page exposes destination id and flags legacy addresses', function 
             ->where('addresses.0.needs_region', true)
             ->where('addresses.1.needs_region', false));
 });
+
+test('customer can update a legacy address without a rajaongkir destination', function (): void {
+    $user = User::factory()->create();
+    $address = Address::query()->create([
+        'user_id' => $user->id,
+        ...addressPayload(['rajaongkir_destination_id' => null]),
+        'country_code' => 'ID',
+    ]);
+
+    $this->actingAs($user)
+        ->patch("/id/account/addresses/{$address->id}", addressPayload([
+            'street_line1' => 'Jl. Asia Afrika No. 10',
+            'rajaongkir_destination_id' => '',
+        ]))
+        ->assertSessionHasNoErrors();
+
+    expect($address->refresh()->street_line1)->toBe('Jl. Asia Afrika No. 10')
+        ->and($address->rajaongkir_destination_id)->toBeNull();
+});
