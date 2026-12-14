@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Orders\Schemas;
 
 use App\Enums\OrderState;
 use App\Enums\UserRole;
+use App\Filament\Resources\Customers\CustomerResource;
 use App\Filament\Resources\Users\UserResource;
 use App\Models\Address;
 use App\Models\Order;
@@ -394,7 +395,9 @@ class OrderForm
         }
 
         if ($actor instanceof User && Gate::allows('update', $buyer)) {
-            $profileUrl = e(UserResource::getUrl('edit', ['record' => $buyer]));
+            $profileUrl = e($buyer->isCustomer()
+                ? CustomerResource::getUrl('edit', ['record' => $buyer])
+                : UserResource::getUrl('edit', ['record' => $buyer]));
             $lines[] = '<div style="margin-top:4px;"><a href="'.$profileUrl.'" class="text-primary-600 underline font-medium">Buka profil pengguna &rarr;</a></div>';
         }
 
@@ -414,23 +417,24 @@ class OrderForm
         }
 
         $street = implode(', ', array_filter([
-            $address['street_line1'] ?? null,
-            $address['street_line2'] ?? null,
+            $address['street_line1'] ?? $address['streetLine1'] ?? null,
+            $address['street_line2'] ?? $address['streetLine2'] ?? null,
         ], static fn (mixed $value): bool => filled($value)));
 
         $region = implode(', ', array_filter([
             $address['city'] ?? null,
             $address['province'] ?? null,
-            $address['postal_code'] ?? null,
+            $address['postal_code'] ?? $address['postalCode'] ?? null,
         ], static fn (mixed $value): bool => filled($value)));
 
         $rows = [
-            'Penerima' => $address['full_name'] ?? $record->customer_name,
-            'Telepon' => $address['phone'] ?? $record->customer_phone,
+            'Penerima' => $address['full_name'] ?? $address['fullName'] ?? $record->customer_name,
+            'Telepon' => $address['phone'] ?? $address['phoneNumber'] ?? $record->customer_phone,
             'Alamat' => $street,
             'Kota/Wilayah' => $region,
-            'Negara' => $address['country_code'] ?? null,
-            'Wilayah RajaOngkir' => $address['rajaongkir_destination_id'] ?? null,
+            'Negara' => $address['country_code'] ?? $address['countryCode'] ?? null,
+            'Wilayah RajaOngkir' => $address['rajaongkir_destination_id']
+                ?? (is_array($address['customFields'] ?? null) ? ($address['customFields']['rajaOngkirDestinationId'] ?? null) : null),
         ];
 
         $html = '<div style="font-size:13px;line-height:1.6;">';

@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Customers\Tables;
 
 use App\Models\User;
 use Filament\Actions\EditAction;
+use Filament\Actions\ViewAction;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
@@ -14,7 +15,7 @@ class CustomersTable
     public static function configure(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(static fn (Builder $query): Builder => $query->withCount('orders'))
+            ->modifyQueryUsing(static fn (Builder $query): Builder => $query->withCount(['orders', 'addresses']))
             ->defaultSort('created_at', 'desc')
             ->columns([
                 TextColumn::make('name')
@@ -36,12 +37,16 @@ class CustomersTable
                 TextColumn::make('orders_count')
                     ->label('Pesanan')
                     ->sortable(),
+                TextColumn::make('addresses_count')
+                    ->label('Alamat')
+                    ->sortable(),
                 TextColumn::make('created_at')
                     ->label('Terdaftar')
                     ->dateTime('d M Y H:i', 'Asia/Jakarta')
                     ->sortable(),
             ])
             ->recordActions([
+                ViewAction::make(),
                 EditAction::make(),
             ]);
     }

@@ -88,7 +88,7 @@ class OrdersTable
                         $parts = array_filter([
                             $address['city'] ?? null,
                             $address['province'] ?? null,
-                            $address['postal_code'] ?? null,
+                            $address['postal_code'] ?? $address['postalCode'] ?? null,
                         ], static fn (mixed $value): bool => filled($value));
 
                         return $parts === [] ? '-' : implode(', ', $parts);

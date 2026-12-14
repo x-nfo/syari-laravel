@@ -5,6 +5,9 @@ namespace App\Filament\Resources\Customers;
 use App\Enums\PermissionName;
 use App\Filament\Resources\Customers\Pages\EditCustomer;
 use App\Filament\Resources\Customers\Pages\ListCustomers;
+use App\Filament\Resources\Customers\Pages\ViewCustomer;
+use App\Filament\Resources\Customers\RelationManagers\AddressesRelationManager;
+use App\Filament\Resources\Customers\RelationManagers\OrdersRelationManager;
 use App\Filament\Resources\Customers\Tables\CustomersTable;
 use App\Filament\Resources\Users\Schemas\UserForm;
 use App\Filament\Resources\Users\UserResource;
@@ -12,12 +15,14 @@ use App\Models\Customer;
 use App\Models\User;
 use BackedEnum;
 use Filament\Facades\Filament;
+use Filament\Resources\RelationManagers\RelationGroup;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use UnitEnum;
 
 class CustomerResource extends Resource
@@ -66,6 +71,11 @@ class CustomerResource extends Resource
         return Response::deny();
     }
 
+    public static function getViewAuthorizationResponse(Model $record): Response
+    {
+        return static::getViewAnyAuthorizationResponse();
+    }
+
     public static function form(Schema $schema): Schema
     {
         return UserForm::configure($schema);
@@ -78,13 +88,19 @@ class CustomerResource extends Resource
 
     public static function getRelations(): array
     {
-        return [];
+        return [
+            RelationGroup::make('Data Pelanggan', [
+                AddressesRelationManager::class,
+                OrdersRelationManager::class,
+            ]),
+        ];
     }
 
     public static function getPages(): array
     {
         return [
             'index' => ListCustomers::route('/'),
+            'view' => ViewCustomer::route('/{record}'),
             'edit' => EditCustomer::route('/{record}/edit'),
         ];
     }

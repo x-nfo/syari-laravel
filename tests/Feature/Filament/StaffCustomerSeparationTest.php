@@ -5,10 +5,16 @@ use App\Enums\UserRole;
 use App\Filament\Resources\Customers\CustomerResource;
 use App\Filament\Resources\Customers\Pages\EditCustomer;
 use App\Filament\Resources\Customers\Pages\ListCustomers;
+use App\Filament\Resources\Customers\Pages\ViewCustomer;
+use App\Filament\Resources\Customers\RelationManagers\AddressesRelationManager;
+use App\Filament\Resources\Customers\RelationManagers\OrdersRelationManager;
 use App\Filament\Resources\Users\Pages\CreateUser;
 use App\Filament\Resources\Users\Pages\EditUser;
 use App\Filament\Resources\Users\Pages\ListUsers;
 use App\Filament\Resources\Users\UserResource;
+use App\Models\Address;
+use App\Models\Customer;
+use App\Models\Order;
 use App\Models\User;
 use App\Services\RbacService;
 use Database\Seeders\RbacSeeder;
@@ -129,4 +135,53 @@ test('resources expose distinct navigation labels and groups', function (): void
         ->and(UserResource::getNavigationGroup())->toBe('Akses & Keamanan')
         ->and(CustomerResource::getNavigationLabel())->toBe('Pelanggan')
         ->and(CustomerResource::getNavigationGroup())->toBe('Pelanggan & Interaksi');
+});
+
+test('customer support can view customer addresses and orders via view page', function (): void {
+    $this->seed(RbacSeeder::class);
+
+    $customerSupport = User::factory()->create(['role' => UserRole::Admin]);
+    app(RbacService::class)->syncUserRoles($customerSupport, [SystemRole::CustomerSupport->value]);
+
+    $buyer = User::factory()->create(['role' => UserRole::Customer]);
+
+    $address = Address::query()->create([
+        'user_id' => $buyer->id,
+        'full_name' => 'Siti Aminah',
+        'phone' => '081234567890',
+        'street_line1' => 'Jl. Merdeka No. 10',
+        'city' => 'Bandung',
+        'province' => 'Jawa Barat',
+        'postal_code' => '40115',
+        'country_code' => 'ID',
+        'is_default_shipping' => true,
+        'is_default_billing' => false,
+    ]);
+
+    $order = Order::query()->create([
+        'code' => 'KRM-TEST-001',
+        'user_id' => $buyer->id,
+        'customer_email' => $buyer->email,
+        'customer_name' => $buyer->name,
+        'shipping_address' => ['streetLine1' => 'Jl. Merdeka No. 10', 'city' => 'Bandung'],
+        'subtotal' => 150000,
+        'grand_total' => 150000,
+        'placed_at' => now(),
+    ]);
+
+    $customer = Customer::query()->findOrFail($buyer->id);
+
+    $this->actingAs($customerSupport);
+
+    $this->get('/admin/customers/'.$customer->id)->assertOk();
+
+    Livewire::test(AddressesRelationManager::class, [
+        'ownerRecord' => $customer,
+        'pageClass' => ViewCustomer::class,
+    ])->assertCanSeeTableRecords([$address]);
+
+    Livewire::test(OrdersRelationManager::class, [
+        'ownerRecord' => $customer,
+        'pageClass' => ViewCustomer::class,
+    ])->assertCanSeeTableRecords([$order]);
 });
