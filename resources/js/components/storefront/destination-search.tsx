@@ -26,7 +26,11 @@ export function formatDestinationCity(destination: DestinationOption): string {
 
     const unique: string[] = [];
     for (const part of parts) {
-        if (!unique.some((existing) => existing.toLowerCase() === part.toLowerCase())) {
+        if (
+            !unique.some(
+                (existing) => existing.toLowerCase() === part.toLowerCase(),
+            )
+        ) {
             unique.push(part);
         }
     }
@@ -35,7 +39,9 @@ export function formatDestinationCity(destination: DestinationOption): string {
         return unique.join(', ').slice(0, 120);
     }
 
-    return (destination.city_name || destination.label || '').trim().slice(0, 120);
+    return (destination.city_name || destination.label || '')
+        .trim()
+        .slice(0, 120);
 }
 
 interface DestinationSearchProps {
