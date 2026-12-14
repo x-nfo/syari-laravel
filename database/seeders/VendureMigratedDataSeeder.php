@@ -297,6 +297,37 @@ class VendureMigratedDataSeeder extends Seeder
                 }
             }
 
+            foreach ($data['addresses'] ?? [] as $row) {
+                $newUserId = $userMap[(int) ($row['user_id'] ?? 0)] ?? null;
+                if ($newUserId === null) {
+                    continue;
+                }
+
+                $payload = $this->onlyExistingColumns('addresses', $row, ['id', 'user_id']);
+                DB::table('addresses')->updateOrInsert(
+                    [
+                        'user_id' => $newUserId,
+                        'street_line1' => $payload['street_line1'] ?? '',
+                        'postal_code' => $payload['postal_code'] ?? null,
+                    ],
+                    $payload,
+                );
+            }
+
+            foreach ($data['wishlist_items'] ?? [] as $row) {
+                $newUserId = $userMap[(int) ($row['user_id'] ?? 0)] ?? null;
+                $newVariantId = $variantMap[(int) ($row['product_variant_id'] ?? 0)] ?? null;
+                if ($newUserId === null || $newVariantId === null) {
+                    continue;
+                }
+
+                $payload = $this->onlyExistingColumns('wishlist_items', $row, ['id', 'user_id', 'product_variant_id']);
+                $payload['user_id'] = $newUserId;
+                $payload['product_variant_id'] = $newVariantId;
+
+                DB::table('wishlist_items')->insertOrIgnore($payload);
+            }
+
             $orderMap = [];
             foreach ($data['orders'] ?? [] as $row) {
                 $oldId = $row['id'] ?? null;

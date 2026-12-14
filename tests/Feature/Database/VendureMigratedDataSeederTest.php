@@ -53,6 +53,12 @@ it('seeds color swatches, option groups, promotions, order discounts, and initia
         'users' => [
             ['id' => 90, 'name' => 'Buyer', 'email' => 'buyer@example.com', 'password' => '$2y$10$abcdefghijklmnopqrstuv', 'role' => 'customer'],
         ],
+        'addresses' => [
+            ['id' => 95, 'user_id' => 90, 'full_name' => 'Buyer', 'phone' => '08123456789', 'street_line1' => 'Jl. Kemang No. 1', 'city' => 'Jakarta Selatan', 'province' => 'DKI Jakarta', 'postal_code' => '12730', 'country_code' => 'ID', 'is_default_shipping' => true, 'is_default_billing' => true],
+        ],
+        'wishlist_items' => [
+            ['id' => 96, 'user_id' => 90, 'product_variant_id' => 40],
+        ],
         'orders' => [
             ['id' => 100, 'vendure_id' => '10', 'code' => 'KRM-100', 'user_id' => 90, 'customer_email' => 'buyer@example.com', 'customer_name' => 'Buyer', 'state' => 'delivered', 'shipping_address' => json_encode([]), 'subtotal' => 500000, 'discount_total' => 50000, 'shipping_total' => 10000, 'grand_total' => 460000, 'coupon_code' => 'RAYA10', 'promotion_id' => 80, 'payment_method' => 'bank_transfer'],
         ],
@@ -93,7 +99,9 @@ it('seeds color swatches, option groups, promotions, order discounts, and initia
             ->and($order->promotion_id)->toBe($promotion->id)
             ->and($order->discount_total)->toBe(50000)
             ->and(OrderPromotion::where('order_id', $order->id)->count())->toBe(1)
-            ->and(StockMovement::where('product_variant_id', $variant->id)->where('type', StockMovementType::Initial)->count())->toBe(1);
+            ->and(StockMovement::where('product_variant_id', $variant->id)->where('type', StockMovementType::Initial)->count())->toBe(1)
+            ->and(DB::table('addresses')->where('user_id', $order->user_id)->count())->toBe(1)
+            ->and(DB::table('wishlist_items')->where('user_id', $order->user_id)->where('product_variant_id', $variant->id)->count())->toBe(1);
     } finally {
         File::delete($tmpPath);
     }
