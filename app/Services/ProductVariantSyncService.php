@@ -8,6 +8,7 @@ use App\Models\OptionValue;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -334,34 +335,95 @@ class ProductVariantSyncService
             $rows = $this->propagateImagesByColor($rows, $optionInputs)['rows'];
 
             // 1. Sync OptionGroups & OptionValues (including display_type & color swatch metadata)
+            // Match existing DB records by code/swatch/name so migrated hex codes (e.g. #a68483)
+            // are updated in place instead of deleted and recreated with swatch slugs.
+            $existingGroups = $product->optionGroups()->with('values')->get();
+            $referencedRowPairs = $this->collectReferencedRowPairs($rows);
+
             /** @var array<string, int> $valueLookup */
             $valueLookup = [];
             $keptGroupIds = [];
 
             foreach ($normalizedGroups as $groupData) {
-                $group = OptionGroup::query()->updateOrCreate(
-                    ['product_id' => $product->id, 'code' => $groupData['code']],
-                    [
+                $existingGroup = $this->findMatchingOptionGroup($existingGroups, $groupData['code'], $keptGroupIds);
+
+                if ($existingGroup !== null) {
+                    $oldGroupCode = $existingGroup->code;
+                    $targetGroupCode = $existingGroup->code !== '' ? $existingGroup->code : $groupData['code'];
+                    $existingGroup->update([
+                        'code' => $targetGroupCode,
                         'name' => ['en' => $groupData['name'], 'id' => $groupData['name']],
                         'display_type' => $groupData['display_type'],
-                    ],
-                );
+                    ]);
+                    $group = $existingGroup;
+                } else {
+                    $oldGroupCode = $groupData['code'];
+                    $group = OptionGroup::query()->create([
+                        'product_id' => $product->id,
+                        'code' => $groupData['code'],
+                        'name' => ['en' => $groupData['name'], 'id' => $groupData['name']],
+                        'display_type' => $groupData['display_type'],
+                    ]);
+                }
+
                 $keptGroupIds[] = $group->id;
 
+                $existingValues = $existingGroup !== null ? $existingGroup->values : collect();
                 $keptValueIds = [];
+
                 foreach ($groupData['values'] as $valItem) {
-                    $optVal = OptionValue::query()->updateOrCreate(
-                        ['option_group_id' => $group->id, 'code' => $valItem['code']],
-                        [
-                            'name' => ['en' => $valItem['name'], 'id' => $valItem['name']],
-                            'color_swatch_id' => $valItem['color_swatch_id'],
-                            'color_hex' => $valItem['color_hex'],
-                            'color_hexes' => $valItem['color_hexes'],
-                            'swatch_image_path' => $valItem['swatch_image_path'],
-                        ],
-                    );
+                    $existingValue = $this->findMatchingOptionValue($existingValues, $valItem, $keptValueIds);
+                    $valuePayload = [
+                        'name' => ['en' => $valItem['name'], 'id' => $valItem['name']],
+                        'color_swatch_id' => $valItem['color_swatch_id'],
+                        'color_hex' => $valItem['color_hex'],
+                        'color_hexes' => $valItem['color_hexes'],
+                        'swatch_image_path' => $valItem['swatch_image_path'],
+                    ];
+
+                    if ($existingValue !== null) {
+                        $preservedCode = $existingValue->code !== '' ? $existingValue->code : $valItem['code'];
+                        $existingValue->update([
+                            'code' => $preservedCode,
+                            ...$valuePayload,
+                        ]);
+                        $optVal = $existingValue;
+                    } else {
+                        $optVal = OptionValue::query()->create([
+                            'option_group_id' => $group->id,
+                            'code' => $valItem['code'],
+                            ...$valuePayload,
+                        ]);
+                    }
+
                     $keptValueIds[] = $optVal->id;
-                    $valueLookup["{$groupData['code']}:{$valItem['code']}"] = $optVal->id;
+                    $this->registerOptionValueLookup(
+                        $valueLookup,
+                        $optVal->id,
+                        [$group->code, $groupData['code'], $oldGroupCode],
+                        [$optVal->code, $valItem['code'], Str::slug($valItem['name'])],
+                    );
+                }
+
+                if ($existingGroup !== null && in_array($groupData['display_type'], ['color_swatch', 'variant_image'], true)) {
+                    foreach ($existingValues as $unmatchedVal) {
+                        if (in_array($unmatchedVal->id, $keptValueIds, true) || $unmatchedVal->color_swatch_id !== null) {
+                            continue;
+                        }
+
+                        if (! $this->isValueReferencedInRows($referencedRowPairs, [$oldGroupCode, $group->code, $groupData['code']], $unmatchedVal->code)) {
+                            continue;
+                        }
+
+                        $keptValueIds[] = $unmatchedVal->id;
+                        $unmatchedName = (string) ($unmatchedVal->getTranslation('name', 'en') ?: $unmatchedVal->getTranslation('name', 'id'));
+                        $this->registerOptionValueLookup(
+                            $valueLookup,
+                            $unmatchedVal->id,
+                            [$group->code, $groupData['code'], $oldGroupCode],
+                            [$unmatchedVal->code, Str::slug($unmatchedName)],
+                        );
+                    }
                 }
 
                 OptionValue::query()
@@ -379,7 +441,14 @@ class ProductVariantSyncService
             $keptVariantIds = [];
 
             foreach ($rows as $row) {
-                $label = trim((string) ($row['label'] ?? 'Default'));
+                $optionPairs = is_array($row['option_pairs'] ?? null) ? $row['option_pairs'] : [];
+                $pairNames = array_values(array_filter(array_map(
+                    static fn (mixed $pair): string => is_array($pair) ? trim((string) ($pair['value_name'] ?? '')) : '',
+                    $optionPairs,
+                ), static fn (string $v): bool => $v !== ''));
+                $label = $pairNames !== []
+                    ? implode(' / ', $pairNames)
+                    : trim((string) ($row['label'] ?? 'Default'));
                 $rawSku = trim((string) ($row['sku'] ?? ''));
                 $variantId = isset($row['id']) && is_numeric($row['id']) ? (int) $row['id'] : null;
 
@@ -418,12 +487,9 @@ class ProductVariantSyncService
                     ? (int) $rawCompareAt
                     : null;
 
-                $variantName = $this->buildVariantName($product, $label);
-
                 $payload = [
                     'product_id' => $product->id,
                     'sku' => $sku,
-                    'name' => $variantName,
                     'price' => $variantPrice,
                     'compare_at_price' => $compareAtPrice,
                     'track_inventory' => $trackInventory,
@@ -433,6 +499,10 @@ class ProductVariantSyncService
                     'image_path' => $imagePath,
                     'is_enabled' => isset($row['is_enabled']) ? (bool) $row['is_enabled'] : true,
                 ];
+
+                if ($variant === null || ! $this->hasFilledTranslation($variant, 'name')) {
+                    $payload['name'] = $this->buildVariantName($product, $label);
+                }
 
                 if ($variant !== null) {
                     $variant->update($payload);
@@ -459,9 +529,26 @@ class ProductVariantSyncService
                 $pairs = $row['option_pairs'] ?? [];
                 if (is_array($pairs)) {
                     foreach ($pairs as $pair) {
-                        $lookupKey = ((string) ($pair['group_code'] ?? '')).':'.((string) ($pair['value_code'] ?? ''));
+                        if (! is_array($pair)) {
+                            continue;
+                        }
+
+                        $pairGroupCode = (string) ($pair['group_code'] ?? '');
+                        $pairValueCode = (string) ($pair['value_code'] ?? '');
+                        $lookupKey = "{$pairGroupCode}:{$pairValueCode}";
+
                         if (isset($valueLookup[$lookupKey])) {
                             $attachIds[] = $valueLookup[$lookupKey];
+
+                            continue;
+                        }
+
+                        $slugGroup = Str::slug((string) ($pair['group_name'] ?? $pairGroupCode));
+                        $slugValue = Str::slug((string) ($pair['value_name'] ?? $pairValueCode));
+                        $fallbackKey = "{$slugGroup}:{$slugValue}";
+
+                        if ($slugGroup !== '' && $slugValue !== '' && isset($valueLookup[$fallbackKey])) {
+                            $attachIds[] = $valueLookup[$fallbackKey];
                         }
                     }
                 }
@@ -598,13 +685,16 @@ class ProductVariantSyncService
         $payload = [
             'product_id' => $product->id,
             'sku' => $sku,
-            'name' => ['en' => $enName, 'id' => $idName],
             'price' => $simplePrice,
             'compare_at_price' => $simpleCompareAt,
             'track_inventory' => $trackInventory,
             'low_stock_threshold' => $lowStockThreshold,
             'is_enabled' => true,
         ];
+
+        if ($existing === null || ! $this->hasFilledTranslation($existing, 'name')) {
+            $payload['name'] = ['en' => $enName, 'id' => $idName];
+        }
 
         if ($existing !== null) {
             $existing->update($payload);
@@ -749,6 +839,138 @@ class ProductVariantSyncService
             'en' => $prefix($enProductName, $optionText),
             'id' => $prefix($idProductName, $optionText),
         ];
+    }
+
+    private function hasFilledTranslation(ProductVariant $variant, string $attribute): bool
+    {
+        return trim((string) $variant->getTranslation($attribute, 'en')) !== ''
+            || trim((string) $variant->getTranslation($attribute, 'id')) !== '';
+    }
+
+    /**
+     * @param  array<int|string, array<string, mixed>>  $rows
+     * @return array<string, bool>
+     */
+    private function collectReferencedRowPairs(array $rows): array
+    {
+        $referenced = [];
+
+        foreach ($rows as $row) {
+            foreach ((array) ($row['option_pairs'] ?? []) as $pair) {
+                if (! is_array($pair)) {
+                    continue;
+                }
+
+                $groupCode = (string) ($pair['group_code'] ?? '');
+                $valueCode = (string) ($pair['value_code'] ?? '');
+                if ($valueCode !== '') {
+                    $referenced["{$groupCode}:{$valueCode}"] = true;
+                }
+            }
+        }
+
+        return $referenced;
+    }
+
+    /**
+     * @param  Collection<int, OptionGroup>  $existingGroups
+     * @param  array<int, int>  $excludeIds
+     */
+    private function findMatchingOptionGroup(Collection $existingGroups, string $targetCode, array $excludeIds): ?OptionGroup
+    {
+        foreach ($existingGroups as $group) {
+            if (! in_array($group->id, $excludeIds, true) && $group->code === $targetCode) {
+                return $group;
+            }
+        }
+
+        foreach ($existingGroups as $group) {
+            if (in_array($group->id, $excludeIds, true)) {
+                continue;
+            }
+
+            $existingName = (string) ($group->getTranslation('name', 'en') ?: $group->getTranslation('name', 'id'));
+            if ($existingName !== '' && Str::slug($existingName) === $targetCode) {
+                return $group;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  Collection<int, OptionValue>  $existingValues
+     * @param  array{code: string, name: string, color_swatch_id: int|null, color_hex: string|null, color_hexes: array<int, string>|null, swatch_image_path: string|null}  $valItem
+     * @param  array<int, int>  $excludeIds
+     */
+    private function findMatchingOptionValue(Collection $existingValues, array $valItem, array $excludeIds): ?OptionValue
+    {
+        $swatchId = $valItem['color_swatch_id'];
+
+        if ($swatchId !== null) {
+            foreach ($existingValues as $value) {
+                if (! in_array($value->id, $excludeIds, true) && $value->color_swatch_id === $swatchId) {
+                    return $value;
+                }
+            }
+        }
+
+        foreach ($existingValues as $value) {
+            if (! in_array($value->id, $excludeIds, true) && $value->code === $valItem['code']) {
+                return $value;
+            }
+        }
+
+        $targetSlug = Str::slug($valItem['name']);
+        if ($targetSlug !== '') {
+            foreach ($existingValues as $value) {
+                if (in_array($value->id, $excludeIds, true)) {
+                    continue;
+                }
+
+                $existingName = (string) ($value->getTranslation('name', 'en') ?: $value->getTranslation('name', 'id'));
+                if ($existingName !== '' && Str::slug($existingName) === $targetSlug) {
+                    return $value;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  array<string, int>  $valueLookup
+     * @param  array<int, string>  $groupCodes
+     * @param  array<int, string>  $valueCodes
+     */
+    private function registerOptionValueLookup(array &$valueLookup, int $valueId, array $groupCodes, array $valueCodes): void
+    {
+        foreach (array_unique($groupCodes) as $groupCode) {
+            foreach (array_unique($valueCodes) as $valueCode) {
+                if ($valueCode !== '') {
+                    $valueLookup["{$groupCode}:{$valueCode}"] = $valueId;
+                }
+            }
+        }
+    }
+
+    /**
+     * @param  array<string, bool>  $referencedRowPairs
+     * @param  array<int, string>  $groupCodes
+     */
+    private function isValueReferencedInRows(array $referencedRowPairs, array $groupCodes, string $valueCode): bool
+    {
+        if ($valueCode === '') {
+            return false;
+        }
+
+        foreach (array_unique($groupCodes) as $groupCode) {
+            if (isset($referencedRowPairs["{$groupCode}:{$valueCode}"])) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function resolveUniqueSku(string $baseSku, ?int $ignoreVariantId = null): string
