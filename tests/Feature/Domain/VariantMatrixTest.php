@@ -5,6 +5,7 @@ use App\Models\ColorSwatch;
 use App\Models\OptionGroup;
 use App\Models\OptionValue;
 use App\Models\Product;
+use App\Models\StockMovement;
 use App\Models\User;
 use App\Services\ProductVariantSyncService;
 use App\Services\VariantMatrixService;
@@ -253,5 +254,110 @@ test('multi-color swatches (2 colors and 3+ colors) sync to variants, render in 
     // Hydrate roundtrip preserves multi-color swatch IDs cleanly
     $hydrated = $sync->hydrateFormState($product);
     expect($hydrated['variant_options'][0]['color_swatch_ids'])
-        ->toBe([$mauveMoss->id, $woodBeige->id, $triColor->id]);
+        ->toBe([$mauveMoss->id, $woodBeige->id, $triColor->id])
+        ->and($hydrated['bulk_price'])->toBeNull()
+        ->and($hydrated['bulk_compare_at_price'])->toBeNull()
+        ->and($hydrated['bulk_stock'])->toBeNull();
+});
+
+test('bulk apply only updates filled fields and preserves existing variant price, compare-at price, and stock', function (): void {
+    $sync = app(ProductVariantSyncService::class);
+
+    $product = Product::query()->create([
+        'slug' => 'gamis-bulk-partial',
+        'name' => ['en' => 'Bulk Partial Gamis', 'id' => 'Gamis Bulk Parsial'],
+    ]);
+
+    $options = [
+        ['name' => 'Size', 'display_type' => 'pill', 'values' => ['S', 'M']],
+    ];
+
+    $initialRows = [
+        [
+            'combination_key' => 'size:s',
+            'label' => 'S',
+            'option_pairs' => [['group_code' => 'size', 'group_name' => 'Size', 'value_code' => 's', 'value_name' => 'S']],
+            'sku' => 'BULK-S',
+            'price' => 250000,
+            'compare_at_price' => 300000,
+            'stock_on_hand' => 12,
+        ],
+        [
+            'combination_key' => 'size:m',
+            'label' => 'M',
+            'option_pairs' => [['group_code' => 'size', 'group_name' => 'Size', 'value_code' => 'm', 'value_name' => 'M']],
+            'sku' => 'BULK-M',
+            'price' => 275000,
+            'compare_at_price' => null,
+            'stock_on_hand' => 5,
+        ],
+    ];
+
+    $sync->syncToDatabase($product, [
+        'has_variants' => true,
+        'variant_options' => $options,
+        'variant_rows' => $initialRows,
+    ]);
+
+    $hydrated = $sync->hydrateFormState($product);
+    $rows = $hydrated['variant_rows'];
+
+    // 1. Only compare_at_price filled -> price and stock_on_hand stay intact
+    $onlyCompare = $sync->applyBulkValues($rows, null, '350000', '');
+    expect($onlyCompare['applied_fields'])->toBe(['compare_at_price'])
+        ->and($onlyCompare['rows'][0]['price'])->toBe(250000)
+        ->and($onlyCompare['rows'][0]['compare_at_price'])->toBe(350000)
+        ->and($onlyCompare['rows'][0]['stock_on_hand'])->toBe(12)
+        ->and($onlyCompare['rows'][1]['price'])->toBe(275000)
+        ->and($onlyCompare['rows'][1]['compare_at_price'])->toBe(350000)
+        ->and($onlyCompare['rows'][1]['stock_on_hand'])->toBe(5);
+
+    // 2. Only price filled -> compare_at_price and stock_on_hand stay intact
+    $onlyPrice = $sync->applyBulkValues($rows, 260000, null, null);
+    expect($onlyPrice['applied_fields'])->toBe(['price'])
+        ->and($onlyPrice['rows'][0]['price'])->toBe(260000)
+        ->and($onlyPrice['rows'][0]['compare_at_price'])->toBe(300000)
+        ->and($onlyPrice['rows'][0]['stock_on_hand'])->toBe(12)
+        ->and($onlyPrice['rows'][1]['price'])->toBe(260000)
+        ->and($onlyPrice['rows'][1]['compare_at_price'])->toBeNull()
+        ->and($onlyPrice['rows'][1]['stock_on_hand'])->toBe(5);
+
+    // 3. Only stock filled -> price and compare_at_price stay intact
+    $onlyStock = $sync->applyBulkValues($rows, '', null, 20);
+    expect($onlyStock['applied_fields'])->toBe(['stock_on_hand'])
+        ->and($onlyStock['rows'][0]['price'])->toBe(250000)
+        ->and($onlyStock['rows'][0]['compare_at_price'])->toBe(300000)
+        ->and($onlyStock['rows'][0]['stock_on_hand'])->toBe(20)
+        ->and($onlyStock['rows'][1]['price'])->toBe(275000)
+        ->and($onlyStock['rows'][1]['compare_at_price'])->toBeNull()
+        ->and($onlyStock['rows'][1]['stock_on_hand'])->toBe(20);
+
+    // 4. compare_at_price = 0 clears compare_at_price without touching price/stock
+    $clearCompare = $sync->applyBulkValues($rows, null, 0, null);
+    expect($clearCompare['applied_fields'])->toBe(['compare_at_price'])
+        ->and($clearCompare['rows'][0]['price'])->toBe(250000)
+        ->and($clearCompare['rows'][0]['compare_at_price'])->toBeNull()
+        ->and($clearCompare['rows'][0]['stock_on_hand'])->toBe(12);
+
+    // 5. All blank -> no changes
+    $allBlank = $sync->applyBulkValues($rows, null, '', null);
+    expect($allBlank['applied_fields'])->toBe([])
+        ->and($allBlank['rows'])->toBe($rows);
+
+    // 6. Persisting partial bulk compare_at_price does not overwrite price/stock or create stock movements
+    $movementCountBefore = StockMovement::query()->count();
+    $sync->syncToDatabase($product, [
+        'has_variants' => true,
+        'variant_options' => $options,
+        'variant_rows' => $onlyCompare['rows'],
+    ]);
+
+    $variants = $product->variants()->orderBy('sku')->get()->keyBy('sku');
+    expect($variants['BULK-S']->price)->toBe(250000)
+        ->and($variants['BULK-S']->compare_at_price)->toBe(350000)
+        ->and($variants['BULK-S']->stock_on_hand)->toBe(12)
+        ->and($variants['BULK-M']->price)->toBe(275000)
+        ->and($variants['BULK-M']->compare_at_price)->toBe(350000)
+        ->and($variants['BULK-M']->stock_on_hand)->toBe(5)
+        ->and(StockMovement::query()->count())->toBe($movementCountBefore);
 });
