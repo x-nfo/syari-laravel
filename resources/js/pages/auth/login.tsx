@@ -1,6 +1,6 @@
 import { Form, Head, Link, usePage } from '@inertiajs/react';
 import { XCircle } from 'lucide-react';
-import PasskeyVerify from '@/components/passkey-verify';
+import GoogleAuthButton from '@/components/google-auth-button';
 import PasswordInput from '@/components/password-input';
 import { KarimaButton } from '@/components/storefront/karima-button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -55,16 +55,11 @@ export default function Login({ status, canResetPassword }: Props) {
                             </p>
                         </div>
 
-                        <PasskeyVerify
+                        <GoogleAuthButton
                             label={
                                 isEn
-                                    ? 'Sign in with a passkey'
-                                    : 'Masuk dengan passkey'
-                            }
-                            loadingLabel={
-                                isEn
-                                    ? 'Authenticating...'
-                                    : 'Mengautentikasi...'
+                                    ? 'Continue with Google'
+                                    : 'Masuk dengan Google'
                             }
                             separator={
                                 isEn

@@ -18,8 +18,6 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
-use Laravel\Fortify\Contracts\PasskeyUser;
-use Laravel\Fortify\PasskeyAuthenticatable;
 use Laravel\Fortify\TwoFactorAuthenticatable;
 use Spatie\Permission\Traits\HasRoles;
 
@@ -30,6 +28,8 @@ use Spatie\Permission\Traits\HasRoles;
  * @property string|null $first_name
  * @property string|null $last_name
  * @property string $email
+ * @property string|null $google_id
+ * @property string|null $avatar
  * @property string|null $phone
  * @property string|null $rajaongkir_destination_id
  * @property string $locale
@@ -63,10 +63,10 @@ use Spatie\Permission\Traits\HasRoles;
     'vendure_user_id',
     'vendure_customer_id',
 ])]
-class User extends Authenticatable implements FilamentUser, MustVerifyEmail, PasskeyUser
+class User extends Authenticatable implements FilamentUser, MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */
-    use Auditable, HasFactory, HasRoles, Notifiable, PasskeyAuthenticatable, TwoFactorAuthenticatable;
+    use Auditable, HasFactory, HasRoles, Notifiable, TwoFactorAuthenticatable;
 
     protected string $guard_name = 'web';
 

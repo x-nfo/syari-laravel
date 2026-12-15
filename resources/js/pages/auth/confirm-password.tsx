@@ -5,7 +5,6 @@ import {
     authLabelClass,
     KarimaAuthCard,
 } from '@/components/karima-auth-card';
-import PasskeyVerify from '@/components/passkey-verify';
 import InputError from '@/components/input-error';
 import PasswordInput from '@/components/password-input';
 import { KarimaButton } from '@/components/storefront/karima-button';
@@ -14,10 +13,6 @@ import { Spinner } from '@/components/ui/spinner';
 import type { StorefrontSharedProps } from '@/layouts/storefront-layout';
 import { cn } from '@/lib/utils';
 import { store } from '@/routes/password/confirm';
-import {
-    index as confirmOptions,
-    store as confirmStore,
-} from '@/actions/Laravel/Passkeys/Http/Controllers/PasskeyConfirmationController';
 
 export default function ConfirmPassword() {
     const { locale } = usePage<StorefrontSharedProps>().props;
@@ -35,24 +30,6 @@ export default function ConfirmPassword() {
                         : 'Ini area aman. Silakan konfirmasi password Anda sebelum melanjutkan.'
                 }
             >
-                <PasskeyVerify
-                    routes={{
-                        options: confirmOptions(),
-                        submit: confirmStore(),
-                    }}
-                    label={
-                        isEn
-                            ? 'Confirm with passkey'
-                            : 'Konfirmasi dengan passkey'
-                    }
-                    loadingLabel={isEn ? 'Confirming...' : 'Mengonfirmasi...'}
-                    separator={
-                        isEn
-                            ? 'Or confirm with password'
-                            : 'Atau konfirmasi dengan password'
-                    }
-                />
-
                 <Form {...store.form()} resetOnSuccess={['password']}>
                     {({ processing, errors }) => (
                         <div className="space-y-6">

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Auth\GoogleAuthController;
 use App\Http\Controllers\CatalogTransferDownloadController;
 use App\Http\Controllers\PaymentReceiptDownloadController;
 use App\Http\Controllers\Storefront\AccountController;
@@ -167,6 +168,11 @@ Route::get('/flash-sale', static fn (): RedirectResponse => redirect('/id/flash-
 foreach (['products/{slug}', 'collections/{slug}', 'blog/{slug}'] as $legacyPattern) {
     Route::get("/{$legacyPattern}", static fn (string $slug): RedirectResponse => redirect('/id/'.str_replace('{slug}', $slug, $legacyPattern), 301));
 }
+
+Route::middleware(['guest:customer', 'throttle:login'])->prefix('auth/google')->name('auth.google.')->group(function (): void {
+    Route::get('/redirect', [GoogleAuthController::class, 'redirect'])->name('redirect');
+    Route::get('/callback', [GoogleAuthController::class, 'callback'])->name('callback');
+});
 
 Route::middleware(['auth:customer,web'])->get('dashboard', static function (Request $request): SymfonyResponse {
     return AuthRedirect::intendedResponse($request);

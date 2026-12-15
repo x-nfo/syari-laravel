@@ -52,6 +52,7 @@ interface AccountUser {
     last_name?: string | null;
     phone?: string | null;
     email_verified_at?: string | null;
+    has_password?: boolean;
 }
 
 const inputClass =
@@ -376,7 +377,9 @@ export function AccountProfile({
                                     className={editLinkClass}
                                 >
                                     <Pencil className="h-3 w-3" />
-                                    {tx('Ubah Password', 'Change Password')}
+                                    {user.has_password !== false
+                                        ? tx('Ubah Password', 'Change Password')
+                                        : tx('Buat Password', 'Set Password')}
                                 </button>
                             )}
                         </div>
@@ -387,49 +390,51 @@ export function AccountProfile({
                                 className="max-w-lg space-y-6"
                             >
                                 <div className="space-y-4">
-                                    <div>
-                                        <Label
-                                            htmlFor="account-current-password"
-                                            className={labelClass}
-                                        >
-                                            {tx(
-                                                'Password Saat Ini',
-                                                'Current Password',
-                                            )}
-                                            <span className="text-rose-500">
-                                                *
-                                            </span>
-                                        </Label>
-                                        <PasswordInput
-                                            id="account-current-password"
-                                            name="current_password"
-                                            value={
-                                                passwordForm.data
-                                                    .current_password
-                                            }
-                                            onChange={(event) =>
-                                                passwordForm.setData(
-                                                    'current_password',
-                                                    event.target.value,
-                                                )
-                                            }
-                                            autoComplete="current-password"
-                                            className={cn(
-                                                inputClass,
-                                                'mt-1',
-                                                passwordForm.errors
-                                                    .current_password &&
-                                                    'border-rose-500',
-                                            )}
-                                        />
-                                        <InputError
-                                            message={
-                                                passwordForm.errors
-                                                    .current_password
-                                            }
-                                            className="mt-1 text-xs text-red-700"
-                                        />
-                                    </div>
+                                    {user.has_password !== false && (
+                                        <div>
+                                            <Label
+                                                htmlFor="account-current-password"
+                                                className={labelClass}
+                                            >
+                                                {tx(
+                                                    'Password Saat Ini',
+                                                    'Current Password',
+                                                )}
+                                                <span className="text-rose-500">
+                                                    *
+                                                </span>
+                                            </Label>
+                                            <PasswordInput
+                                                id="account-current-password"
+                                                name="current_password"
+                                                value={
+                                                    passwordForm.data
+                                                        .current_password
+                                                }
+                                                onChange={(event) =>
+                                                    passwordForm.setData(
+                                                        'current_password',
+                                                        event.target.value,
+                                                    )
+                                                }
+                                                autoComplete="current-password"
+                                                className={cn(
+                                                    inputClass,
+                                                    'mt-1',
+                                                    passwordForm.errors
+                                                        .current_password &&
+                                                        'border-rose-500',
+                                                )}
+                                            />
+                                            <InputError
+                                                message={
+                                                    passwordForm.errors
+                                                        .current_password
+                                                }
+                                                className="mt-1 text-xs text-red-700"
+                                            />
+                                        </div>
+                                    )}
 
                                     <div className="grid gap-4 sm:grid-cols-2">
                                         <div>
