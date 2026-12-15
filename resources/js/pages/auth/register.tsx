@@ -1,4 +1,5 @@
 import { Form, Head, Link, usePage } from '@inertiajs/react';
+import GoogleAuthButton from '@/components/google-auth-button';
 import InputError from '@/components/input-error';
 import PasswordInput from '@/components/password-input';
 import { KarimaButton } from '@/components/storefront/karima-button';
@@ -47,6 +48,19 @@ export default function Register({ passwordRules }: Props) {
                                     : 'Silakan isi detail di bawah ini untuk mendaftar.'}
                             </p>
                         </div>
+
+                        <GoogleAuthButton
+                            label={
+                                isEn
+                                    ? 'Continue with Google'
+                                    : 'Daftar dengan Google'
+                            }
+                            separator={
+                                isEn
+                                    ? 'Or register with email'
+                                    : 'Atau daftar dengan email'
+                            }
+                        />
 
                         <Form
                             {...store.form()}

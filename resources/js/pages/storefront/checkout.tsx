@@ -2,6 +2,7 @@ import { Head, router, useForm, usePage } from '@inertiajs/react';
 import { AlertCircle, Check, Tag, Truck, X } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
+import GoogleAuthButton from '@/components/google-auth-button';
 import {
     ShippingStatusAlert,
     type ShippingQuoteStatus,
@@ -711,6 +712,24 @@ export default function CheckoutPage({
                                     ? 'Contact & Shipping Address'
                                     : 'Data Penerima & Alamat Pengiriman'}
                             </h2>
+                            {!auth.user && (
+                                <div className="mt-4 rounded border border-karima-brand/15 bg-karima-base/20 p-4">
+                                    <p className="mb-3 text-sm text-karima-ink">
+                                        {locale === 'en'
+                                            ? 'Sign in with Google for faster checkout and saved addresses.'
+                                            : 'Masuk dengan Google untuk checkout lebih cepat dan gunakan alamat tersimpan.'}
+                                    </p>
+                                    <GoogleAuthButton
+                                        label={
+                                            locale === 'en'
+                                                ? 'Continue with Google'
+                                                : 'Masuk dengan Google'
+                                        }
+                                        intended={`/${locale}/checkout`}
+                                        showSeparator={false}
+                                    />
+                                </div>
+                            )}
                             {addresses.length > 0 && (
                                 <div
                                     role="radiogroup"

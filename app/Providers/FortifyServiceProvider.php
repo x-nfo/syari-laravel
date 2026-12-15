@@ -168,12 +168,6 @@ class FortifyServiceProvider extends ServiceProvider
         RateLimiter::for('password-confirm', function (Request $request): Limit {
             return Limit::perMinute(5)->by((string) ($request->user()?->getAuthIdentifier() ?? $request->ip()).'|confirm');
         });
-
-        RateLimiter::for('passkeys', function (Request $request): Limit {
-            return Limit::perMinute(10)->by(
-                ($request->input('credential.id') ?: $request->session()->getId()).'|'.(string) $request->ip(),
-            );
-        });
     }
 
     private function configureRouteThrottling(): void
