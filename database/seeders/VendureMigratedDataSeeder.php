@@ -176,6 +176,7 @@ class VendureMigratedDataSeeder extends Seeder
             }
 
             $optionValueMap = [];
+            $groupSwatchValueMap = [];
             foreach ($data['option_values'] ?? [] as $row) {
                 $oldId = $row['id'] ?? null;
                 $vendureId = (string) ($row['vendure_id'] ?? '');
@@ -186,8 +187,18 @@ class VendureMigratedDataSeeder extends Seeder
 
                 $payload = $this->onlyExistingColumns('option_values', $row, ['id', 'vendure_id']);
                 $payload['option_group_id'] = $newGroupId;
+                $newSwatchId = null;
                 if (isset($payload['color_swatch_id'])) {
-                    $payload['color_swatch_id'] = $swatchMap[(int) $payload['color_swatch_id']] ?? null;
+                    $newSwatchId = $swatchMap[(int) $payload['color_swatch_id']] ?? null;
+                    $payload['color_swatch_id'] = $newSwatchId;
+                }
+
+                if ($newSwatchId !== null && isset($groupSwatchValueMap[$newGroupId][$newSwatchId])) {
+                    if ($oldId !== null) {
+                        $optionValueMap[(int) $oldId] = $groupSwatchValueMap[$newGroupId][$newSwatchId];
+                    }
+
+                    continue;
                 }
 
                 DB::table('option_values')->updateOrInsert(['vendure_id' => $vendureId], $payload);
@@ -195,6 +206,9 @@ class VendureMigratedDataSeeder extends Seeder
 
                 if ($oldId !== null && $newId !== null) {
                     $optionValueMap[(int) $oldId] = (int) $newId;
+                }
+                if ($newSwatchId !== null && $newId !== null) {
+                    $groupSwatchValueMap[$newGroupId][$newSwatchId] = (int) $newId;
                 }
             }
 

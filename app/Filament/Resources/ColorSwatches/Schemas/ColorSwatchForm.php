@@ -156,7 +156,7 @@ class ColorSwatchForm
                 }
 
                 if ($names !== []) {
-                    $combinedName = implode(' & ', $names);
+                    $combinedName = implode(' ', $names);
                     $set('name', $combinedName);
                     if ($includeCodeSync) {
                         $set('code', Str::slug($combinedName));

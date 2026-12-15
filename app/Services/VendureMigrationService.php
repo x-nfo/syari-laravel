@@ -537,6 +537,7 @@ class VendureMigrationService
         }
 
         $valueMap = [];
+        $groupSwatchValues = [];
         foreach ($source->table('product_option')->orderBy('id')->get() as $row) {
             $groupId = $groupMap[(string) ($row->groupId ?? '')] ?? null;
             if ($groupId === null) {
@@ -550,6 +551,27 @@ class VendureMigrationService
             $hexes = $this->hexesFromCode($code);
             $swatch = $this->optionSwatchKey($trans, $code);
             $swatchId = $swatch !== null ? ($this->swatchIds[$swatch['slug']] ?? null) : null;
+
+            if ($swatchId !== null && isset($groupSwatchValues[$groupId][$swatchId])) {
+                $valueMap[$vid] = $groupSwatchValues[$groupId][$swatchId];
+
+                continue;
+            }
+
+            if ($swatchId !== null) {
+                $existingBySwatch = OptionValue::query()
+                    ->where('option_group_id', $groupId)
+                    ->where('color_swatch_id', $swatchId)
+                    ->orderBy('id')
+                    ->first();
+
+                if ($existingBySwatch !== null && (string) $existingBySwatch->vendure_id !== $vid) {
+                    $groupSwatchValues[$groupId][$swatchId] = $existingBySwatch->id;
+                    $valueMap[$vid] = $existingBySwatch->id;
+
+                    continue;
+                }
+            }
 
             if ($hexes === [] && $swatchId !== null) {
                 $swatchColors = ColorSwatch::query()->find($swatchId)?->resolvedColors() ?? [];
@@ -568,6 +590,9 @@ class VendureMigrationService
                 ],
             );
             $valueMap[$vid] = $value->id;
+            if ($swatchId !== null) {
+                $groupSwatchValues[$groupId][$swatchId] = $value->id;
+            }
         }
 
         if ($schema->hasTable('product_variant_options_product_option')) {

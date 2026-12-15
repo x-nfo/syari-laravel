@@ -278,24 +278,23 @@ class ProductForm
 
                                                                 $name = trim((string) $data['name']);
                                                                 $code = Str::slug($name);
-                                                                $existing = ColorSwatch::query()->where('code', $code)->first();
+                                                                $existing = ColorSwatch::query()
+                                                                    ->where('code', $code)
+                                                                    ->orWhere('name', $name)
+                                                                    ->first();
 
                                                                 if ($existing !== null) {
-                                                                    if (! Gate::allows('update', $existing)) {
-                                                                        return $existing->id;
-                                                                    }
+                                                                    return $existing->id;
                                                                 }
 
                                                                 $colors = ColorSwatch::normalizeColors($data['colors'] ?? [], (string) ($data['hex'] ?? '#4A201E'));
-                                                                $swatch = ColorSwatch::query()->updateOrCreate(
-                                                                    ['code' => $code],
-                                                                    [
-                                                                        'name' => $name,
-                                                                        'hex' => $colors[0],
-                                                                        'colors' => $colors,
-                                                                        'image_path' => isset($data['image_path']) ? (string) $data['image_path'] : null,
-                                                                    ],
-                                                                );
+                                                                $swatch = ColorSwatch::query()->create([
+                                                                    'code' => $code,
+                                                                    'name' => $name,
+                                                                    'hex' => $colors[0],
+                                                                    'colors' => $colors,
+                                                                    'image_path' => isset($data['image_path']) ? (string) $data['image_path'] : null,
+                                                                ]);
 
                                                                 return $swatch->id;
                                                             })

@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\UserRole;
+use App\Filament\Resources\ColorSwatches\Pages\CreateColorSwatch;
 use App\Filament\Resources\Products\Pages\EditProduct;
 use App\Models\Asset;
 use App\Models\ColorSwatch;
@@ -212,4 +213,85 @@ test('editing migrated products preserves empty-code option groups, unswatched c
         'id' => 'Niqab Jetblack Edition',
         'en' => 'Niqab Jetblack Edition',
     ]);
+});
+
+test('editing a product with duplicate option values sharing the same color swatch deduplicates ids and saves cleanly', function (): void {
+    $mocaBlack = ColorSwatch::query()->firstOrCreate(
+        ['code' => 'moca-black'],
+        ['name' => 'Moca Black', 'hex' => '#B89F86', 'colors' => ['#B89F86', '#000000']],
+    );
+
+    $product = Product::query()->create([
+        'vendure_id' => '10',
+        'slug' => 'huma-dup',
+        'name' => ['id' => 'Huma', 'en' => 'Huma'],
+        'is_enabled' => true,
+    ]);
+
+    $colorGroup = OptionGroup::query()->create([
+        'vendure_id' => '18',
+        'product_id' => $product->id,
+        'code' => 'color',
+        'name' => ['id' => 'Warna', 'en' => 'Color'],
+        'display_type' => 'color_swatch',
+    ]);
+
+    $primaryValue = OptionValue::query()->create([
+        'vendure_id' => '88',
+        'option_group_id' => $colorGroup->id,
+        'code' => '#b89f86/#000000',
+        'name' => ['id' => 'Moca Black', 'en' => 'Moca Black'],
+        'color_hex' => '#B89F86',
+        'color_hexes' => ['#B89F86', '#000000'],
+        'color_swatch_id' => $mocaBlack->id,
+    ]);
+
+    $duplicateOrphan = OptionValue::query()->create([
+        'vendure_id' => '121',
+        'option_group_id' => $colorGroup->id,
+        'code' => '#b89f86/#000000',
+        'name' => ['id' => 'Moca Black', 'en' => 'Moca Black'],
+        'color_hex' => '#B89F86',
+        'color_hexes' => ['#B89F86', '#000000'],
+        'color_swatch_id' => $mocaBlack->id,
+    ]);
+
+    $variant = ProductVariant::query()->create([
+        'vendure_id' => '163',
+        'product_id' => $product->id,
+        'sku' => 'HUMA-MOCA-BLACK-S',
+        'name' => ['id' => 'Huma Black Moca S', 'en' => 'Huma Black Moca S'],
+        'price' => 449000,
+        'stock_on_hand' => 3,
+    ]);
+    $variant->optionValues()->sync([$primaryValue->id]);
+
+    $this->actingAs(User::factory()->create(['role' => UserRole::Admin]));
+
+    Livewire::test(EditProduct::class, ['record' => $product->id])
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect(OptionValue::query()->where('option_group_id', $colorGroup->id)->count())->toBe(1)
+        ->and(OptionValue::query()->find($duplicateOrphan->id))->toBeNull()
+        ->and($variant->fresh('optionValues')?->optionValues->pluck('id')->all())->toBe([$primaryValue->id]);
+});
+
+test('quick combine swatch naming follows space-separated vendure format', function (): void {
+    $mauve = ColorSwatch::query()->where('code', 'mauve')->firstOrFail();
+    $moss = ColorSwatch::query()->where('code', 'moss')->firstOrFail();
+
+    ColorSwatch::query()->updateOrCreate(
+        ['code' => 'mauve-moss'],
+        ['name' => 'Mauve Moss', 'hex' => '#786D75', 'colors' => ['#786D75', '#9C8D86']],
+    );
+
+    $this->actingAs(User::factory()->create(['role' => UserRole::Admin]));
+
+    Livewire::test(CreateColorSwatch::class)
+        ->fillForm(['combine_swatch_ids' => [$mauve->id, $moss->id]])
+        ->assertFormSet([
+            'name' => 'Mauve Moss',
+            'code' => 'mauve-moss',
+        ]);
 });
