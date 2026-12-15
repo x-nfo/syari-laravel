@@ -9,6 +9,7 @@ use BackedEnum;
 use Filament\Resources\Resource;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
+use Illuminate\Support\Facades\Cache;
 use UnitEnum;
 
 class InventoryResource extends Resource
@@ -34,15 +35,28 @@ class InventoryResource extends Resource
         return false;
     }
 
+    public const string NAV_BADGE_CACHE_KEY = 'filament:nav_badge:inventory:low_stock';
+
+    private const int NAV_BADGE_TTL_SECONDS = 120;
+
     public static function getNavigationBadge(): ?string
     {
-        $lowCount = ProductVariant::query()
-            ->where('track_inventory', true)
-            ->where('is_enabled', true)
-            ->whereColumn('stock_on_hand', '<=', 'low_stock_threshold')
-            ->count();
+        $lowCount = (int) Cache::remember(
+            self::NAV_BADGE_CACHE_KEY,
+            self::NAV_BADGE_TTL_SECONDS,
+            static fn (): int => ProductVariant::query()
+                ->where('track_inventory', true)
+                ->where('is_enabled', true)
+                ->whereColumn('stock_on_hand', '<=', 'low_stock_threshold')
+                ->count(),
+        );
 
         return $lowCount > 0 ? (string) $lowCount : null;
+    }
+
+    public static function clearNavigationBadgeCache(): void
+    {
+        Cache::forget(self::NAV_BADGE_CACHE_KEY);
     }
 
     public static function getNavigationBadgeColor(): ?string

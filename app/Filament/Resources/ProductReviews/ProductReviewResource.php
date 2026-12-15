@@ -14,6 +14,7 @@ use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
+use Illuminate\Support\Facades\Cache;
 use UnitEnum;
 
 class ProductReviewResource extends Resource
@@ -32,11 +33,24 @@ class ProductReviewResource extends Resource
 
     protected static ?int $navigationSort = 2;
 
+    public const string NAV_BADGE_CACHE_KEY = 'filament:nav_badge:product_reviews:pending';
+
+    private const int NAV_BADGE_TTL_SECONDS = 120;
+
     public static function getNavigationBadge(): ?string
     {
-        $pending = ProductReview::query()->where('state', ReviewState::Pending)->count();
+        $pending = (int) Cache::remember(
+            self::NAV_BADGE_CACHE_KEY,
+            self::NAV_BADGE_TTL_SECONDS,
+            static fn (): int => ProductReview::query()->where('state', ReviewState::Pending)->count(),
+        );
 
         return $pending > 0 ? (string) $pending : null;
+    }
+
+    public static function clearNavigationBadgeCache(): void
+    {
+        Cache::forget(self::NAV_BADGE_CACHE_KEY);
     }
 
     public static function getNavigationBadgeColor(): ?string

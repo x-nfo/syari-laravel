@@ -30,11 +30,16 @@ class ProductsTable
     public static function configure(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(static fn (Builder $query): Builder => $query->with('variants'))
+            ->modifyQueryUsing(static fn (Builder $query): Builder => $query->with([
+                'imageAsset:id,disk,source_path',
+                'featuredAsset:id,disk,source_path',
+                'variants:id,product_id,track_inventory,stock_on_hand,low_stock_threshold',
+            ]))
             ->columns([
                 ImageColumn::make('thumbnail')
                     ->label('Foto')
                     ->state(fn (Product $record): ?string => $record->primaryImageUrl())
+                    ->checkFileExistence(false)
                     ->square(),
                 TextColumn::make('name_en')
                     ->label('Nama Produk')
@@ -46,7 +51,7 @@ class ProductsTable
                     ->toggleable(),
                 TextColumn::make('variants_count')
                     ->label('Varian')
-                    ->counts('variants')
+                    ->state(static fn (Product $record): int => $record->variants->count())
                     ->badge(),
                 TextColumn::make('stock_status')
                     ->label('Total Stok')

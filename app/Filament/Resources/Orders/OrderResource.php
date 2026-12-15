@@ -14,6 +14,7 @@ use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Cache;
 use UnitEnum;
 
 class OrderResource extends Resource
@@ -43,13 +44,26 @@ class OrderResource extends Resource
         return false;
     }
 
+    public const string NAV_BADGE_CACHE_KEY = 'filament:nav_badge:orders:payment_submitted';
+
+    private const int NAV_BADGE_TTL_SECONDS = 120;
+
     public static function getNavigationBadge(): ?string
     {
-        $pendingCount = Order::query()
-            ->where('state', OrderState::PaymentSubmitted)
-            ->count();
+        $pendingCount = (int) Cache::remember(
+            self::NAV_BADGE_CACHE_KEY,
+            self::NAV_BADGE_TTL_SECONDS,
+            static fn (): int => Order::query()
+                ->where('state', OrderState::PaymentSubmitted)
+                ->count(),
+        );
 
         return $pendingCount > 0 ? (string) $pendingCount : null;
+    }
+
+    public static function clearNavigationBadgeCache(): void
+    {
+        Cache::forget(self::NAV_BADGE_CACHE_KEY);
     }
 
     public static function getNavigationBadgeColor(): ?string
