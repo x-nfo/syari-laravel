@@ -63,7 +63,7 @@ class EditProduct extends EditRecord
             $state['simple_original_stock'] = $first !== null ? $first->stock_on_hand : 0;
             $state['simple_track_inventory'] = $first !== null ? $first->track_inventory : true;
             $state['simple_low_stock_threshold'] = $first !== null ? $first->low_stock_threshold : 5;
-            $state['bulk_stock'] = 0;
+            $state['bulk_stock'] = null;
 
             if (is_array($state['variant_rows'] ?? null)) {
                 $state['variant_rows'] = array_map(

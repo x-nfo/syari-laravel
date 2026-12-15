@@ -318,15 +318,19 @@ class ProductForm
                                                             $options = is_array($get('variant_options')) ? $get('variant_options') : [];
                                                             /** @var array<int|string, array<string, mixed>> $existing */
                                                             $existing = is_array($get('variant_rows')) ? $get('variant_rows') : [];
+                                                            $rawPrice = $get('bulk_price');
+                                                            $rawStock = $get('bulk_stock');
                                                             $rawCompare = $get('bulk_compare_at_price');
+                                                            $defaultPrice = is_numeric($rawPrice) ? max(0, (int) $rawPrice) : 0;
+                                                            $defaultStock = is_numeric($rawStock) ? max(0, (int) $rawStock) : 10;
                                                             $defaultCompare = is_numeric($rawCompare) && (int) $rawCompare > 0 ? (int) $rawCompare : null;
 
                                                             $rows = app(ProductVariantSyncService::class)->buildMatrixRows(
                                                                 (string) ($get('slug') ?: $get('name.en') ?: 'product'),
                                                                 $options,
                                                                 $existing,
-                                                                (int) ($get('bulk_price') ?? 0),
-                                                                (int) ($get('bulk_stock') ?? 10),
+                                                                $defaultPrice,
+                                                                $defaultStock,
                                                                 $defaultCompare,
                                                             );
 
@@ -341,6 +345,7 @@ class ProductForm
                                             ]),
 
                                         Section::make('Terapkan Harga & Stok ke Semua Varian')
+                                            ->description('Hanya field yang diisi yang akan diperbarui; field yang dikosongkan tidak mengubah nilai varian.')
                                             ->compact()
                                             ->schema([
                                                 Grid::make(['default' => 1, 'md' => 4])
@@ -349,18 +354,22 @@ class ProductForm
                                                             ->label('Harga Massal (IDR)')
                                                             ->prefix('Rp')
                                                             ->numeric()
-                                                            ->default(0)
+                                                            ->minValue(0)
+                                                            ->placeholder('Kosong = tidak diubah')
                                                             ->dehydrated(false),
                                                         TextInput::make('bulk_compare_at_price')
                                                             ->label('Harga Coret Massal (Opsional)')
                                                             ->prefix('Rp')
                                                             ->numeric()
                                                             ->minValue(0)
+                                                            ->placeholder('Kosong = tidak diubah')
+                                                            ->helperText('Isi 0 untuk menghapus harga coret.')
                                                             ->dehydrated(false),
                                                         TextInput::make('bulk_stock')
                                                             ->label('Stok Massal')
                                                             ->numeric()
-                                                            ->default(10)
+                                                            ->minValue(0)
+                                                            ->placeholder('Kosong = tidak diubah')
                                                             ->dehydrated(false),
                                                         Actions::make([
                                                             Action::make('applyBulk')
@@ -371,24 +380,65 @@ class ProductForm
                                                                 ->action(function (Get $get, Set $set): void {
                                                                     /** @var array<int|string, array<string, mixed>> $rows */
                                                                     $rows = is_array($get('variant_rows')) ? $get('variant_rows') : [];
-                                                                    $price = (int) ($get('bulk_price') ?? 0);
-                                                                    $rawCompare = $get('bulk_compare_at_price');
-                                                                    $compareAtPrice = is_numeric($rawCompare) && (int) $rawCompare > 0 ? (int) $rawCompare : null;
-                                                                    $stock = (int) ($get('bulk_stock') ?? 10);
 
-                                                                    $updated = array_map(static fn (array $row): array => [
-                                                                        ...$row,
-                                                                        'price' => $price,
-                                                                        'compare_at_price' => $compareAtPrice,
-                                                                        'stock_on_hand' => $stock,
-                                                                    ], $rows);
+                                                                    $result = app(ProductVariantSyncService::class)->applyBulkValues(
+                                                                        $rows,
+                                                                        $get('bulk_price'),
+                                                                        $get('bulk_compare_at_price'),
+                                                                        $get('bulk_stock'),
+                                                                    );
 
-                                                                    $set('variant_rows', $updated);
+                                                                    if ($result['applied_fields'] === []) {
+                                                                        Notification::make()
+                                                                            ->title('Isi minimal satu field (Harga, Harga Coret, atau Stok) untuk diterapkan')
+                                                                            ->warning()
+                                                                            ->send();
+
+                                                                        return;
+                                                                    }
+
+                                                                    foreach ($result['rows'] as $key => $row) {
+                                                                        foreach ($result['applied_fields'] as $field) {
+                                                                            $set("variant_rows.{$key}.{$field}", $row[$field] ?? null);
+                                                                        }
+                                                                    }
+
+                                                                    $set('bulk_price', null);
+                                                                    $set('bulk_compare_at_price', null);
+                                                                    $set('bulk_stock', null);
+
+                                                                    $skippedCompareCount = 0;
+                                                                    if (in_array('compare_at_price', $result['applied_fields'], true)) {
+                                                                        foreach ($result['rows'] as $row) {
+                                                                            $rowCompare = $row['compare_at_price'] ?? null;
+                                                                            $rowPrice = (int) ($row['price'] ?? 0);
+                                                                            if (is_numeric($rowCompare) && (int) $rowCompare > 0 && (int) $rowCompare <= $rowPrice) {
+                                                                                $skippedCompareCount++;
+                                                                            }
+                                                                        }
+                                                                    }
+
+                                                                    $fieldLabels = [
+                                                                        'price' => 'Harga',
+                                                                        'compare_at_price' => 'Harga Coret',
+                                                                        'stock_on_hand' => 'Stok',
+                                                                    ];
+                                                                    $appliedText = implode(', ', array_map(
+                                                                        static fn (string $field): string => $fieldLabels[$field] ?? $field,
+                                                                        $result['applied_fields'],
+                                                                    ));
 
                                                                     Notification::make()
-                                                                        ->title('Harga & stok massal diterapkan ke '.count($updated).' varian')
+                                                                        ->title($appliedText.' diterapkan ke '.count($result['rows']).' varian')
                                                                         ->success()
                                                                         ->send();
+
+                                                                    if ($skippedCompareCount > 0) {
+                                                                        Notification::make()
+                                                                            ->title($skippedCompareCount.' varian memiliki harga jual >= harga coret sehingga harga coret akan diabaikan saat disimpan')
+                                                                            ->warning()
+                                                                            ->send();
+                                                                    }
                                                                 }),
                                                         ])->fullWidth()->extraAttributes(['class' => 'flex items-end md:self-end']),
                                                     ]),

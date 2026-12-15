@@ -103,6 +103,76 @@ class ProductVariantSyncService
     }
 
     /**
+     * Apply non-empty bulk price, compare-at price, and/or stock to existing matrix rows.
+     * Blank fields leave existing per-variant values untouched; compare-at price 0 clears it.
+     *
+     * @param  array<int|string, array<string, mixed>>  $rows
+     * @return array{rows: array<int|string, array<string, mixed>>, applied_fields: list<string>}
+     */
+    public function applyBulkValues(
+        array $rows,
+        mixed $rawPrice,
+        mixed $rawCompareAtPrice,
+        mixed $rawStock,
+    ): array {
+        $price = $this->parseBulkNonNegativeInt($rawPrice);
+        $compareInput = $this->parseBulkNonNegativeInt($rawCompareAtPrice);
+        $stock = $this->parseBulkNonNegativeInt($rawStock);
+
+        $appliedFields = [];
+        if ($price !== null) {
+            $appliedFields[] = 'price';
+        }
+        if ($compareInput !== null) {
+            $appliedFields[] = 'compare_at_price';
+        }
+        if ($stock !== null) {
+            $appliedFields[] = 'stock_on_hand';
+        }
+
+        if ($appliedFields === [] || $rows === []) {
+            return [
+                'rows' => $rows,
+                'applied_fields' => $appliedFields,
+            ];
+        }
+
+        $updated = array_map(static function (array $row) use ($price, $compareInput, $stock): array {
+            if ($price !== null) {
+                $row['price'] = $price;
+            }
+
+            if ($compareInput !== null) {
+                $row['compare_at_price'] = $compareInput > 0 ? $compareInput : null;
+            }
+
+            if ($stock !== null) {
+                $row['stock_on_hand'] = $stock;
+            }
+
+            return $row;
+        }, $rows);
+
+        return [
+            'rows' => $updated,
+            'applied_fields' => $appliedFields,
+        ];
+    }
+
+    private function parseBulkNonNegativeInt(mixed $value): ?int
+    {
+        if (is_string($value)) {
+            $value = trim($value);
+        }
+
+        if ($value === null || $value === '' || ! is_numeric($value)) {
+            return null;
+        }
+
+        return max(0, (int) $value);
+    }
+
+    /**
      * Hydrate Shopify/Shopee-style form state from an existing Product model.
      *
      * @return array<string, mixed>
@@ -186,9 +256,9 @@ class ProductVariantSyncService
             'simple_track_inventory' => $firstVariant !== null ? $firstVariant->track_inventory : true,
             'simple_low_stock_threshold' => $firstVariant !== null ? $firstVariant->low_stock_threshold : 5,
             'simple_sku' => $firstVariant !== null ? $firstVariant->sku : strtoupper(Str::slug($product->slug)).'-DEF',
-            'bulk_price' => $firstVariant !== null ? $firstVariant->price : 0,
-            'bulk_compare_at_price' => $firstVariant?->compare_at_price,
-            'bulk_stock' => $firstVariant !== null ? $firstVariant->stock_on_hand : 10,
+            'bulk_price' => null,
+            'bulk_compare_at_price' => null,
+            'bulk_stock' => null,
             'variant_options' => $variantOptions,
             'variant_rows' => $variantRows,
         ];
@@ -316,17 +386,26 @@ class ProductVariantSyncService
             $rows = is_array($state['variant_rows'] ?? null) ? array_values($state['variant_rows']) : [];
 
             if ($rows === [] && $optionInputs !== []) {
-                $rawBulkCompare = $state['bulk_compare_at_price'] ?? null;
-                $bulkCompare = is_numeric($rawBulkCompare) && (int) $rawBulkCompare > 0 ? (int) $rawBulkCompare : null;
+                $bulkPrice = $this->parseBulkNonNegativeInt($state['bulk_price'] ?? null) ?? 0;
+                $bulkStock = $this->parseBulkNonNegativeInt($state['bulk_stock'] ?? null) ?? 10;
+                $rawBulkCompare = $this->parseBulkNonNegativeInt($state['bulk_compare_at_price'] ?? null);
+                $bulkCompare = $rawBulkCompare !== null && $rawBulkCompare > 0 ? $rawBulkCompare : null;
 
                 $rows = $this->buildMatrixRows(
                     $product->slug,
                     $optionInputs,
                     [],
-                    (int) ($state['bulk_price'] ?? 0),
-                    (int) ($state['bulk_stock'] ?? 10),
+                    $bulkPrice,
+                    $bulkStock,
                     $bulkCompare,
                 );
+            } elseif ($rows !== []) {
+                $rows = $this->applyBulkValues(
+                    $rows,
+                    $state['bulk_price'] ?? null,
+                    $state['bulk_compare_at_price'] ?? null,
+                    $state['bulk_stock'] ?? null,
+                )['rows'];
             }
 
             $normalizedGroups = $this->normalizeOptionGroups($optionInputs);
