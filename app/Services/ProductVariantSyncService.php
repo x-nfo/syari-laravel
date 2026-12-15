@@ -192,7 +192,7 @@ class ProductVariantSyncService
                 'name' => (string) ($group->getTranslation('name', 'en') ?: $group->getTranslation('name', 'id')),
                 'display_type' => $displayType,
                 'color_swatch_ids' => $isColorMode
-                    ? $group->values->pluck('color_swatch_id')->filter()->map(static fn ($id): int => (int) $id)->values()->all()
+                    ? $group->values->pluck('color_swatch_id')->filter()->map(static fn ($id): int => (int) $id)->unique()->values()->all()
                     : [],
                 'values' => $group->values->map(
                     static fn (OptionValue $v): string => (string) ($v->getTranslation('name', 'en') ?: $v->getTranslation('name', 'id')),
@@ -671,7 +671,7 @@ class ProductVariantSyncService
             $valueItems = [];
             $isColorMode = in_array($displayType, ['color_swatch', 'variant_image'], true);
             $swatchIds = is_array($group['color_swatch_ids'] ?? null)
-                ? array_values(array_filter(array_map('intval', $group['color_swatch_ids'])))
+                ? array_values(array_unique(array_filter(array_map('intval', $group['color_swatch_ids']))))
                 : [];
 
             if ($isColorMode && $swatchIds !== []) {
