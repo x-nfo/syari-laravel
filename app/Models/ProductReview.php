@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\ReviewState;
+use App\Filament\Resources\ProductReviews\ProductReviewResource;
 use App\Models\Concerns\Auditable;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -39,6 +40,19 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class ProductReview extends Model
 {
     use Auditable;
+
+    protected static function booted(): void
+    {
+        static::saved(static function (self $review): void {
+            if ($review->wasRecentlyCreated || $review->wasChanged('state')) {
+                ProductReviewResource::clearNavigationBadgeCache();
+            }
+        });
+
+        static::deleted(static function (): void {
+            ProductReviewResource::clearNavigationBadgeCache();
+        });
+    }
 
     /**
      * @return BelongsTo<Product, $this>

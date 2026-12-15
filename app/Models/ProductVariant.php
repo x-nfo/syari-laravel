@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Filament\Resources\Inventory\InventoryResource;
 use App\Models\Concerns\Auditable;
 use App\Support\MediaHelper;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -53,6 +54,23 @@ use Spatie\Translatable\HasTranslations;
 class ProductVariant extends Model
 {
     use Auditable, HasTranslations, SoftDeletes;
+
+    protected static function booted(): void
+    {
+        static::saved(static function (self $variant): void {
+            if ($variant->wasRecentlyCreated || $variant->wasChanged(['track_inventory', 'is_enabled', 'stock_on_hand', 'low_stock_threshold'])) {
+                InventoryResource::clearNavigationBadgeCache();
+            }
+        });
+
+        static::deleted(static function (): void {
+            InventoryResource::clearNavigationBadgeCache();
+        });
+
+        static::restored(static function (): void {
+            InventoryResource::clearNavigationBadgeCache();
+        });
+    }
 
     /** @var array<int, string> */
     public array $translatable = ['name'];

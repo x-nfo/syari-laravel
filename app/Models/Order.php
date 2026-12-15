@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\OrderState;
+use App\Filament\Resources\Orders\OrderResource;
 use App\Models\Concerns\Auditable;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
@@ -111,6 +112,19 @@ use Illuminate\Support\Facades\URL;
 class Order extends Model
 {
     use Auditable;
+
+    protected static function booted(): void
+    {
+        static::saved(static function (self $order): void {
+            if ($order->wasRecentlyCreated || $order->wasChanged('state')) {
+                OrderResource::clearNavigationBadgeCache();
+            }
+        });
+
+        static::deleted(static function (): void {
+            OrderResource::clearNavigationBadgeCache();
+        });
+    }
 
     /** @var array<int, string> */
     protected $recordEvents = ['created', 'updated'];
