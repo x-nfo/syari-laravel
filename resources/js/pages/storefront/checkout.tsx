@@ -1,8 +1,15 @@
 import { Head, router, useForm, usePage } from '@inertiajs/react';
 import { AlertCircle, Check, Tag, Truck, X } from 'lucide-react';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+    useEffect,
+    useRef,
+    useState,
+    type FormEvent,
+    type RefObject,
+} from 'react';
 import { toast } from 'sonner';
 import GoogleAuthButton from '@/components/google-auth-button';
+import InputError from '@/components/input-error';
 import {
     ShippingStatusAlert,
     type ShippingQuoteStatus,
@@ -52,6 +59,16 @@ interface SavedAddress {
     rajaongkir_destination_id: string | null;
     is_default_shipping: boolean;
     needs_region: boolean;
+}
+
+function stripInvisibleChars(value: string): string {
+    return value
+        .replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '')
+        .replace(/[\u00A0\u202F]/g, ' ');
+}
+
+function sanitizeInputText(value: string): string {
+    return stripInvisibleChars(value).trim();
 }
 
 function regionLabel(address: SavedAddress | null): string {
@@ -130,9 +147,17 @@ export default function CheckoutPage({
     const costDebounceRef = useRef<number | null>(null);
     const destAbortRef = useRef<AbortController | null>(null);
     const costAbortRef = useRef<AbortController | null>(null);
+    const contactSectionRef = useRef<HTMLElement | null>(null);
     const shippingSectionRef = useRef<HTMLElement | null>(null);
     const destInputRef = useRef<HTMLInputElement | null>(null);
     const firstShippingOptionRef = useRef<HTMLInputElement | null>(null);
+    const customerNameRef = useRef<HTMLInputElement | null>(null);
+    const customerEmailRef = useRef<HTMLInputElement | null>(null);
+    const customerPhoneRef = useRef<HTMLInputElement | null>(null);
+    const postalCodeRef = useRef<HTMLInputElement | null>(null);
+    const streetLine1Ref = useRef<HTMLInputElement | null>(null);
+    const cityRef = useRef<HTMLInputElement | null>(null);
+    const provinceRef = useRef<HTMLInputElement | null>(null);
     const prevWeightRef = useRef<number>(summary.total_weight);
     const idempotencyKeyRef = useRef<string>('');
     if (idempotencyKeyRef.current === '') {
@@ -238,6 +263,15 @@ export default function CheckoutPage({
         setSelectedAddressId(address?.id ?? null);
         setDestQuery(regionLabel(address));
         resetShippingSelection(true);
+        form.clearErrors(
+            'address_id',
+            'customer_name',
+            'customer_phone',
+            'street_line1',
+            'city',
+            'province',
+            'postal_code',
+        );
         form.setData((prev) => ({
             ...prev,
             address_id: address?.id ?? null,
@@ -265,6 +299,7 @@ export default function CheckoutPage({
         value: string,
     ) {
         setSelectedAddressId(null);
+        form.clearErrors(key, 'address_id');
         form.setData((prev) => ({ ...prev, [key]: value, address_id: null }));
     }
 
@@ -384,6 +419,20 @@ export default function CheckoutPage({
         setDestError(null);
         setDestQuery(dest.label);
         resetShippingSelection();
+        const nextCity = formatDestinationCity(dest) || form.data.city;
+        const nextProvince = dest.province_name || form.data.province;
+        const nextPostalCode = dest.zip_code || form.data.postal_code;
+        const clearedFields: Array<'city' | 'province' | 'postal_code'> = [];
+        if (sanitizeInputText(nextCity) !== '') clearedFields.push('city');
+        if (sanitizeInputText(nextProvince) !== '') {
+            clearedFields.push('province');
+        }
+        if (sanitizeInputText(nextPostalCode) !== '') {
+            clearedFields.push('postal_code');
+        }
+        if (clearedFields.length > 0) {
+            form.clearErrors(...clearedFields);
+        }
         form.setData((prev) => ({
             ...prev,
             rajaongkir_destination_id: String(dest.id),
@@ -596,8 +645,171 @@ export default function CheckoutPage({
         return null;
     }
 
+    type BuyerFieldKey =
+        | 'customer_name'
+        | 'customer_email'
+        | 'customer_phone'
+        | 'postal_code'
+        | 'street_line1'
+        | 'city'
+        | 'province';
+
+    const buyerFieldRefs: Record<
+        BuyerFieldKey,
+        RefObject<HTMLInputElement | null>
+    > = {
+        customer_name: customerNameRef,
+        customer_email: customerEmailRef,
+        customer_phone: customerPhoneRef,
+        postal_code: postalCodeRef,
+        street_line1: streetLine1Ref,
+        city: cityRef,
+        province: provinceRef,
+    };
+
+    function focusBuyerField(field: BuyerFieldKey) {
+        const el = buyerFieldRefs[field].current;
+        if (!el) return;
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        window.setTimeout(() => {
+            el.focus({ preventScroll: true });
+        }, 150);
+    }
+
+    function validateBuyerFields(): BuyerFieldKey | null {
+        const requiredFields: Array<{
+            key: Exclude<BuyerFieldKey, 'province'>;
+            min: number;
+            idMsg: string;
+            enMsg: string;
+            idMinMsg: string;
+            enMinMsg: string;
+        }> = [
+            {
+                key: 'customer_name',
+                min: 2,
+                idMsg: 'Nama lengkap wajib diisi.',
+                enMsg: 'Full name is required.',
+                idMinMsg: 'Nama lengkap minimal 2 karakter.',
+                enMinMsg: 'Full name must be at least 2 characters.',
+            },
+            {
+                key: 'customer_email',
+                min: 1,
+                idMsg: 'Email wajib diisi.',
+                enMsg: 'Email address is required.',
+                idMinMsg: 'Email wajib diisi.',
+                enMinMsg: 'Email address is required.',
+            },
+            {
+                key: 'customer_phone',
+                min: 6,
+                idMsg: 'Nomor WhatsApp / HP wajib diisi.',
+                enMsg: 'WhatsApp / phone number is required.',
+                idMinMsg: 'Nomor WhatsApp / HP minimal 6 karakter.',
+                enMinMsg:
+                    'WhatsApp / phone number must be at least 6 characters.',
+            },
+            {
+                key: 'postal_code',
+                min: 3,
+                idMsg: 'Kode pos wajib diisi.',
+                enMsg: 'Postal code is required.',
+                idMinMsg: 'Kode pos minimal 3 karakter.',
+                enMinMsg: 'Postal code must be at least 3 characters.',
+            },
+            {
+                key: 'street_line1',
+                min: 5,
+                idMsg: 'Alamat lengkap wajib diisi.',
+                enMsg: 'Street address is required.',
+                idMinMsg: 'Alamat lengkap minimal 5 karakter.',
+                enMinMsg: 'Street address must be at least 5 characters.',
+            },
+            {
+                key: 'city',
+                min: 2,
+                idMsg: 'Kota / kabupaten wajib diisi.',
+                enMsg: 'City / regency is required.',
+                idMinMsg: 'Kota / kabupaten minimal 2 karakter.',
+                enMinMsg: 'City / regency must be at least 2 characters.',
+            },
+        ];
+
+        const nextErrors: Partial<Record<BuyerFieldKey, string>> = {};
+        let firstInvalid: BuyerFieldKey | null = null;
+
+        for (const field of requiredFields) {
+            const trimmed = sanitizeInputText(form.data[field.key]);
+            if (trimmed === '') {
+                nextErrors[field.key] =
+                    locale === 'en' ? field.enMsg : field.idMsg;
+                if (firstInvalid === null) {
+                    firstInvalid = field.key;
+                }
+            } else if (trimmed.length < field.min) {
+                nextErrors[field.key] =
+                    locale === 'en' ? field.enMinMsg : field.idMinMsg;
+                if (firstInvalid === null) {
+                    firstInvalid = field.key;
+                }
+            }
+        }
+
+        const sanitizedEmail = sanitizeInputText(form.data.customer_email);
+        if (
+            !nextErrors.customer_email &&
+            !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(sanitizedEmail)
+        ) {
+            nextErrors.customer_email =
+                locale === 'en'
+                    ? 'Please enter a valid email address.'
+                    : 'Format email tidak valid.';
+            if (firstInvalid === null) {
+                firstInvalid = 'customer_email';
+            }
+        }
+
+        const sanitizedPhone = sanitizeInputText(form.data.customer_phone);
+        if (
+            !nextErrors.customer_phone &&
+            !/^(?=(?:\D*\d){6,})[0-9+\-\s().]+$/.test(sanitizedPhone)
+        ) {
+            nextErrors.customer_phone =
+                locale === 'en'
+                    ? 'WhatsApp / phone number must contain at least 6 digits and only digits, spaces, +, -, ., or parentheses.'
+                    : 'Nomor WhatsApp / HP harus memuat minimal 6 angka dan hanya boleh berisi angka, spasi, tanda +, -, titik, atau kurung.';
+            if (firstInvalid === null) {
+                firstInvalid = 'customer_phone';
+            }
+        }
+
+        form.clearErrors(
+            'customer_name',
+            'customer_email',
+            'customer_phone',
+            'postal_code',
+            'street_line1',
+            'city',
+            'province',
+        );
+
+        if (firstInvalid !== null) {
+            form.setError(nextErrors);
+            return firstInvalid;
+        }
+
+        return null;
+    }
+
     function submitCheckout(e: FormEvent) {
         e.preventDefault();
+        const firstInvalidBuyerField = validateBuyerFields();
+        if (firstInvalidBuyerField !== null) {
+            focusBuyerField(firstInvalidBuyerField);
+            return;
+        }
+
         const errorMessage = validateShippingSelection();
         if (errorMessage !== null) {
             form.setError('shipping_courier', errorMessage);
@@ -625,7 +837,46 @@ export default function CheckoutPage({
             'shipping_courier',
             'shipping_service',
         );
-        form.post(`/${locale}/checkout`);
+        form.post(`/${locale}/checkout`, {
+            preserveScroll: true,
+            onError: (errors) => {
+                const orderedBuyerKeys: BuyerFieldKey[] = [
+                    'customer_name',
+                    'customer_email',
+                    'customer_phone',
+                    'postal_code',
+                    'street_line1',
+                    'city',
+                    'province',
+                ];
+                const firstServerError = orderedBuyerKeys.find((key) =>
+                    Boolean(errors[key]),
+                );
+                if (firstServerError) {
+                    focusBuyerField(firstServerError);
+                    return;
+                }
+
+                if (errors.address_id) {
+                    contactSectionRef.current?.scrollIntoView({
+                        behavior: 'smooth',
+                        block: 'center',
+                    });
+                    return;
+                }
+
+                if (
+                    errors.rajaongkir_destination_id ||
+                    errors.shipping_courier ||
+                    errors.shipping_service
+                ) {
+                    shippingSectionRef.current?.scrollIntoView({
+                        behavior: 'smooth',
+                        block: 'center',
+                    });
+                }
+            },
+        });
     }
 
     const activeShippingError =
@@ -702,11 +953,15 @@ export default function CheckoutPage({
                 </h1>
 
                 <form
+                    noValidate
                     onSubmit={submitCheckout}
                     className="mt-8 grid gap-10 lg:grid-cols-3"
                 >
                     <div className="space-y-6 lg:col-span-2">
-                        <section className="rounded-lg border border-karima-base p-6">
+                        <section
+                            ref={contactSectionRef}
+                            className="rounded-lg border border-karima-base p-6"
+                        >
                             <h2 className="font-serif text-xl text-karima-brand">
                                 {locale === 'en'
                                     ? 'Contact & Shipping Address'
@@ -806,112 +1061,322 @@ export default function CheckoutPage({
                                     </button>
                                 </div>
                             )}
+                            <InputError
+                                id="checkout-address_id-error"
+                                role="alert"
+                                message={form.errors.address_id}
+                                className="mt-3 text-xs"
+                            />
                             <div className="mt-4 grid gap-4 md:grid-cols-2">
-                                <input
-                                    required
-                                    placeholder={
-                                        locale === 'en'
-                                            ? 'Full Name'
-                                            : 'Nama Lengkap'
-                                    }
-                                    value={form.data.customer_name}
-                                    onChange={(e) =>
-                                        form.setData(
-                                            'customer_name',
-                                            e.target.value,
-                                        )
-                                    }
-                                    className="rounded border border-karima-accent/30 px-3 py-2.5 text-sm"
-                                />
-                                <input
-                                    required
-                                    type="email"
-                                    placeholder="Email"
-                                    value={form.data.customer_email}
-                                    onChange={(e) =>
-                                        form.setData(
-                                            'customer_email',
-                                            e.target.value,
-                                        )
-                                    }
-                                    className="rounded border border-karima-accent/30 px-3 py-2.5 text-sm"
-                                />
-                                <input
-                                    required
-                                    placeholder={
-                                        locale === 'en'
-                                            ? 'WhatsApp / Phone'
-                                            : 'No. WhatsApp / HP'
-                                    }
-                                    value={form.data.customer_phone}
-                                    onChange={(e) =>
-                                        form.setData(
-                                            'customer_phone',
-                                            e.target.value,
-                                        )
-                                    }
-                                    className="rounded border border-karima-accent/30 px-3 py-2.5 text-sm"
-                                />
-                                <input
-                                    required
-                                    placeholder={
-                                        locale === 'en'
-                                            ? 'Postal Code'
-                                            : 'Kode Pos'
-                                    }
-                                    value={form.data.postal_code}
-                                    onChange={(e) =>
-                                        editAddressField(
-                                            'postal_code',
-                                            e.target.value,
-                                        )
-                                    }
-                                    className="rounded border border-karima-accent/30 px-3 py-2.5 text-sm"
-                                />
-                                <input
-                                    required
-                                    placeholder={
-                                        locale === 'en'
-                                            ? 'Street Address'
-                                            : 'Alamat Lengkap (Jalan, No. Rumah)'
-                                    }
-                                    value={form.data.street_line1}
-                                    onChange={(e) =>
-                                        editAddressField(
-                                            'street_line1',
-                                            e.target.value,
-                                        )
-                                    }
-                                    className="rounded border border-karima-accent/30 px-3 py-2.5 text-sm md:col-span-2"
-                                />
-                                <input
-                                    required
-                                    placeholder={
-                                        locale === 'en'
-                                            ? 'City'
-                                            : 'Kota / Kabupaten'
-                                    }
-                                    value={form.data.city}
-                                    onChange={(e) =>
-                                        editAddressField('city', e.target.value)
-                                    }
-                                    className="rounded border border-karima-accent/30 px-3 py-2.5 text-sm"
-                                />
-                                <input
-                                    placeholder={
-                                        locale === 'en'
-                                            ? 'Province'
-                                            : 'Provinsi'
-                                    }
-                                    value={form.data.province}
-                                    onChange={(e) =>
-                                        editAddressField(
-                                            'province',
-                                            e.target.value,
-                                        )
-                                    }
-                                    className="rounded border border-karima-accent/30 px-3 py-2.5 text-sm"
-                                />
+                                <div>
+                                    <input
+                                        ref={customerNameRef}
+                                        id="checkout-customer_name"
+                                        maxLength={120}
+                                        aria-required="true"
+                                        aria-label={
+                                            locale === 'en'
+                                                ? 'Full Name'
+                                                : 'Nama Lengkap'
+                                        }
+                                        aria-invalid={Boolean(
+                                            form.errors.customer_name,
+                                        )}
+                                        aria-describedby={
+                                            form.errors.customer_name
+                                                ? 'checkout-customer_name-error'
+                                                : undefined
+                                        }
+                                        placeholder={
+                                            locale === 'en'
+                                                ? 'Full Name'
+                                                : 'Nama Lengkap'
+                                        }
+                                        value={form.data.customer_name}
+                                        onChange={(e) => {
+                                            form.clearErrors('customer_name');
+                                            form.setData(
+                                                'customer_name',
+                                                e.target.value,
+                                            );
+                                        }}
+                                        className={`w-full rounded border px-3 py-2.5 text-sm ${
+                                            form.errors.customer_name
+                                                ? 'border-rose-500 focus:border-rose-500 focus:outline-none'
+                                                : 'border-karima-accent/30'
+                                        }`}
+                                    />
+                                    <InputError
+                                        id="checkout-customer_name-error"
+                                        role="alert"
+                                        message={form.errors.customer_name}
+                                        className="mt-1 text-xs"
+                                    />
+                                </div>
+                                <div>
+                                    <input
+                                        ref={customerEmailRef}
+                                        id="checkout-customer_email"
+                                        maxLength={150}
+                                        aria-required="true"
+                                        aria-label="Email"
+                                        type="email"
+                                        readOnly={Boolean(auth.user)}
+                                        aria-invalid={Boolean(
+                                            form.errors.customer_email,
+                                        )}
+                                        aria-describedby={
+                                            form.errors.customer_email
+                                                ? 'checkout-customer_email-error'
+                                                : undefined
+                                        }
+                                        placeholder="Email"
+                                        value={form.data.customer_email}
+                                        onChange={(e) => {
+                                            if (auth.user) return;
+                                            form.clearErrors('customer_email');
+                                            form.setData(
+                                                'customer_email',
+                                                e.target.value,
+                                            );
+                                        }}
+                                        className={`w-full rounded border px-3 py-2.5 text-sm ${
+                                            auth.user
+                                                ? 'cursor-not-allowed bg-karima-base/40 text-karima-ink/75'
+                                                : ''
+                                        } ${
+                                            form.errors.customer_email
+                                                ? 'border-rose-500 focus:border-rose-500 focus:outline-none'
+                                                : 'border-karima-accent/30'
+                                        }`}
+                                    />
+                                    <InputError
+                                        id="checkout-customer_email-error"
+                                        role="alert"
+                                        message={form.errors.customer_email}
+                                        className="mt-1 text-xs"
+                                    />
+                                </div>
+                                <div>
+                                    <input
+                                        ref={customerPhoneRef}
+                                        id="checkout-customer_phone"
+                                        maxLength={32}
+                                        aria-required="true"
+                                        aria-label={
+                                            locale === 'en'
+                                                ? 'WhatsApp / Phone'
+                                                : 'No. WhatsApp / HP'
+                                        }
+                                        aria-invalid={Boolean(
+                                            form.errors.customer_phone,
+                                        )}
+                                        aria-describedby={
+                                            form.errors.customer_phone
+                                                ? 'checkout-customer_phone-error'
+                                                : undefined
+                                        }
+                                        placeholder={
+                                            locale === 'en'
+                                                ? 'WhatsApp / Phone'
+                                                : 'No. WhatsApp / HP'
+                                        }
+                                        value={form.data.customer_phone}
+                                        onChange={(e) => {
+                                            form.clearErrors('customer_phone');
+                                            form.setData(
+                                                'customer_phone',
+                                                stripInvisibleChars(
+                                                    e.target.value,
+                                                ),
+                                            );
+                                        }}
+                                        className={`w-full rounded border px-3 py-2.5 text-sm ${
+                                            form.errors.customer_phone
+                                                ? 'border-rose-500 focus:border-rose-500 focus:outline-none'
+                                                : 'border-karima-accent/30'
+                                        }`}
+                                    />
+                                    <InputError
+                                        id="checkout-customer_phone-error"
+                                        role="alert"
+                                        message={form.errors.customer_phone}
+                                        className="mt-1 text-xs"
+                                    />
+                                </div>
+                                <div>
+                                    <input
+                                        ref={postalCodeRef}
+                                        id="checkout-postal_code"
+                                        maxLength={20}
+                                        aria-required="true"
+                                        aria-label={
+                                            locale === 'en'
+                                                ? 'Postal Code'
+                                                : 'Kode Pos'
+                                        }
+                                        aria-invalid={Boolean(
+                                            form.errors.postal_code,
+                                        )}
+                                        aria-describedby={
+                                            form.errors.postal_code
+                                                ? 'checkout-postal_code-error'
+                                                : undefined
+                                        }
+                                        placeholder={
+                                            locale === 'en'
+                                                ? 'Postal Code'
+                                                : 'Kode Pos'
+                                        }
+                                        value={form.data.postal_code}
+                                        onChange={(e) =>
+                                            editAddressField(
+                                                'postal_code',
+                                                e.target.value,
+                                            )
+                                        }
+                                        className={`w-full rounded border px-3 py-2.5 text-sm ${
+                                            form.errors.postal_code
+                                                ? 'border-rose-500 focus:border-rose-500 focus:outline-none'
+                                                : 'border-karima-accent/30'
+                                        }`}
+                                    />
+                                    <InputError
+                                        id="checkout-postal_code-error"
+                                        role="alert"
+                                        message={form.errors.postal_code}
+                                        className="mt-1 text-xs"
+                                    />
+                                </div>
+                                <div className="md:col-span-2">
+                                    <input
+                                        ref={streetLine1Ref}
+                                        id="checkout-street_line1"
+                                        maxLength={255}
+                                        aria-required="true"
+                                        aria-label={
+                                            locale === 'en'
+                                                ? 'Street Address'
+                                                : 'Alamat Lengkap'
+                                        }
+                                        aria-invalid={Boolean(
+                                            form.errors.street_line1,
+                                        )}
+                                        aria-describedby={
+                                            form.errors.street_line1
+                                                ? 'checkout-street_line1-error'
+                                                : undefined
+                                        }
+                                        placeholder={
+                                            locale === 'en'
+                                                ? 'Street Address'
+                                                : 'Alamat Lengkap (Jalan, No. Rumah)'
+                                        }
+                                        value={form.data.street_line1}
+                                        onChange={(e) =>
+                                            editAddressField(
+                                                'street_line1',
+                                                e.target.value,
+                                            )
+                                        }
+                                        className={`w-full rounded border px-3 py-2.5 text-sm ${
+                                            form.errors.street_line1
+                                                ? 'border-rose-500 focus:border-rose-500 focus:outline-none'
+                                                : 'border-karima-accent/30'
+                                        }`}
+                                    />
+                                    <InputError
+                                        id="checkout-street_line1-error"
+                                        role="alert"
+                                        message={form.errors.street_line1}
+                                        className="mt-1 text-xs"
+                                    />
+                                </div>
+                                <div>
+                                    <input
+                                        ref={cityRef}
+                                        id="checkout-city"
+                                        maxLength={120}
+                                        aria-required="true"
+                                        aria-label={
+                                            locale === 'en'
+                                                ? 'City'
+                                                : 'Kota / Kabupaten'
+                                        }
+                                        aria-invalid={Boolean(form.errors.city)}
+                                        aria-describedby={
+                                            form.errors.city
+                                                ? 'checkout-city-error'
+                                                : undefined
+                                        }
+                                        placeholder={
+                                            locale === 'en'
+                                                ? 'City'
+                                                : 'Kota / Kabupaten'
+                                        }
+                                        value={form.data.city}
+                                        onChange={(e) =>
+                                            editAddressField(
+                                                'city',
+                                                e.target.value,
+                                            )
+                                        }
+                                        className={`w-full rounded border px-3 py-2.5 text-sm ${
+                                            form.errors.city
+                                                ? 'border-rose-500 focus:border-rose-500 focus:outline-none'
+                                                : 'border-karima-accent/30'
+                                        }`}
+                                    />
+                                    <InputError
+                                        id="checkout-city-error"
+                                        role="alert"
+                                        message={form.errors.city}
+                                        className="mt-1 text-xs"
+                                    />
+                                </div>
+                                <div>
+                                    <input
+                                        ref={provinceRef}
+                                        id="checkout-province"
+                                        maxLength={120}
+                                        aria-label={
+                                            locale === 'en'
+                                                ? 'Province'
+                                                : 'Provinsi'
+                                        }
+                                        aria-invalid={Boolean(
+                                            form.errors.province,
+                                        )}
+                                        aria-describedby={
+                                            form.errors.province
+                                                ? 'checkout-province-error'
+                                                : undefined
+                                        }
+                                        placeholder={
+                                            locale === 'en'
+                                                ? 'Province'
+                                                : 'Provinsi'
+                                        }
+                                        value={form.data.province}
+                                        onChange={(e) =>
+                                            editAddressField(
+                                                'province',
+                                                e.target.value,
+                                            )
+                                        }
+                                        className={`w-full rounded border px-3 py-2.5 text-sm ${
+                                            form.errors.province
+                                                ? 'border-rose-500 focus:border-rose-500 focus:outline-none'
+                                                : 'border-karima-accent/30'
+                                        }`}
+                                    />
+                                    <InputError
+                                        id="checkout-province-error"
+                                        role="alert"
+                                        message={form.errors.province}
+                                        className="mt-1 text-xs"
+                                    />
+                                </div>
                             </div>
                             {auth.user && selectedAddressId === null && (
                                 <label className="mt-4 flex items-center gap-2 text-sm text-karima-ink">

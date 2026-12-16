@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Storefront;
 
 use App\Enums\OrderState;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Storefront\StoreCheckoutRequest;
 use App\Models\Address;
 use App\Models\Order;
 use App\Models\OrderItem;
@@ -20,7 +21,6 @@ use DomainException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
-use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -135,29 +135,9 @@ class CheckoutController extends Controller
         ]);
     }
 
-    public function store(Request $request, string $lang): RedirectResponse
+    public function store(StoreCheckoutRequest $request, string $lang): RedirectResponse
     {
-        $validated = $request->validate([
-            'customer_name' => ['required', 'string', 'max:120'],
-            'customer_email' => ['required', 'email', 'max:150'],
-            'customer_phone' => ['required', 'string', 'max:32'],
-            'street_line1' => ['required', 'string', 'max:255'],
-            'street_line2' => ['nullable', 'string', 'max:255'],
-            'city' => ['required', 'string', 'max:120'],
-            'province' => ['nullable', 'string', 'max:120'],
-            'postal_code' => ['required', 'string', 'max:20'],
-            'rajaongkir_destination_id' => ['required', 'string', 'max:32'],
-            'shipping_courier' => ['required', 'string', 'max:32'],
-            'shipping_service' => ['required', 'string', 'max:64'],
-            'notes' => ['nullable', 'string', 'max:500'],
-            'idempotency_key' => ['nullable', 'string', 'max:64'],
-            'address_id' => [
-                'nullable',
-                'integer',
-                Rule::exists('addresses', 'id')->where('user_id', (int) $request->user()?->id),
-            ],
-            'save_address' => ['nullable', 'boolean'],
-        ]);
+        $validated = $request->validated();
 
         $cart = $this->cartService->resolveForRequest($request);
         $user = $request->user();
