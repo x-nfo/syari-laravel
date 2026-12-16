@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Storefront;
 use App\Enums\OrderState;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Settings\PasswordUpdateRequest;
+use App\Http\Requests\Storefront\StoreCheckoutRequest;
 use App\Models\Address;
 use App\Models\Order;
 use App\Models\WishlistItem;
@@ -50,10 +51,15 @@ class AccountController extends Controller
         $user = $request->user();
         abort_if($user === null, 403);
 
+        if (is_string($request->input('phone'))) {
+            $sanitizedPhone = StoreCheckoutRequest::sanitizeString($request->input('phone'));
+            $request->merge(['phone' => $sanitizedPhone === '' ? null : $sanitizedPhone]);
+        }
+
         $validated = $request->validate([
             'first_name' => ['required', 'string', 'max:255'],
             'last_name' => ['required', 'string', 'max:255'],
-            'phone' => ['nullable', 'string', 'max:32'],
+            'phone' => ['nullable', 'string', 'min:6', 'max:32', 'regex:'.StoreCheckoutRequest::PHONE_REGEX],
         ]);
 
         $firstName = trim($validated['first_name']);
@@ -200,14 +206,25 @@ class AccountController extends Controller
      */
     private function validateAddress(Request $request, bool $requireDestination = true): array
     {
+        $sanitized = [];
+        foreach (['full_name', 'phone', 'street_line1', 'street_line2', 'city', 'province', 'postal_code', 'rajaongkir_destination_id'] as $field) {
+            if ($request->exists($field) && is_string($request->input($field))) {
+                $clean = StoreCheckoutRequest::sanitizeString($request->input($field));
+                $sanitized[$field] = $clean === '' ? null : $clean;
+            }
+        }
+        if ($sanitized !== []) {
+            $request->merge($sanitized);
+        }
+
         return $request->validate([
-            'full_name' => ['required', 'string', 'max:120'],
-            'phone' => ['nullable', 'string', 'max:32'],
-            'street_line1' => ['required', 'string', 'max:255'],
+            'full_name' => ['required', 'string', 'min:2', 'max:120'],
+            'phone' => ['nullable', 'string', 'min:6', 'max:32', 'regex:'.StoreCheckoutRequest::PHONE_REGEX],
+            'street_line1' => ['required', 'string', 'min:5', 'max:255'],
             'street_line2' => ['nullable', 'string', 'max:255'],
-            'city' => ['required', 'string', 'max:120'],
+            'city' => ['required', 'string', 'min:2', 'max:120'],
             'province' => ['nullable', 'string', 'max:120'],
-            'postal_code' => ['nullable', 'string', 'max:20'],
+            'postal_code' => ['nullable', 'string', 'min:3', 'max:20'],
             'rajaongkir_destination_id' => [$requireDestination ? 'required' : 'nullable', 'string', 'max:32'],
         ]);
     }

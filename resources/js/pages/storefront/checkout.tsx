@@ -1,6 +1,12 @@
 import { Head, router, useForm, usePage } from '@inertiajs/react';
 import { AlertCircle, Check, Tag, Truck, X } from 'lucide-react';
-import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
+import {
+    useEffect,
+    useRef,
+    useState,
+    type FormEvent,
+    type RefObject,
+} from 'react';
 import { toast } from 'sonner';
 import GoogleAuthButton from '@/components/google-auth-button';
 import InputError from '@/components/input-error';
@@ -53,6 +59,16 @@ interface SavedAddress {
     rajaongkir_destination_id: string | null;
     is_default_shipping: boolean;
     needs_region: boolean;
+}
+
+function stripInvisibleChars(value: string): string {
+    return value
+        .replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '')
+        .replace(/[\u00A0\u202F]/g, ' ');
+}
+
+function sanitizeInputText(value: string): string {
+    return stripInvisibleChars(value).trim();
 }
 
 function regionLabel(address: SavedAddress | null): string {
@@ -403,7 +419,20 @@ export default function CheckoutPage({
         setDestError(null);
         setDestQuery(dest.label);
         resetShippingSelection();
-        form.clearErrors('city', 'province', 'postal_code');
+        const nextCity = formatDestinationCity(dest) || form.data.city;
+        const nextProvince = dest.province_name || form.data.province;
+        const nextPostalCode = dest.zip_code || form.data.postal_code;
+        const clearedFields: Array<'city' | 'province' | 'postal_code'> = [];
+        if (sanitizeInputText(nextCity) !== '') clearedFields.push('city');
+        if (sanitizeInputText(nextProvince) !== '') {
+            clearedFields.push('province');
+        }
+        if (sanitizeInputText(nextPostalCode) !== '') {
+            clearedFields.push('postal_code');
+        }
+        if (clearedFields.length > 0) {
+            form.clearErrors(...clearedFields);
+        }
         form.setData((prev) => ({
             ...prev,
             rajaongkir_destination_id: String(dest.id),
@@ -678,7 +707,8 @@ export default function CheckoutPage({
                 idMsg: 'Nomor WhatsApp / HP wajib diisi.',
                 enMsg: 'WhatsApp / phone number is required.',
                 idMinMsg: 'Nomor WhatsApp / HP minimal 6 karakter.',
-                enMinMsg: 'WhatsApp / phone number must be at least 6 characters.',
+                enMinMsg:
+                    'WhatsApp / phone number must be at least 6 characters.',
             },
             {
                 key: 'postal_code',
@@ -710,7 +740,7 @@ export default function CheckoutPage({
         let firstInvalid: BuyerFieldKey | null = null;
 
         for (const field of requiredFields) {
-            const trimmed = form.data[field.key].trim();
+            const trimmed = sanitizeInputText(form.data[field.key]);
             if (trimmed === '') {
                 nextErrors[field.key] =
                     locale === 'en' ? field.enMsg : field.idMsg;
@@ -726,9 +756,10 @@ export default function CheckoutPage({
             }
         }
 
+        const sanitizedEmail = sanitizeInputText(form.data.customer_email);
         if (
             !nextErrors.customer_email &&
-            !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.data.customer_email.trim())
+            !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(sanitizedEmail)
         ) {
             nextErrors.customer_email =
                 locale === 'en'
@@ -739,11 +770,10 @@ export default function CheckoutPage({
             }
         }
 
+        const sanitizedPhone = sanitizeInputText(form.data.customer_phone);
         if (
             !nextErrors.customer_phone &&
-            !/^(?=(?:\D*\d){6,})[0-9+\-\s().]+$/.test(
-                form.data.customer_phone.trim(),
-            )
+            !/^(?=(?:\D*\d){6,})[0-9+\-\s().]+$/.test(sanitizedPhone)
         ) {
             nextErrors.customer_phone =
                 locale === 'en'
@@ -1042,6 +1072,7 @@ export default function CheckoutPage({
                                     <input
                                         ref={customerNameRef}
                                         id="checkout-customer_name"
+                                        maxLength={120}
                                         aria-required="true"
                                         aria-label={
                                             locale === 'en'
@@ -1086,6 +1117,7 @@ export default function CheckoutPage({
                                     <input
                                         ref={customerEmailRef}
                                         id="checkout-customer_email"
+                                        maxLength={150}
                                         aria-required="true"
                                         aria-label="Email"
                                         type="email"
@@ -1129,6 +1161,7 @@ export default function CheckoutPage({
                                     <input
                                         ref={customerPhoneRef}
                                         id="checkout-customer_phone"
+                                        maxLength={32}
                                         aria-required="true"
                                         aria-label={
                                             locale === 'en'
@@ -1153,7 +1186,9 @@ export default function CheckoutPage({
                                             form.clearErrors('customer_phone');
                                             form.setData(
                                                 'customer_phone',
-                                                e.target.value,
+                                                stripInvisibleChars(
+                                                    e.target.value,
+                                                ),
                                             );
                                         }}
                                         className={`w-full rounded border px-3 py-2.5 text-sm ${
@@ -1173,6 +1208,7 @@ export default function CheckoutPage({
                                     <input
                                         ref={postalCodeRef}
                                         id="checkout-postal_code"
+                                        maxLength={20}
                                         aria-required="true"
                                         aria-label={
                                             locale === 'en'
@@ -1216,6 +1252,7 @@ export default function CheckoutPage({
                                     <input
                                         ref={streetLine1Ref}
                                         id="checkout-street_line1"
+                                        maxLength={255}
                                         aria-required="true"
                                         aria-label={
                                             locale === 'en'
@@ -1259,6 +1296,7 @@ export default function CheckoutPage({
                                     <input
                                         ref={cityRef}
                                         id="checkout-city"
+                                        maxLength={120}
                                         aria-required="true"
                                         aria-label={
                                             locale === 'en'
@@ -1300,6 +1338,7 @@ export default function CheckoutPage({
                                     <input
                                         ref={provinceRef}
                                         id="checkout-province"
+                                        maxLength={120}
                                         aria-label={
                                             locale === 'en'
                                                 ? 'Province'

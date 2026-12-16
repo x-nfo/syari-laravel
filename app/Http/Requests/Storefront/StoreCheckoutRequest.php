@@ -9,6 +9,21 @@ use Illuminate\Validation\Rule;
 
 class StoreCheckoutRequest extends FormRequest
 {
+    public const string PHONE_REGEX = '/^(?=(?:\D*\d){6,})[0-9+\-\s().]+$/';
+
+    public static function sanitizeString(string $value): string
+    {
+        $withoutInvisible = preg_replace(
+            '/[\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2066}-\x{2069}\x{FEFF}]/u',
+            '',
+            $value,
+        ) ?? $value;
+
+        $normalizedSpaces = preg_replace('/[\x{00A0}\x{202F}]/u', ' ', $withoutInvisible) ?? $withoutInvisible;
+
+        return trim($normalizedSpaces);
+    }
+
     public function authorize(): bool
     {
         return true;
@@ -43,7 +58,7 @@ class StoreCheckoutRequest extends FormRequest
                 continue;
             }
 
-            $trimmed = trim($value);
+            $trimmed = self::sanitizeString($value);
             $normalized[$field] = $trimmed === '' ? null : $trimmed;
         }
 
@@ -57,10 +72,12 @@ class StoreCheckoutRequest extends FormRequest
      */
     public function rules(): array
     {
+        $user = $this->user();
+
         return [
             'customer_name' => ['required', 'string', 'min:2', 'max:120'],
             'customer_email' => ['required', 'string', 'email', 'max:150'],
-            'customer_phone' => ['required', 'string', 'min:6', 'max:32', 'regex:/^(?=(?:\D*\d){6,})[0-9+\-\s().]+$/'],
+            'customer_phone' => ['required', 'string', 'min:6', 'max:32', 'regex:'.self::PHONE_REGEX],
             'street_line1' => ['required', 'string', 'min:5', 'max:255'],
             'street_line2' => ['nullable', 'string', 'max:255'],
             'city' => ['required', 'string', 'min:2', 'max:120'],
@@ -71,11 +88,13 @@ class StoreCheckoutRequest extends FormRequest
             'shipping_service' => ['required', 'string', 'max:64'],
             'notes' => ['nullable', 'string', 'max:500'],
             'idempotency_key' => ['nullable', 'string', 'max:64'],
-            'address_id' => [
-                'nullable',
-                'integer',
-                Rule::exists('addresses', 'id')->where('user_id', (int) $this->user()?->id),
-            ],
+            'address_id' => $user !== null
+                ? [
+                    'nullable',
+                    'integer',
+                    Rule::exists('addresses', 'id')->where('user_id', $user->id),
+                ]
+                : ['nullable', 'prohibited'],
             'save_address' => ['nullable', 'boolean'],
         ];
     }
@@ -113,6 +132,7 @@ class StoreCheckoutRequest extends FormRequest
                 'shipping_service.required' => 'Please select a shipping service first.',
                 'address_id.exists' => 'The selected saved address is no longer available. Please choose another address or enter a new one.',
                 'address_id.integer' => 'Invalid saved address selection.',
+                'address_id.prohibited' => 'Saved addresses are only available for signed-in accounts.',
             ];
         }
 
@@ -141,6 +161,7 @@ class StoreCheckoutRequest extends FormRequest
             'shipping_service.required' => 'Layanan pengiriman wajib dipilih.',
             'address_id.exists' => 'Alamat tersimpan yang dipilih sudah tidak tersedia. Silakan pilih alamat lain atau isi alamat baru.',
             'address_id.integer' => 'Pilihan alamat tersimpan tidak valid.',
+            'address_id.prohibited' => 'Alamat tersimpan hanya tersedia untuk akun yang sedang masuk.',
         ];
     }
 }
