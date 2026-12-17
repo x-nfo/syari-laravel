@@ -6,12 +6,14 @@ use App\Enums\UserRole;
 use App\Filament\Resources\Customers\CustomerResource;
 use App\Filament\Resources\Products\ProductResource;
 use App\Models\Product;
+use App\Models\ProductVariant;
 use App\Models\WishlistItem;
 use Filament\Tables\Columns\ImageColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\Gate;
 
 class WishlistsTable
@@ -21,15 +23,21 @@ class WishlistsTable
         return $table
             ->modifyQueryUsing(static fn (Builder $query): Builder => $query->with([
                 'user',
-                'variant' => static fn ($variantQuery) => $variantQuery->withTrashed()->with([
-                    'imageAsset',
-                    'featuredAsset',
-                    'assets',
-                    'product' => static fn ($productQuery) => $productQuery->withTrashed()->with([
+                'variant' => static function ($variantQuery): void {
+                    /** @var BelongsTo<ProductVariant, WishlistItem> $variantQuery */
+                    $variantQuery->withTrashed()->with([
                         'imageAsset',
                         'featuredAsset',
-                    ]),
-                ]),
+                        'assets',
+                        'product' => static function ($productQuery): void {
+                            /** @var BelongsTo<Product, ProductVariant> $productQuery */
+                            $productQuery->withTrashed()->with([
+                                'imageAsset',
+                                'featuredAsset',
+                            ]);
+                        },
+                    ]);
+                },
             ]))
             ->defaultSort('created_at', 'desc')
             ->columns([
@@ -53,10 +61,12 @@ class WishlistsTable
                     })
                     ->searchable(query: static function (Builder $query, string $search): Builder {
                         return $query->whereHas('variant', static function (Builder $variantQuery) use ($search): void {
+                            /** @var Builder<ProductVariant> $variantQuery */
                             $variantQuery->withTrashed()->where(static function (Builder $inner) use ($search): void {
                                 $inner->where('sku', 'like', "%{$search}%")
                                     ->orWhere('name', 'like', "%{$search}%")
                                     ->orWhereHas('product', static function (Builder $productQuery) use ($search): void {
+                                        /** @var Builder<Product> $productQuery */
                                         $productQuery->withTrashed()
                                             ->where('name', 'like', "%{$search}%")
                                             ->orWhere('slug', 'like', "%{$search}%");
@@ -77,8 +87,8 @@ class WishlistsTable
                 TextColumn::make('customer')
                     ->label('Pelanggan')
                     ->weight('bold')
-                    ->state(static fn (WishlistItem $record): string => $record->user?->name ?? '-')
-                    ->description(static fn (WishlistItem $record): string => $record->user?->email ?? '-')
+                    ->state(static fn (WishlistItem $record): string => $record->user->name ?? '-')
+                    ->description(static fn (WishlistItem $record): string => $record->user->email ?? '-')
                     ->url(static function (WishlistItem $record): ?string {
                         $customer = $record->user;
 
@@ -153,7 +163,10 @@ class WishlistsTable
 
                         return $query->whereHas(
                             'variant',
-                            static fn (Builder $q): Builder => $q->withTrashed()->where('product_id', (int) $productId),
+                            static function (Builder $q) use ($productId): Builder {
+                                /** @var Builder<ProductVariant> $q */
+                                return $q->withTrashed()->where('product_id', (int) $productId);
+                            },
                         );
                     }),
             ]);
