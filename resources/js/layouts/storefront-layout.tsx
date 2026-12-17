@@ -1070,7 +1070,7 @@ export default function StorefrontLayout({
                         </div>
 
                         {/* Bottom Copyright Bar */}
-                        <div className="flex flex-col items-center justify-between gap-4 border-t border-white/50 pt-8 text-[11px] tracking-[0.2em] text-karima-gold/80 uppercase sm:flex-row">
+                        <div className="flex flex-col items-center justify-between gap-4 border-t border-white/10 pt-8 text-[11px] tracking-[0.2em] text-karima-gold/80 uppercase sm:flex-row">
                             <p>
                                 &copy; {new Date().getFullYear()}{' '}
                                 {storeName.toUpperCase()}. ALL RIGHTS RESERVED.
