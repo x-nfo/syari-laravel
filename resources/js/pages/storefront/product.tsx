@@ -579,8 +579,48 @@ export default function ProductPage({
                                         href="#reviews"
                                         className="inline-flex items-center gap-1.5 text-[11px] font-light text-karima-ink/60 hover:text-karima-brand lg:text-[13px]"
                                     >
-                                        <span className="flex items-center gap-1 text-karima-gold">
-                                            <Star className="h-3 w-3 fill-current lg:h-3.5 lg:w-3.5" />
+                                        <span className="flex items-center gap-1.5">
+                                            <span
+                                                className="flex items-center gap-0.5"
+                                                aria-label={
+                                                    locale === 'en'
+                                                        ? `${avgRating.toFixed(1)} out of 5 stars`
+                                                        : `${avgRating.toFixed(1)} dari 5 bintang`
+                                                }
+                                            >
+                                                {[1, 2, 3, 4, 5].map((star) => {
+                                                    const fillPercentage =
+                                                        Math.min(
+                                                            1,
+                                                            Math.max(
+                                                                0,
+                                                                avgRating -
+                                                                    (star - 1),
+                                                            ),
+                                                        ) * 100;
+
+                                                    return (
+                                                        <span
+                                                            key={star}
+                                                            className="relative inline-flex h-3 w-3 shrink-0 lg:h-3.5 lg:w-3.5"
+                                                            aria-hidden="true"
+                                                        >
+                                                            <Star className="h-3 w-3 fill-transparent text-karima-ink/25 lg:h-3.5 lg:w-3.5" />
+                                                            {fillPercentage >
+                                                                0 && (
+                                                                <span
+                                                                    className="absolute inset-y-0 left-0 overflow-hidden"
+                                                                    style={{
+                                                                        width: `${fillPercentage}%`,
+                                                                    }}
+                                                                >
+                                                                    <Star className="h-3 w-3 max-w-none shrink-0 fill-karima-gold text-karima-gold lg:h-3.5 lg:w-3.5" />
+                                                                </span>
+                                                            )}
+                                                        </span>
+                                                    );
+                                                })}
+                                            </span>
                                             <span className="font-normal text-karima-brand">
                                                 {avgRating.toFixed(1)}
                                             </span>
