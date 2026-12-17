@@ -26,6 +26,7 @@ use App\Models\Role;
 use App\Models\Staff;
 use App\Models\StockMovement;
 use App\Models\User;
+use App\Models\WishlistItem;
 use App\Observers\AssetObserver;
 use App\Policies\ActivityPolicy;
 use App\Policies\ArticlePolicy;
@@ -47,6 +48,7 @@ use App\Policies\PromotionPolicy;
 use App\Policies\RolePolicy;
 use App\Policies\StockMovementPolicy;
 use App\Policies\UserPolicy;
+use App\Policies\WishlistItemPolicy;
 use Carbon\CarbonImmutable;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Middleware\TrustProxies;
@@ -226,6 +228,7 @@ class AppServiceProvider extends ServiceProvider
             Customer::class => UserPolicy::class,
             Role::class => RolePolicy::class,
             CatalogTransfer::class => CatalogTransferPolicy::class,
+            WishlistItem::class => WishlistItemPolicy::class,
         ];
 
         foreach ($policies as $model => $policy) {
@@ -253,7 +256,7 @@ class AppServiceProvider extends ServiceProvider
             if (in_array($ability, ['create', 'delete', 'deleteAny'], true)) {
                 $modelClass = is_object($target) ? $target::class : (is_string($target) ? $target : null);
 
-                if (in_array($modelClass, [Order::class, StockMovement::class, ProductVariant::class], true)) {
+                if (in_array($modelClass, [Order::class, StockMovement::class, ProductVariant::class, WishlistItem::class], true)) {
                     return false;
                 }
             }
@@ -261,7 +264,7 @@ class AppServiceProvider extends ServiceProvider
             if ($ability === 'update') {
                 $modelClass = is_object($target) ? $target::class : (is_string($target) ? $target : null);
 
-                if ($modelClass === StockMovement::class) {
+                if (in_array($modelClass, [StockMovement::class, WishlistItem::class], true)) {
                     return false;
                 }
             }

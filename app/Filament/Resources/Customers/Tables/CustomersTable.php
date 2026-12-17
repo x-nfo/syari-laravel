@@ -15,7 +15,7 @@ class CustomersTable
     public static function configure(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(static fn (Builder $query): Builder => $query->withCount(['orders', 'addresses']))
+            ->modifyQueryUsing(static fn (Builder $query): Builder => $query->withCount(['orders', 'addresses', 'wishlistItems']))
             ->defaultSort('created_at', 'desc')
             ->columns([
                 TextColumn::make('name')
@@ -36,6 +36,9 @@ class CustomersTable
                     ->state(static fn (User $record): bool => $record->email_verified_at !== null),
                 TextColumn::make('orders_count')
                     ->label('Pesanan')
+                    ->sortable(),
+                TextColumn::make('wishlist_items_count')
+                    ->label('Wishlist')
                     ->sortable(),
                 TextColumn::make('addresses_count')
                     ->label('Alamat')

@@ -216,28 +216,44 @@ export default function AccountPage({
                                 <Link
                                     key={item.id}
                                     href={`/${locale}/products/${item.product_slug}`}
-                                    className="rounded-lg border border-karima-base p-4 transition-colors hover:border-karima-brand"
+                                    className="group flex items-center gap-4 rounded-lg border border-karima-base p-4 transition-colors hover:border-karima-brand"
                                 >
-                                    <p className="font-medium">
-                                        {item.product_name}
-                                    </p>
-                                    <p className="text-xs text-karima-ink/60">
-                                        {item.variant_name}
-                                    </p>
-                                    <PriceDisplay
-                                        price={item.price}
-                                        originalPrice={item.original_price}
-                                        discountPercent={item.discount_percent}
-                                        size="sm"
-                                        locale={locale}
-                                        className="mt-2"
-                                    />
-                                    {item.promo_label && (
-                                        <p className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-karima-accent">
-                                            <Tag className="h-3 w-3 shrink-0" />
-                                            <span>{item.promo_label}</span>
+                                    <div className="h-20 w-16 shrink-0 overflow-hidden rounded bg-karima-base/30">
+                                        {item.image_url ? (
+                                            <img
+                                                src={item.image_url}
+                                                alt={item.product_name}
+                                                className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                                                loading="lazy"
+                                            />
+                                        ) : (
+                                            <div className="flex h-full w-full items-center justify-center text-center text-[10px] text-karima-ink/40">
+                                                {isEn ? 'No image' : 'No img'}
+                                            </div>
+                                        )}
+                                    </div>
+                                    <div className="min-w-0 flex-1">
+                                        <p className="truncate font-medium">
+                                            {item.product_name}
                                         </p>
-                                    )}
+                                        <p className="truncate text-xs text-karima-ink/60">
+                                            {item.variant_name}
+                                        </p>
+                                        <PriceDisplay
+                                            price={item.price}
+                                            originalPrice={item.original_price}
+                                            discountPercent={item.discount_percent}
+                                            size="sm"
+                                            locale={locale}
+                                            className="mt-2"
+                                        />
+                                        {item.promo_label && (
+                                            <p className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-karima-accent">
+                                                <Tag className="h-3 w-3 shrink-0" />
+                                                <span>{item.promo_label}</span>
+                                            </p>
+                                        )}
+                                    </div>
                                 </Link>
                             ))}
                         </div>

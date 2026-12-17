@@ -8,6 +8,7 @@ use App\Filament\Resources\Customers\Pages\ListCustomers;
 use App\Filament\Resources\Customers\Pages\ViewCustomer;
 use App\Filament\Resources\Customers\RelationManagers\AddressesRelationManager;
 use App\Filament\Resources\Customers\RelationManagers\OrdersRelationManager;
+use App\Filament\Resources\Customers\RelationManagers\WishlistItemsRelationManager;
 use App\Filament\Resources\Customers\Tables\CustomersTable;
 use App\Filament\Resources\Users\Schemas\UserForm;
 use App\Filament\Resources\Users\UserResource;
@@ -92,6 +93,7 @@ class CustomerResource extends Resource
             RelationGroup::make('Data Pelanggan', [
                 AddressesRelationManager::class,
                 OrdersRelationManager::class,
+                WishlistItemsRelationManager::class,
             ]),
         ];
     }
