@@ -242,7 +242,9 @@ export default function AccountPage({
                                         <PriceDisplay
                                             price={item.price}
                                             originalPrice={item.original_price}
-                                            discountPercent={item.discount_percent}
+                                            discountPercent={
+                                                item.discount_percent
+                                            }
                                             size="sm"
                                             locale={locale}
                                             className="mt-2"
