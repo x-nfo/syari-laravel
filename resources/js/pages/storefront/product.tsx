@@ -1235,7 +1235,7 @@ export default function ProductPage({
 
                                 {/* Karima Signature Dual Action Row (Add-to-Cart -> Inline - 1 + Stepper + Checkout Now) */}
                                 <div className="space-y-3">
-                                    <div className="flex w-full items-stretch gap-2.5 lg:gap-3">
+                                    <div className="hidden w-full items-stretch gap-2.5 lg:flex lg:gap-3">
                                         {qtyInCart > 0 && activeCartItem ? (
                                             <QuantityInput
                                                 value={getDisplayQuantity(
