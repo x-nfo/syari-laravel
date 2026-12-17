@@ -344,16 +344,8 @@ export default function StorefrontLayout({
             href: `/${locale}/how-to-buy`,
         },
         {
-            label: locale === 'en' ? 'Size Guide' : 'Panduan Ukuran',
-            href: `/${locale}/size-guide`,
-        },
-        {
             label: locale === 'en' ? 'Shipping Policy' : 'Pengiriman',
             href: `/${locale}/shipping`,
-        },
-        {
-            label: locale === 'en' ? 'Returns' : 'Pengembalian',
-            href: `/${locale}/returns`,
         },
         { label: 'FAQ', href: `/${locale}/faq` },
         {

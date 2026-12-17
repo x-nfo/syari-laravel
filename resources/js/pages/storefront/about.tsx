@@ -1,284 +1,242 @@
-import { Head, Link, usePage } from '@inertiajs/react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { cn } from '@/lib/utils';
+import { Head, usePage } from '@inertiajs/react';
+import { HeartHandshake, Scissors, Sparkles, Sprout } from 'lucide-react';
+import { Hero } from '@/components/storefront/hero';
 import { type StorefrontSharedProps } from '@/layouts/storefront-layout';
 
-function Reveal({
-    children,
-    className,
-    delay = 0,
-}: {
-    children: ReactNode;
-    className?: string;
-    delay?: number;
-}) {
-    const ref = useRef<HTMLDivElement>(null);
-    const [shown, setShown] = useState(false);
+const ATELIER_VIDEO_URL =
+    'https://media.karimasyari.com/video_karima_hawa_abaya.mp4';
+const FOUNDER_AVATAR_URL = '/images/favicon/android-chrome-192x192.png';
 
-    useEffect(() => {
-        const node = ref.current;
+interface AboutCopy {
+    head: string;
+    hero: {
+        subtitle: string;
+        titleP1: string;
+        titleP2: string;
+        description: string;
+    };
+    craft: {
+        label: string;
+        titleP1: string;
+        titleP2: string;
+        p1: string;
+        p2: string;
+    };
+    philosophy: {
+        title: string;
+        ethical: { title: string; text: string };
+        community: { title: string; text: string };
+    };
+    founder: {
+        quote: string;
+        role: string;
+    };
+}
 
-        if (!node) {
-            return;
-        }
-
-        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-            setShown(true);
-
-            return;
-        }
-
-        const observer = new IntersectionObserver(
-            ([entry]) => {
-                if (entry.isIntersecting) {
-                    setShown(true);
-                    observer.disconnect();
-                }
+const COPY: Record<'id' | 'en', AboutCopy> = {
+    id: {
+        head: 'Tentang Karima',
+        hero: {
+            subtitle: 'Atelier Kami',
+            titleP1: 'Faithfully',
+            titleP2: 'Beautiful.',
+            description:
+                'Karima lahir dari keinginan untuk menjembatani kesenjangan antara fashion kontemporer dan tradisi santun. Kami percaya bahwa keanggunan bukan tentang diperhatikan, tetapi tentang diingat.',
+        },
+        craft: {
+            label: 'Hasil Karya Pengrajin',
+            titleP1: 'Detail yang membisikkan',
+            titleP2: 'kemewahan.',
+            p1: 'Setiap helai pakaian Karima dibuat dengan teliti di atelier kami di Jakarta. Kami menolak fast fashion dan lebih memilih proses kreasi yang lambat namun bermakna. Penjahit ahli kami menghabiskan waktu berjam-jam untuk memastikan setiap jahitan dan lipatan memenuhi standar kualitas kami.',
+            p2: 'Kami secara eksklusif menggunakan bahan premium lainnya yang menawarkan sirkulasi udara yang baik tanpa mengorbankan ketebalan kain—sempurna untuk wanita modern yang dinamis.',
+        },
+        philosophy: {
+            title: 'Filosofi Kami',
+            ethical: {
+                title: 'Sumber Etis',
+                text: 'Kami bermitra langsung dengan pabrik tekstil yang memprioritaskan praktik berkelanjutan dan kondisi kerja yang adil.',
             },
-            { threshold: 0.15, rootMargin: '0px 0px -8% 0px' },
-        );
-
-        observer.observe(node);
-
-        return () => observer.disconnect();
-    }, []);
-
-    return (
-        <div
-            ref={ref}
-            style={{ transitionDelay: `${delay}ms` }}
-            className={cn(
-                'transition duration-1000 ease-[cubic-bezier(0.19,1,0.22,1)] motion-reduce:transition-none',
-                shown
-                    ? 'translate-y-0 opacity-100'
-                    : 'translate-y-8 opacity-0 motion-reduce:translate-y-0 motion-reduce:opacity-100',
-                className,
-            )}
-        >
-            {children}
-        </div>
-    );
-}
-
-function LookbookFrame({
-    label,
-    caption,
-    className,
-}: {
-    label: string;
-    caption: string;
-    className?: string;
-}) {
-    return (
-        <figure className={className}>
-            <div
-                role="img"
-                aria-label={caption}
-                className="relative aspect-[4/5] overflow-hidden bg-[#E9E0D3]"
-            >
-                <div className="absolute inset-0 bg-[radial-gradient(120%_100%_at_30%_15%,#F8F4ED_0%,#E7DCCB_55%,#D8C7AE_100%)]" />
-                <div className="absolute inset-4 border border-white/50 sm:inset-6" />
-                <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-[#8A7259]">
-                    <span className="h-10 w-px bg-current opacity-40" />
-                    <span className="font-editorial text-xl italic">
-                        Karima
-                    </span>
-                    <span className="text-[0.6rem] tracking-[0.35em] uppercase">
-                        {label}
-                    </span>
-                </div>
-            </div>
-            <figcaption className="mt-3 text-[0.65rem] tracking-[0.25em] text-[#8A7259] uppercase">
-                {caption}
-            </figcaption>
-        </figure>
-    );
-}
+            community: {
+                title: 'Komunitas Utama',
+                text: 'Sebagian dari hasil penjualan kami disumbangkan untuk inisiatif pendidikan lokal di Jakarta. Saat Anda mengenakan Karima, Anda membawa kisah pemberdayaan.',
+            },
+        },
+        founder: {
+            quote: 'Kesantunan bukan tentang bersembunyi. Ini tentang menunjukkan martabat dan keanggunan Anda dengan cara Anda sendiri.',
+            role: 'Pendiri & Direktur Kreatif',
+        },
+    },
+    en: {
+        head: 'About Karima',
+        hero: {
+            subtitle: 'The Atelier',
+            titleP1: 'Faithfully',
+            titleP2: 'Beautiful.',
+            description:
+                'Karima was born from a desire to bridge the gap between contemporary fashion and modest traditions. We believe that elegance is not about being noticed, but about being remembered.',
+        },
+        craft: {
+            label: 'Artisan Crafted',
+            titleP1: 'Details that whisper',
+            titleP2: 'luxury.',
+            p1: 'Every Karima piece is meticulously crafted in our Jakarta atelier. We reject fast fashion in favor of slow, deliberate creation. Our master tailors spend hours ensuring every hem, stitch, and drape meets our exacting standards.',
+            p2: 'We exclusively use <strong>Silk</strong> and premium blends that offer breathability without compromising opacity—perfect for the modern woman moving through a busy world.',
+        },
+        philosophy: {
+            title: 'Our Philosophy',
+            ethical: {
+                title: 'Ethical Sourcing',
+                text: 'We partner directly with textile mills that prioritize sustainable practices and fair labor conditions.',
+            },
+            community: {
+                title: 'Community First',
+                text: 'A portion of our proceeds supports local education initiatives in Jakarta. When you wear Karima, you carry a story of empowerment.',
+            },
+        },
+        founder: {
+            quote: "Modesty isn't about hiding. It's about revealing your dignity and grace on your own terms.",
+            role: 'Founder & Creative Director',
+        },
+    },
+};
 
 export default function About() {
     const { locale } = usePage<StorefrontSharedProps>().props;
+    const copy = COPY[locale === 'en' ? 'en' : 'id'];
 
     return (
         <>
-            <Head title="About Karima" />
+            <Head title={copy.head} />
 
-            <div className="bg-[#FAF8F5] text-[#2C2621]">
-                {/* 1. Editorial hero */}
-                <section className="overflow-hidden">
-                    <div className="mx-auto grid max-w-[1400px] items-center gap-12 px-6 pt-14 pb-20 md:px-10 lg:grid-cols-[1.05fr_0.95fr] lg:gap-16 lg:pt-24 lg:pb-28">
-                        <Reveal>
-                            <p className="text-[0.65rem] tracking-[0.4em] text-[#8A7259] uppercase">
-                                About Karima
-                            </p>
-                            <h1 className="mt-6 font-editorial text-[clamp(2.75rem,7vw,6rem)] leading-[0.95] font-light tracking-[0.02em] uppercase">
-                                Refashioning
-                                <br />
-                                Our Roots
-                            </h1>
-                            <p className="mt-8 max-w-md font-editorial text-2xl leading-snug text-[#4A4036] italic">
-                                a new side of Karima is beginning to bloom
-                            </p>
-                            <div className="mt-10 h-px w-24 bg-[#A38B6D]/60" />
-                        </Reveal>
+            <div className="relative min-h-screen bg-white pt-10 pb-24 md:pt-16">
+                <div className="mx-auto max-w-7xl px-4 lg:px-8">
+                    <div className="mx-auto max-w-5xl">
+                        {/* Hero Text */}
+                        <Hero
+                            variant="text-only"
+                            subtitle={copy.hero.subtitle}
+                            title={
+                                <>
+                                    {copy.hero.titleP1}{' '}
+                                    <span className="font-light text-karima-ink/80">
+                                        {copy.hero.titleP2}
+                                    </span>
+                                </>
+                            }
+                            description={copy.hero.description}
+                        />
 
-                        <Reveal delay={150}>
-                            <LookbookFrame
-                                label="Lookbook"
-                                caption="Karima — chapter one"
-                                className="mx-auto max-w-md lg:max-w-none"
-                            />
-                        </Reveal>
-                    </div>
-                </section>
-
-                {/* 2. Origin & core belief */}
-                <section className="bg-[#F5F1EB]">
-                    <div className="mx-auto grid max-w-[1200px] gap-16 px-6 py-20 md:px-10 lg:grid-cols-12 lg:gap-12 lg:py-28">
-                        <Reveal className="lg:col-span-6">
-                            <article>
-                                <h2 className="text-[0.65rem] tracking-[0.35em] text-[#8A7259] uppercase">
-                                    Our Origin
+                        {/* Craftsmanship Section */}
+                        <div className="mb-24 grid items-center gap-16 md:mb-32 md:grid-cols-2">
+                            <div className="order-2 space-y-8 md:order-1">
+                                <div className="flex items-center gap-3 text-karima-gold">
+                                    <Scissors size={24} strokeWidth={1} />
+                                    <h3 className="text-sm font-medium tracking-[0.2em] text-karima-brand uppercase">
+                                        {copy.craft.label}
+                                    </h3>
+                                </div>
+                                <h2 className="font-serif text-3xl text-karima-brand md:text-4xl">
+                                    {copy.craft.titleP1} <br />
+                                    {copy.craft.titleP2}
                                 </h2>
-                                <p className="mt-8 leading-[1.8] text-[#2C2621]/75">
-                                    A little over a year ago, we introduced
-                                    Karima with our first collection of modest
-                                    wear. Bringing together the grace of syar’i
-                                    dressing with a thoughtful balance of
-                                    elegance, comfort, and premium quality.
+                                <p className="leading-loose font-light text-karima-ink/70">
+                                    {copy.craft.p1}
                                 </p>
-                                <p className="mt-6 leading-[1.8] text-[#2C2621]/75">
-                                    Each piece was created to accompany Muslim
-                                    women through the many rhythms of life,
-                                    allowing them to move with confidence while
-                                    remaining rooted in the values they hold
-                                    dear.
-                                </p>
-                            </article>
-                        </Reveal>
-
-                        <Reveal
-                            className="lg:col-span-5 lg:col-start-8"
-                            delay={120}
-                        >
-                            <article className="border-t border-[#A38B6D]/30 pt-10">
-                                <p className="text-[0.65rem] tracking-[0.35em] text-[#8A7259] uppercase">
-                                    Our Belief
-                                </p>
-                                <p className="mt-8 leading-[1.8] text-[#2C2621]/75">
-                                    Since then, our journey has revealed
-                                    something we have always believed:
-                                </p>
-                                <blockquote className="my-8 border-l border-[#A38B6D]/50 pl-6 font-editorial text-2xl leading-snug text-[#2C2621] md:text-[1.75rem]">
-                                    "Every Muslim woman deserves to feel
-                                    beautiful without ever having to compromise
-                                    the values she believes in."
-                                </blockquote>
-                                <p className="leading-[1.8] text-[#2C2621]/75">
-                                    Through our designs, we hope to inspire
-                                    women to embrace their femininity with
-                                    grace, dress with confidence, and remain
-                                    true to the principles that guide them.
-                                </p>
-                            </article>
-                        </Reveal>
-                    </div>
-                </section>
-
-                {/* 3. Beyond clothing */}
-                <section>
-                    <div className="mx-auto grid max-w-[1200px] items-center gap-12 px-6 py-20 md:px-10 lg:grid-cols-12 lg:gap-8 lg:py-28">
-                        <Reveal className="lg:col-span-5 lg:col-start-2">
-                            <LookbookFrame
-                                label="Fabric"
-                                caption="Considered materials, quiet details"
-                            />
-                        </Reveal>
-
-                        <Reveal
-                            className="lg:col-span-5 lg:col-start-8"
-                            delay={120}
-                        >
-                            <article>
-                                <h2 className="text-[0.65rem] tracking-[0.35em] text-[#8A7259] uppercase">
-                                    Beyond Clothing
-                                </h2>
-                                <p className="mt-8 leading-[1.8] text-[#2C2621]/75">
-                                    Karima has always been about more than
-                                    clothing. It is about thoughtfully crafted
-                                    pieces, made from comfortable and enduring
-                                    materials, shaped into elegant and timeless
-                                    silhouettes that are effortless to wear and
-                                    style.
-                                </p>
-                                <p className="mt-6 leading-[1.8] text-[#2C2621]/75">
-                                    It is about creating an experience that
-                                    feels considered, warm, and trustworthy,
-                                    and, above all, nurturing a community of
-                                    women who inspire one another to grow
-                                    beautifully in their own way.
-                                </p>
-                            </article>
-                        </Reveal>
-                    </div>
-                </section>
-
-                {/* 4. Reflection & evolution */}
-                <section className="border-y border-[#2C2621]/10 bg-[#FAF8F5]">
-                    <div className="mx-auto max-w-5xl px-6 py-20 md:px-10 lg:py-28">
-                        <Reveal>
-                            <p className="mx-auto max-w-3xl text-center leading-[1.8] text-[#2C2621]/75">
-                                The past year has shaped Karima in more ways
-                                than we could have imagined. And now, we have
-                                taken a step back to observe, to listen, to
-                                compose, to realign, and to dream a little
-                                further about the woman we aspire to become.
-                            </p>
-                            <h2 className="mx-auto mt-12 max-w-3xl text-center font-editorial text-3xl leading-tight font-light text-[#2C2621] md:text-4xl">
-                                And so, something new begins to unfold.
-                            </h2>
-                        </Reveal>
-
-                        <Reveal delay={120}>
-                            <div className="mt-14 grid gap-8 border-t border-[#2C2621]/10 pt-10 md:grid-cols-3 md:gap-0 md:divide-x md:divide-[#2C2621]/10">
-                                <p className="text-center font-editorial text-xl leading-snug text-[#4A4036] md:px-6">
-                                    A refined visual identity.
-                                </p>
-                                <p className="text-center font-editorial text-xl leading-snug text-[#4A4036] md:px-6">
-                                    New tailoring and thoughtful details.
-                                </p>
-                                <p className="text-center font-editorial text-xl leading-snug text-[#4A4036] md:px-6">
-                                    A fresh perspective, woven through novel
-                                    concepts and a renewed sense of purpose.
-                                </p>
+                                <div
+                                    className="prose max-w-none leading-loose font-light text-karima-ink/70 prose-stone"
+                                    dangerouslySetInnerHTML={{
+                                        __html: copy.craft.p2,
+                                    }}
+                                />
                             </div>
-                        </Reveal>
-                    </div>
-                </section>
+                            <div className="group relative order-1 aspect-[4/5] overflow-hidden bg-stone-100 md:order-2">
+                                <video
+                                    autoPlay
+                                    muted
+                                    loop
+                                    playsInline
+                                    preload="metadata"
+                                    aria-label={copy.craft.label}
+                                    className="h-full w-full object-cover opacity-90"
+                                >
+                                    <source
+                                        src={ATELIER_VIDEO_URL}
+                                        type="video/mp4"
+                                    />
+                                </video>
+                                <div className="pointer-events-none absolute inset-0 bg-karima-brand/5" />
+                            </div>
+                        </div>
 
-                {/* 5. Closing manifesto */}
-                <section className="bg-[#EDE6DC]">
-                    <div className="mx-auto max-w-3xl px-6 py-24 text-center md:px-10 lg:py-32">
-                        <Reveal>
-                            <p className="mx-auto max-w-xl leading-[1.8] text-[#4A4036]/80">
-                                Not a departure from who we are, but a return to
-                                what has always been at our heart, refined,
-                                graceful, and rooted in meaning.
-                            </p>
-                            <h2 className="mt-10 font-editorial text-[clamp(2.25rem,5vw,4rem)] leading-tight font-light">
-                                This is Karima, reimagined.
-                            </h2>
-                            <p className="mt-6 text-[0.65rem] tracking-[0.35em] text-[#8A7259] uppercase">
-                                A new beginning, beautifully taking shape.
-                            </p>
-                            <Link
-                                href={`/${locale}/collections/all`}
-                                className="mt-12 inline-flex items-center justify-center border border-[#2C2621]/40 px-9 py-3 text-[0.65rem] tracking-[0.3em] uppercase transition-colors hover:border-[#2C2621] hover:bg-[#2C2621] hover:text-[#FAF8F5]"
-                            >
-                                Explore the Collection
-                            </Link>
-                        </Reveal>
+                        {/* Values / Philosophy */}
+                        <div className="relative mb-24 overflow-hidden border border-karima-brand/5 bg-karima-base/50 p-8 md:mb-32 md:p-20">
+                            <Sparkles
+                                aria-hidden="true"
+                                className="absolute top-10 right-10 text-karima-gold opacity-30"
+                                size={120}
+                                strokeWidth={0.5}
+                            />
+
+                            <div className="relative z-10 max-w-3xl">
+                                <h2 className="mb-12 font-serif text-3xl text-karima-brand md:text-5xl">
+                                    {copy.philosophy.title}
+                                </h2>
+                                <div className="grid gap-12 sm:grid-cols-2">
+                                    <div>
+                                        <div className="mb-4 text-karima-brand">
+                                            <Sprout size={28} strokeWidth={1} />
+                                        </div>
+                                        <h4 className="mb-3 font-serif text-lg text-karima-brand">
+                                            {copy.philosophy.ethical.title}
+                                        </h4>
+                                        <p className="text-sm leading-relaxed font-light text-karima-ink/60">
+                                            {copy.philosophy.ethical.text}
+                                        </p>
+                                    </div>
+                                    <div>
+                                        <div className="mb-4 text-karima-brand">
+                                            <HeartHandshake
+                                                size={28}
+                                                strokeWidth={1}
+                                            />
+                                        </div>
+                                        <h4 className="mb-3 font-serif text-lg text-karima-brand">
+                                            {copy.philosophy.community.title}
+                                        </h4>
+                                        <p className="text-sm leading-relaxed font-light text-karima-ink/60">
+                                            {copy.philosophy.community.text}
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Founder's Note */}
+                        <div className="mx-auto max-w-3xl text-center">
+                            <div className="mb-8">
+                                <img
+                                    src={FOUNDER_AVATAR_URL}
+                                    alt={copy.founder.role}
+                                    width={128}
+                                    height={128}
+                                    loading="lazy"
+                                    className="mx-auto mb-6 h-24 w-24 rounded-full object-cover md:h-32 md:w-32"
+                                />
+                            </div>
+                            <blockquote className="mb-8 font-serif text-2xl leading-relaxed text-karima-brand md:text-3xl">
+                                &ldquo;{copy.founder.quote}&rdquo;
+                            </blockquote>
+                            <div className="not-italic">
+                                <span className="block text-xs font-bold tracking-[0.2em] text-karima-brand uppercase">
+                                    Kartika Arum
+                                </span>
+                                <span className="mt-1 block font-serif text-xs text-karima-ink/50">
+                                    {copy.founder.role}
+                                </span>
+                            </div>
+                        </div>
                     </div>
-                </section>
+                </div>
             </div>
         </>
     );

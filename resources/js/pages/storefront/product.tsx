@@ -1,4 +1,4 @@
-import { Head, Link, router, usePage } from '@inertiajs/react';
+import { Head, router, usePage } from '@inertiajs/react';
 import {
     Check,
     ChevronDown,
@@ -1395,45 +1395,6 @@ export default function ProductPage({
                                                 : 'Cuci lembut dengan tangan menggunakan detergen halus dan setrika suhu rendah agar tekstur kain tetap terjaga.'}
                                         </li>
                                     </ul>
-                                </EditorialAccordion>
-
-                                <EditorialAccordion
-                                    title={
-                                        locale === 'en'
-                                            ? 'Size Guide & Returns'
-                                            : 'Panduan Ukuran & Pengembalian'
-                                    }
-                                >
-                                    <div className="space-y-2 text-xs font-light text-karima-ink/65 lg:text-[13px]">
-                                        <p>
-                                            {locale === 'en'
-                                                ? 'Need help picking the right size? View our fit chart or check our return policy.'
-                                                : 'Butuh bantuan memilih ukuran? Lihat tabel ukuran kami atau kebijakan pengembalian.'}
-                                        </p>
-                                        <div className="flex flex-wrap gap-4 pt-1 font-normal text-karima-brand">
-                                            {hasSizeGuide && (
-                                                <button
-                                                    type="button"
-                                                    onClick={() =>
-                                                        setSizeGuideOpen(true)
-                                                    }
-                                                    className="underline decoration-karima-brand/30 underline-offset-4 hover:text-karima-gold"
-                                                >
-                                                    {locale === 'en'
-                                                        ? 'Open Size Chart'
-                                                        : 'Buka Tabel Ukuran'}
-                                                </button>
-                                            )}
-                                            <Link
-                                                href={`/${locale}/returns`}
-                                                className="underline decoration-karima-brand/30 underline-offset-4 hover:text-karima-gold"
-                                            >
-                                                {locale === 'en'
-                                                    ? 'Return Policy'
-                                                    : 'Kebijakan Pengembalian'}
-                                            </Link>
-                                        </div>
-                                    </div>
                                 </EditorialAccordion>
                             </div>
                         </div>
