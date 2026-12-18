@@ -43,6 +43,17 @@ class Asset extends Model
     /** @var array<int, string> */
     public array $translatable = ['alt_text'];
 
+    protected static function booted(): void
+    {
+        static::saved(static function (): void {
+            SiteSetting::clearCache();
+        });
+
+        static::deleted(static function (): void {
+            SiteSetting::clearCache();
+        });
+    }
+
     public function isImage(): bool
     {
         return is_string($this->mime_type) && str_starts_with($this->mime_type, 'image/');

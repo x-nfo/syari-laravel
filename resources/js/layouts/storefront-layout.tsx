@@ -11,22 +11,29 @@ import {
     Zap,
 } from 'lucide-react';
 import {
+    lazy,
+    Suspense,
     useEffect,
     useRef,
     useState,
     type FormEvent,
     type ReactNode,
 } from 'react';
-import {
-    CartDrawer,
-    type CartDrawerData,
-} from '@/components/storefront/cart-drawer';
+import type { CartDrawerData } from '@/components/storefront/cart-drawer';
 import { FeaturesBar } from '@/components/storefront/features-bar';
 import { FlashToast } from '@/components/storefront/flash-toast';
-import {
-    PopupBannerModal,
-    type PopupBannerData,
-} from '@/components/storefront/popup-banner-modal';
+import type { PopupBannerData } from '@/components/storefront/popup-banner-modal';
+
+const CartDrawer = lazy(() =>
+    import('@/components/storefront/cart-drawer').then((mod) => ({
+        default: mod.CartDrawer,
+    })),
+);
+const PopupBannerModal = lazy(() =>
+    import('@/components/storefront/popup-banner-modal').then((mod) => ({
+        default: mod.PopupBannerModal,
+    })),
+);
 
 export interface StorefrontSharedProps {
     [key: string]: unknown;
@@ -176,6 +183,13 @@ export default function StorefrontLayout({
     const [searchTerm, setSearchTerm] = useState('');
     const [isScrolled, setIsScrolled] = useState(false);
     const [cartDrawerOpen, setCartDrawerOpen] = useState(false);
+    const [hasOpenedCartDrawer, setHasOpenedCartDrawer] = useState(false);
+
+    useEffect(() => {
+        if (cartDrawerOpen && !hasOpenedCartDrawer) {
+            setHasOpenedCartDrawer(true);
+        }
+    }, [cartDrawerOpen, hasOpenedCartDrawer]);
     const [lastHandledCartAddedTs, setLastHandledCartAddedTs] = useState<
         number | null
     >(null);
@@ -896,26 +910,30 @@ export default function StorefrontLayout({
             <FlashToast success={flash.success} error={flash.error} />
 
             {/* Slide-Over Karima Cart Drawer */}
-            <CartDrawer
-                open={cartDrawerOpen}
-                onClose={() => {
-                    setCartDrawerOpen(false);
-                    setJustAddedVariantId(null);
-                }}
-                cart={
-                    cartDrawer ?? {
-                        item_count: cartCount,
-                        subtotal: 0,
-                        discount_total: 0,
-                        estimated_total: 0,
-                        coupon_code: null,
-                        items: [],
-                    }
-                }
-                locale={locale}
-                justAddedVariantId={justAddedVariantId}
-                editable={!isCartOrCheckoutPage}
-            />
+            {hasOpenedCartDrawer && (
+                <Suspense fallback={null}>
+                    <CartDrawer
+                        open={cartDrawerOpen}
+                        onClose={() => {
+                            setCartDrawerOpen(false);
+                            setJustAddedVariantId(null);
+                        }}
+                        cart={
+                            cartDrawer ?? {
+                                item_count: cartCount,
+                                subtotal: 0,
+                                discount_total: 0,
+                                estimated_total: 0,
+                                coupon_code: null,
+                                items: [],
+                            }
+                        }
+                        locale={locale}
+                        justAddedVariantId={justAddedVariantId}
+                        editable={!isCartOrCheckoutPage}
+                    />
+                </Suspense>
+            )}
 
             {/* Main Content */}
             <main className="flex-1">{children}</main>
@@ -1085,11 +1103,15 @@ export default function StorefrontLayout({
                 </footer>
             </div>
 
-            <PopupBannerModal
-                key={activePopupBanner?.id ?? 'no-popup'}
-                banner={activePopupBanner}
-                locale={locale}
-            />
+            {activePopupBanner && (
+                <Suspense fallback={null}>
+                    <PopupBannerModal
+                        key={activePopupBanner.id}
+                        banner={activePopupBanner}
+                        locale={locale}
+                    />
+                </Suspense>
+            )}
         </div>
     );
 }

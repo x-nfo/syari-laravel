@@ -121,7 +121,9 @@ class SiteSetting extends Model
 {
     use LogsActivity;
 
-    public const string CACHE_KEY = 'site_settings:current:v7';
+    public const string CACHE_KEY = 'site_settings:current:v8';
+
+    private const string STATIC_FAVICON_CACHE_KEY = 'site_settings:static_favicons:v1';
 
     public const string FAVICON_FALLBACK_DIRECTORY = 'images/favicon';
 
@@ -163,7 +165,7 @@ class SiteSetting extends Model
     {
         $cached = Cache::get(self::CACHE_KEY);
 
-        if (! is_array($cached)) {
+        if (! is_array($cached) || ! array_key_exists('attributes', $cached) || ! is_array($cached['attributes'])) {
             $fresh = self::query()->firstOrCreate([], [
                 'store_name' => 'Karima Syari',
                 'store_tagline_id' => 'Busana syari elegan yang dirancang untuk kenyamanan dan keanggunan sehari-hari.',
@@ -191,22 +193,28 @@ class SiteSetting extends Model
                 'whatsapp_notifications_enabled' => (bool) config('services.whatsapp.enabled', false),
             ]);
 
-            $cached = $fresh->getAttributes();
-            Cache::put(self::CACHE_KEY, $cached, self::CACHE_TTL_SECONDS);
+            $assets = self::hydrateMediaAssets($fresh);
 
-            self::hydrateMediaAssets($fresh);
+            Cache::put(self::CACHE_KEY, [
+                'attributes' => $fresh->getAttributes(),
+                'assets' => array_map(
+                    static fn (Asset $asset): array => $asset->getAttributes(),
+                    $assets,
+                ),
+            ], self::CACHE_TTL_SECONDS);
 
             return $fresh;
         }
 
         /** @var array<string, mixed> $attributes */
-        $attributes = $cached;
+        $attributes = $cached['attributes'];
 
         $setting = new self;
         $setting->setRawAttributes($attributes, true);
         $setting->exists = true;
 
-        self::hydrateMediaAssets($setting);
+        $cachedAssets = is_array($cached['assets'] ?? null) ? $cached['assets'] : null;
+        self::hydrateMediaAssets($setting, $cachedAssets);
 
         return $setting;
     }
@@ -228,7 +236,11 @@ class SiteSetting extends Model
      */
     private static array $memoizedAssets = [];
 
-    private static function hydrateMediaAssets(self $setting): void
+    /**
+     * @param  array<int|string, mixed>|null  $cachedAssets
+     * @return array<int, Asset>
+     */
+    private static function hydrateMediaAssets(self $setting, ?array $cachedAssets = null): array
     {
         $assetKeys = [
             'logo_asset_id' => 'logoAsset',
@@ -244,10 +256,23 @@ class SiteSetting extends Model
         ))));
 
         if ($ids === []) {
-            return;
+            return [];
         }
 
         $key = implode(',', $ids);
+
+        if ($cachedAssets !== null && ! isset(self::$memoizedAssets[$key])) {
+            $hydrated = [];
+            foreach ($cachedAssets as $assetId => $assetAttributes) {
+                if (is_array($assetAttributes)) {
+                    $asset = new Asset;
+                    $asset->setRawAttributes($assetAttributes, true);
+                    $asset->exists = true;
+                    $hydrated[(int) $assetId] = $asset;
+                }
+            }
+            self::$memoizedAssets[$key] = $hydrated;
+        }
 
         /** @var array<int, Asset> $assets */
         $assets = self::$memoizedAssets[$key] ??= Asset::query()->whereIn('id', $ids)->get()->keyBy('id')->all();
@@ -257,6 +282,8 @@ class SiteSetting extends Model
 
             $setting->setRelation($relation, $id !== null ? ($assets[(int) $id] ?? null) : null);
         }
+
+        return $assets;
     }
 
     public static function clearCache(): void
@@ -264,6 +291,8 @@ class SiteSetting extends Model
         self::$memoizedAssets = [];
 
         Cache::forget(self::CACHE_KEY);
+        Cache::forget(self::STATIC_FAVICON_CACHE_KEY);
+        Cache::forget('site_settings:current:v7');
         Cache::forget('site_settings:current:v6');
         Cache::forget('site_settings:current:v5');
         Cache::forget('site_settings:current:v4');
@@ -397,15 +426,30 @@ class SiteSetting extends Model
 
     private static function existingFaviconAssetUrl(string $file): ?string
     {
+        $cached = Cache::get(self::STATIC_FAVICON_CACHE_KEY);
+
+        /** @var array<string, string|null> $map */
+        $map = is_array($cached) ? $cached : [];
+
+        if (array_key_exists($file, $map)) {
+            return $map[$file];
+        }
+
+        $resolved = null;
+
         foreach ([self::FAVICON_FALLBACK_DIRECTORY.'/'.$file, $file] as $relativePath) {
             $absolutePath = public_path($relativePath);
 
             if (is_file($absolutePath)) {
-                return self::appendVersion(asset($relativePath), (string) filemtime($absolutePath));
+                $resolved = self::appendVersion(asset($relativePath), (string) filemtime($absolutePath));
+                break;
             }
         }
 
-        return null;
+        $map[$file] = $resolved;
+        Cache::put(self::STATIC_FAVICON_CACHE_KEY, $map, self::CACHE_TTL_SECONDS);
+
+        return $resolved;
     }
 
     private static function appendVersion(string $url, string $version): string

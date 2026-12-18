@@ -1,9 +1,7 @@
 @php
     $siteSetting = null;
     try {
-        if (\Illuminate\Support\Facades\Schema::hasTable('site_settings')) {
-            $siteSetting = \App\Models\SiteSetting::current();
-        }
+        $siteSetting = \App\Models\SiteSetting::current();
     } catch (\Throwable) {
         $siteSetting = null;
     }
@@ -27,6 +25,19 @@
     $validPixelId = is_string($pixelId) && preg_match('/^\d{5,20}$/', $pixelId) === 1 ? $pixelId : null;
     // Order codes in the URL are bearer secrets: never send them to analytics.
     $hideAnalytics = request()->routeIs('storefront.checkout.confirmation', 'storefront.checkout.success', 'storefront.track-order');
+
+    $mediaBaseUrl = (string) config('filesystems.disks.r2.url', config('filesystems.disks.public.url', ''));
+    $mediaScheme = parse_url($mediaBaseUrl, PHP_URL_SCHEME);
+    $mediaHost = parse_url($mediaBaseUrl, PHP_URL_HOST);
+    $mediaOrigin = is_string($mediaScheme) && is_string($mediaHost) ? "{$mediaScheme}://{$mediaHost}" : null;
+
+    $lcpImageUrl = null;
+    if (($page['component'] ?? null) === 'storefront/home') {
+        $lcpImageUrl = data_get($page, 'props.heroBanners.0.image_url');
+    } elseif (($page['component'] ?? null) === 'storefront/collection') {
+        $lcpImageUrl = data_get($page, 'props.products.0.image_url');
+    }
+    $lcpImageUrl = is_string($lcpImageUrl) && $lcpImageUrl !== '' ? $lcpImageUrl : null;
 @endphp
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
@@ -34,6 +45,13 @@
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="csrf-token" content="{{ csrf_token() }}">
+        @if ($mediaOrigin)
+            <link rel="preconnect" href="{{ $mediaOrigin }}" crossorigin>
+            <link rel="dns-prefetch" href="{{ $mediaOrigin }}">
+        @endif
+        @if ($lcpImageUrl)
+            <link rel="preload" as="image" href="{{ $lcpImageUrl }}" fetchpriority="high">
+        @endif
 
         @if ($defaultDescription)
             <meta name="description" content="{{ $defaultDescription }}">

@@ -76,7 +76,7 @@ class HomeController extends Controller
                 'id' => $fc->collection?->id,
                 'slug' => $fc->collection?->slug,
                 'name' => (string) $fc->collection?->getTranslation('name', $lang),
-                'image_url' => $fc->collection?->imageUrl(),
+                'image_url' => $fc->collection?->imageUrl(preferPreview: true),
             ])
             ->values()
             ->all();
@@ -233,28 +233,31 @@ class HomeController extends Controller
 
     /**
      * @param  EloquentCollection<int, Promotion>|null  $activePromotions
+     * @param  array<int, array<string, mixed>>|null  $precomputedVariantPricings
      * @return array<string, mixed>
      */
     public static function formatProductCard(
         Product $product,
         string $lang,
         ?EloquentCollection $activePromotions = null,
+        ?array $precomputedVariantPricings = null,
     ): array {
-        $promotionService = app(PromotionService::class);
+        $promotionService = $precomputedVariantPricings === null ? app(PromotionService::class) : null;
         $bestVariant = null;
         $bestPricing = null;
 
         /** @var ProductVariant $variant */
         foreach ($product->variants as $variant) {
-            $pricing = $promotionService->resolveVariantPricing($variant, $product, $activePromotions);
-            if ($bestPricing === null || $pricing['price'] < $bestPricing['price']) {
+            $pricing = $precomputedVariantPricings[$variant->id]
+                ?? $promotionService?->resolveVariantPricing($variant, $product, $activePromotions);
+            if ($pricing !== null && ($bestPricing === null || $pricing['price'] < $bestPricing['price'])) {
                 $bestVariant = $variant;
                 $bestPricing = $pricing;
             }
         }
 
-        $primaryImage = $product->primaryImageUrl();
-        $gallery = $product->relationLoaded('assets') ? $product->galleryUrls() : [];
+        $primaryImage = $product->primaryImageUrl(preferPreview: true);
+        $gallery = $product->relationLoaded('assets') ? $product->galleryUrls(preferPreview: true) : [];
         $secondaryImage = null;
         foreach ($gallery as $url) {
             if ($url !== $primaryImage) {

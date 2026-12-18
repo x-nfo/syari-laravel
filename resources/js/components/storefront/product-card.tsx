@@ -11,12 +11,14 @@ interface ProductCardProps {
     product: ProductCardItem;
     locale: string;
     headingLevel?: 'h2' | 'h3';
+    priority?: boolean;
 }
 
 export function ProductCard({
     product,
     locale,
     headingLevel = 'h2',
+    priority = false,
 }: ProductCardProps) {
     const Heading = headingLevel;
     const inStock = product.in_stock;
@@ -46,6 +48,7 @@ export function ProductCard({
         variantId !== null && wishlistVariantIds.includes(variantId);
     const [wishlisted, setWishlisted] = useState(serverWishlisted);
     const [wishlistPending, setWishlistPending] = useState(false);
+    const [loadSecondary, setLoadSecondary] = useState(false);
 
     useEffect(() => {
         setWishlisted(serverWishlisted);
@@ -82,7 +85,19 @@ export function ProductCard({
     }
 
     return (
-        <div className="group relative">
+        <div
+            className="group relative"
+            onMouseEnter={() => {
+                if (product.secondary_image_url && !loadSecondary) {
+                    setLoadSecondary(true);
+                }
+            }}
+            onFocus={() => {
+                if (product.secondary_image_url && !loadSecondary) {
+                    setLoadSecondary(true);
+                }
+            }}
+        >
             <Link
                 href={`/${locale}/products/${product.slug}`}
                 className={`block focus-visible:ring-2 focus-visible:ring-karima-brand focus-visible:ring-offset-2 focus-visible:outline-none ${
@@ -101,8 +116,11 @@ export function ProductCard({
                         <img
                             src={product.image_url}
                             alt={product.name}
-                            loading="lazy"
-                            decoding="async"
+                            width={800}
+                            height={1200}
+                            loading={priority ? 'eager' : 'lazy'}
+                            fetchPriority={priority ? 'high' : undefined}
+                            decoding={priority ? 'sync' : 'async'}
                             className={`h-full w-full object-cover object-top transition-all duration-700 ease-out group-hover:scale-105 ${
                                 product.secondary_image_url
                                     ? 'group-hover:opacity-0'
@@ -115,11 +133,13 @@ export function ProductCard({
                         </div>
                     )}
 
-                    {/* Instant Secondary Gallery Image Crossfade (Zero Client Fetch) */}
-                    {product.secondary_image_url && (
+                    {/* Instant Secondary Gallery Image Crossfade (Mounted on Hover/Focus) */}
+                    {product.secondary_image_url && loadSecondary && (
                         <img
                             src={product.secondary_image_url}
                             alt={`${product.name} — Alternate`}
+                            width={800}
+                            height={1200}
                             loading="lazy"
                             decoding="async"
                             className="absolute inset-0 h-full w-full scale-105 object-cover object-top opacity-0 transition-all duration-700 ease-out group-hover:scale-100 group-hover:opacity-100"

@@ -60,10 +60,10 @@ class Product extends Model
         'is_featured' => false,
     ];
 
-    public function primaryImageUrl(): ?string
+    public function primaryImageUrl(bool $preferPreview = false): ?string
     {
         if ($this->imageAsset !== null) {
-            return $this->imageAsset->sourceUrl();
+            return $preferPreview ? $this->imageAsset->url(true) : $this->imageAsset->sourceUrl();
         }
 
         if ($this->image_path !== null && $this->image_path !== '') {
@@ -71,7 +71,7 @@ class Product extends Model
         }
 
         if ($this->featuredAsset !== null) {
-            return $this->featuredAsset->sourceUrl();
+            return $preferPreview ? $this->featuredAsset->url(true) : $this->featuredAsset->sourceUrl();
         }
 
         $firstGallery = is_array($this->gallery_paths) ? ($this->gallery_paths[0] ?? null) : null;
@@ -82,12 +82,12 @@ class Product extends Model
     /**
      * @return array<int, string>
      */
-    public function galleryUrls(): array
+    public function galleryUrls(bool $preferPreview = false): array
     {
         $urls = [];
 
         if ($this->imageAsset !== null) {
-            $urls[] = $this->imageAsset->sourceUrl();
+            $urls[] = $preferPreview ? $this->imageAsset->url(true) : $this->imageAsset->sourceUrl();
         }
 
         if ($this->image_path !== null && $this->image_path !== '') {
@@ -107,11 +107,11 @@ class Product extends Model
         }
 
         foreach ($this->assets as $asset) {
-            $urls[] = $asset->sourceUrl();
+            $urls[] = $preferPreview ? $asset->url(true) : $asset->sourceUrl();
         }
 
         if ($urls === [] && $this->featuredAsset !== null) {
-            $urls[] = $this->featuredAsset->sourceUrl();
+            $urls[] = $preferPreview ? $this->featuredAsset->url(true) : $this->featuredAsset->sourceUrl();
         }
 
         return array_values(array_unique($urls));

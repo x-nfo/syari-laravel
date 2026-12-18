@@ -9,9 +9,14 @@ use App\Models\ProductVariant;
 use App\Models\Promotion;
 use DomainException;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
+use Illuminate\Support\Facades\Cache;
 
 class PromotionService
 {
+    private const string ACTIVE_CATALOG_CACHE_KEY = 'promotions:active_catalog:v2';
+
+    private const int ACTIVE_CATALOG_CACHE_TTL_SECONDS = 60;
+
     /**
      * Fetch all currently valid active promotions for catalog pricing and promo badges.
      *
@@ -19,15 +24,50 @@ class PromotionService
      */
     public function activeCatalogPromotions(): EloquentCollection
     {
-        /** @var EloquentCollection<int, Promotion> $promotions */
-        $promotions = Promotion::query()
-            ->where('is_active', true)
-            ->orderByDesc('id')
-            ->get()
-            ->filter(static fn (Promotion $promo): bool => $promo->isCurrentlyValid())
-            ->values();
+        $cachedRows = Cache::get(self::ACTIVE_CATALOG_CACHE_KEY);
 
-        return $promotions;
+        if (! is_array($cachedRows)) {
+            $rows = Promotion::query()
+                ->where('is_active', true)
+                ->orderByDesc('id')
+                ->get();
+
+            $cachedRows = $rows
+                ->map(static fn (Promotion $promo): array => $promo->getAttributes())
+                ->values()
+                ->all();
+
+            Cache::put(
+                self::ACTIVE_CATALOG_CACHE_KEY,
+                $cachedRows,
+                self::ACTIVE_CATALOG_CACHE_TTL_SECONDS,
+            );
+
+            /** @var EloquentCollection<int, Promotion> $valid */
+            $valid = $rows
+                ->filter(static fn (Promotion $promo): bool => $promo->isCurrentlyValid())
+                ->values();
+
+            return $valid;
+        }
+
+        $hydrated = new EloquentCollection;
+
+        foreach ($cachedRows as $attributes) {
+            if (! is_array($attributes)) {
+                continue;
+            }
+
+            $promotion = new Promotion;
+            $promotion->setRawAttributes($attributes, true);
+            $promotion->exists = true;
+
+            if ($promotion->isCurrentlyValid()) {
+                $hydrated->push($promotion);
+            }
+        }
+
+        return $hydrated;
     }
 
     /**

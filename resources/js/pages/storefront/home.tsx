@@ -132,7 +132,7 @@ export default function Home({
     }
 
     return (
-        <div className="animate-fade-in">
+        <div>
             <Head
                 title={
                     locale === 'en'
@@ -239,12 +239,13 @@ export default function Home({
                     </div>
 
                     <div className="mt-8 grid grid-cols-2 gap-x-4 gap-y-12 md:gap-x-8 lg:grid-cols-4">
-                        {flashSale.products.map((product) => (
+                        {flashSale.products.map((product, index) => (
                             <ProductCard
                                 key={product.id}
                                 product={product}
                                 locale={locale}
                                 headingLevel="h3"
+                                priority={index < 4}
                             />
                         ))}
                     </div>
@@ -319,12 +320,13 @@ export default function Home({
                     </div>
 
                     <div className="grid grid-cols-2 gap-x-4 gap-y-12 md:gap-x-8 md:gap-y-16 lg:grid-cols-4">
-                        {featuredProducts.map((product) => (
+                        {featuredProducts.map((product, index) => (
                             <ProductCard
                                 key={product.id}
                                 product={product}
                                 locale={locale}
                                 headingLevel="h3"
+                                priority={index < 4}
                             />
                         ))}
                     </div>

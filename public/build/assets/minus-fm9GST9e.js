@@ -1,0 +1,1 @@
+import{t as e}from"./createLucideIcon-C9Wqog3Q.js";var t=e(`Minus`,[[`path`,{d:`M5 12h14`,key:`1ays0h`}]]);export{t};

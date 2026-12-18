@@ -5,6 +5,9 @@
 @plugin "@tailwindcss/typography";
 
 @source '../views';
+@source not '../views/filament';
+@source not '../views/mail';
+@source not '../../app/Filament';
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
 
 @custom-variant dark (&:where(.never-dark, .never-dark *));

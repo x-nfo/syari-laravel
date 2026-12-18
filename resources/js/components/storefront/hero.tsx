@@ -20,7 +20,11 @@ export interface HeroProps {
 }
 
 function useMediaQuery(query: string): boolean {
-    const [matches, setMatches] = useState(false);
+    const [matches, setMatches] = useState<boolean>(() =>
+        typeof window !== 'undefined'
+            ? window.matchMedia(query).matches
+            : false,
+    );
 
     useEffect(() => {
         const mediaQuery = window.matchMedia(query);
@@ -109,8 +113,11 @@ export function Hero({
                             <img
                                 src={resolvedDesktop}
                                 alt={imageAlt}
+                                width={1920}
+                                height={1080}
                                 loading="eager"
                                 fetchPriority="high"
+                                decoding="sync"
                                 className="h-full w-full object-cover md:animate-zoom-out"
                             />
                         </picture>
@@ -124,13 +131,13 @@ export function Hero({
                 {showContent && hasContent && (
                     <div className="relative z-10 flex h-full flex-col items-center justify-center px-6 text-center text-white">
                         {subtitle && (
-                            <span className="mb-6 text-[10px] font-medium tracking-[0.45em] text-karima-base uppercase md:mb-8 md:animate-slide-down md:text-xs">
+                            <span className="mb-6 text-[10px] font-medium tracking-[0.45em] text-karima-base uppercase md:mb-8 md:text-xs">
                                 {subtitle}
                             </span>
                         )}
 
                         {title && (
-                            <h1 className="mb-8 max-w-4xl font-serif text-4xl leading-tight font-normal tracking-tight text-white md:mb-10 md:animate-slide-up md:text-6xl lg:text-7xl">
+                            <h1 className="mb-8 max-w-4xl font-serif text-4xl leading-tight font-normal tracking-tight text-white md:mb-10 md:text-6xl lg:text-7xl">
                                 {typeof title === 'string'
                                     ? title.split(' ').map((word, idx) => (
                                           <span
@@ -149,7 +156,7 @@ export function Hero({
                         )}
 
                         {description && (
-                            <p className="mx-auto mb-10 max-w-2xl text-sm leading-relaxed font-light text-white/90 md:animate-fade-in md:text-base">
+                            <p className="mx-auto mb-10 max-w-2xl text-sm leading-relaxed font-light text-white/90 md:text-base">
                                 {description}
                             </p>
                         )}
