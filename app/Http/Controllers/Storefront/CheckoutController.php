@@ -379,11 +379,24 @@ class CheckoutController extends Controller
         );
 
         if ($adminWhatsappNumber !== null && $adminWhatsappNumber !== '') {
-            $adminWhatsappUrl = "https://wa.me/{$adminWhatsappNumber}?text=".rawurlencode(
-                $lang === 'en'
-                    ? "Hello Admin, I accidentally uploaded the wrong payment proof for order *{$order->code}*. Please reject the previous proof so I can re-upload the correct one. Thank you."
-                    : "Halo Admin, saya salah mengunggah bukti transfer untuk pesanan *{$order->code}*. Mohon bantuannya untuk menolak bukti sebelumnya agar saya bisa mengunggah ulang. Terima kasih.",
-            );
+            $itemSummary = $order->formatWhatsAppItemsSummary($lang);
+            $message = $lang === 'en'
+                ? implode("\n", [
+                    "Hello Admin, I accidentally uploaded the wrong payment proof for order *{$order->code}*. Please reject the previous proof so I can re-upload the correct one.",
+                    '',
+                    $itemSummary,
+                    '',
+                    'Thank you.',
+                ])
+                : implode("\n", [
+                    "Halo Admin, saya salah mengunggah bukti transfer untuk pesanan *{$order->code}*. Mohon bantuannya untuk menolak bukti sebelumnya agar saya bisa mengunggah ulang.",
+                    '',
+                    $itemSummary,
+                    '',
+                    'Terima kasih.',
+                ]);
+
+            $adminWhatsappUrl = "https://wa.me/{$adminWhatsappNumber}?text=".rawurlencode($message);
         }
 
         return [

@@ -36,7 +36,7 @@ class SendAdminPaymentReceiptWhatsApp implements ShouldQueueAfterCommit
         }
 
         $order = $event->order;
-        $total = 'Rp '.number_format((int) $order->grand_total, 0, ',', '.');
+        $itemSummary = $order->formatWhatsAppItemsSummary('id', 15);
 
         $message = implode("\n", [
             'Bukti transfer baru telah diunggah.',
@@ -44,7 +44,8 @@ class SendAdminPaymentReceiptWhatsApp implements ShouldQueueAfterCommit
             "Kode Order: {$order->code}",
             "Nama Pelanggan: {$order->customer_name}",
             'No. Telepon: '.($order->customer_phone ?: '-'),
-            "Total Tagihan: {$total}",
+            '',
+            $itemSummary,
             '',
             'Silakan verifikasi pembayaran di panel admin: '.url('/admin'),
         ]);

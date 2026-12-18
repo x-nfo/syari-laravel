@@ -120,3 +120,95 @@ test('checkout confirmation payload marks pdf receipts and bilingual whatsapp te
             ->where('order.admin_whatsapp_url', fn (?string $url): bool => $url !== null
                 && str_contains(urldecode($url), 'accidentally uploaded the wrong payment proof')));
 });
+
+test('checkout confirmation admin whatsapp url includes items, variant, qty, totals, and edge-case fallbacks', function (): void {
+    Storage::fake('local');
+    Storage::fake('public');
+    Storage::disk('local')->put('payment-receipts/proof.jpg', 'fake-image-bytes');
+
+    SiteSetting::query()->create(['admin_whatsapp' => '081234567890']);
+
+    $customer = User::factory()->create(['role' => UserRole::Customer]);
+    $order = makeReceiptOrder([
+        'user_id' => $customer->id,
+        'customer_email' => $customer->email,
+        'subtotal' => 820000,
+        'discount_total' => 50000,
+        'shipping_total' => 20000,
+        'grand_total' => 790000,
+    ]);
+
+    $order->items()->create([
+        'product_id' => null,
+        'product_variant_id' => null,
+        'product_name' => 'Abaya Medina',
+        'variant_name' => 'Navy - M',
+        'sku' => 'ABM-NV-M',
+        'unit_price' => 350000,
+        'quantity' => 2,
+        'line_total' => 700000,
+    ]);
+
+    $order->items()->create([
+        'product_id' => null,
+        'product_variant_id' => null,
+        'product_name' => 'Pashmina Silk',
+        'variant_name' => '',
+        'sku' => '',
+        'unit_price' => 120000,
+        'quantity' => 1,
+        'line_total' => 120000,
+    ]);
+
+    $this->actingAs($customer)
+        ->get("/id/checkout/confirmation/{$order->code}")
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('storefront/checkout-confirmation')
+            ->where('order.admin_whatsapp_url', function (?string $url): bool {
+                if ($url === null || ! str_contains($url, '%0A')) {
+                    return false;
+                }
+
+                $decoded = rawurldecode($url);
+
+                return str_contains($decoded, 'Daftar Produk:')
+                    && str_contains($decoded, '1. Abaya Medina (Navy - M) [SKU: ABM-NV-M]')
+                    && str_contains($decoded, '2 x Rp 350.000 = Rp 700.000')
+                    && str_contains($decoded, '2. Pashmina Silk')
+                    && ! str_contains($decoded, 'Pashmina Silk ()')
+                    && str_contains($decoded, '1 x Rp 120.000 = Rp 120.000')
+                    && str_contains($decoded, 'Subtotal: Rp 820.000')
+                    && str_contains($decoded, 'Diskon: -Rp 50.000')
+                    && str_contains($decoded, 'Ongkos Kirim: Rp 20.000')
+                    && str_contains($decoded, 'Total Belanja: Rp 790.000');
+            }));
+});
+
+test('order whatsapp summary caps long item lists with remaining count', function (): void {
+    $order = makeReceiptOrder([
+        'subtotal' => 1200000,
+        'grand_total' => 1200000,
+    ]);
+
+    for ($i = 1; $i <= 12; $i++) {
+        $order->items()->create([
+            'product_name' => "Produk {$i}",
+            'variant_name' => 'All Size',
+            'sku' => "SKU-{$i}",
+            'unit_price' => 100000,
+            'quantity' => 1,
+            'line_total' => 100000,
+        ]);
+    }
+
+    $summaryId = $order->formatWhatsAppItemsSummary('id', 10);
+    $summaryEn = $order->formatWhatsAppItemsSummary('en', 10);
+
+    expect($summaryId)
+        ->toContain('10. Produk 10 (All Size) [SKU: SKU-10]')
+        ->not->toContain('11. Produk 11')
+        ->toContain('... dan 2 produk lainnya')
+        ->and($summaryEn)
+        ->toContain('... and 2 more item(s)');
+});
