@@ -4,9 +4,9 @@ namespace App\Filament\Resources\Orders\Tables;
 
 use App\Enums\OrderState;
 use App\Enums\UserRole;
+use App\Filament\Resources\Orders\Actions\VerifyPaymentAction;
 use App\Models\Order;
 use App\Models\User;
-use App\Services\BankTransferService;
 use App\Services\CancelOrderAction;
 use App\Services\OrderTransitionService;
 use DomainException;
@@ -152,13 +152,17 @@ class OrdersTable
                     ->label('Verifikasi Lunas')
                     ->icon('heroicon-o-check-circle')
                     ->color('success')
-                    ->requiresConfirmation()
+                    ->modalHeading(fn (Order $record): string => VerifyPaymentAction::modalHeading($record))
+                    ->modalDescription(fn (Order $record): string => VerifyPaymentAction::modalDescription($record))
+                    ->modalSubmitActionLabel('Verifikasi Lunas')
                     ->visible(fn (Order $record): bool => $record->state->canVerifyPayment() && Gate::allows('verifyPayment', $record))
-                    ->action(function (Order $record): void {
+                    ->form(fn (Order $record): array => VerifyPaymentAction::formSchema($record))
+                    ->action(function (Order $record, array $data, mixed $livewire): void {
                         Gate::authorize('verifyPayment', $record);
 
                         try {
-                            app(BankTransferService::class)->verifyPayment($record, actor: self::currentAdmin());
+                            VerifyPaymentAction::execute($record, $data, self::currentAdmin());
+                            self::refreshTableState($record, $livewire);
 
                             Notification::make()
                                 ->title("Pembayaran #{$record->code} terverifikasi")
@@ -177,11 +181,12 @@ class OrdersTable
                     ->color('primary')
                     ->requiresConfirmation()
                     ->visible(fn (Order $record): bool => $record->state->canStartProcessing() && Gate::allows('process', $record))
-                    ->action(function (Order $record): void {
+                    ->action(function (Order $record, mixed $livewire): void {
                         Gate::authorize('process', $record);
 
                         try {
                             app(OrderTransitionService::class)->markProcessing($record, actor: self::currentAdmin());
+                            self::refreshTableState($record, $livewire);
 
                             Notification::make()
                                 ->title("Pesanan #{$record->code} sedang diproses")
@@ -206,7 +211,7 @@ class OrdersTable
                             ->required()
                             ->maxLength(120),
                     ])
-                    ->action(function (Order $record, array $data): void {
+                    ->action(function (Order $record, array $data, mixed $livewire): void {
                         Gate::authorize('ship', $record);
 
                         try {
@@ -215,6 +220,7 @@ class OrdersTable
                                 trackingNumber: (string) $data['shipping_tracking_number'],
                                 actor: self::currentAdmin(),
                             );
+                            self::refreshTableState($record, $livewire);
 
                             Notification::make()
                                 ->title("Pesanan #{$record->code} dikirim & email resi terkirim")
@@ -233,7 +239,7 @@ class OrdersTable
                     ->color('success')
                     ->requiresConfirmation()
                     ->visible(fn (Order $record): bool => $record->state->canMarkDelivered() && Gate::allows('deliver', $record))
-                    ->action(function (Order $record): void {
+                    ->action(function (Order $record, mixed $livewire): void {
                         Gate::authorize('deliver', $record);
 
                         try {
@@ -242,6 +248,7 @@ class OrdersTable
                                 actor: self::currentAdmin(),
                                 byAdmin: true,
                             );
+                            self::refreshTableState($record, $livewire);
 
                             Notification::make()
                                 ->title("Pesanan #{$record->code} selesai")
@@ -266,7 +273,7 @@ class OrdersTable
                             ->required()
                             ->maxLength(255),
                     ])
-                    ->action(function (Order $record, array $data): void {
+                    ->action(function (Order $record, array $data, mixed $livewire): void {
                         Gate::authorize('cancel', $record);
 
                         try {
@@ -276,6 +283,7 @@ class OrdersTable
                                 reason: (string) $data['reason'],
                                 byAdmin: true,
                             );
+                            self::refreshTableState($record, $livewire);
 
                             Notification::make()
                                 ->title("Pesanan #{$record->code} dibatalkan & stok dikembalikan")
@@ -290,6 +298,19 @@ class OrdersTable
                     }),
                 EditAction::make(),
             ]);
+    }
+
+    /**
+     * Refresh the row model and flush Livewire's cached table records
+     * without resetting active filters, search, or pagination.
+     */
+    private static function refreshTableState(Order $record, mixed $livewire): void
+    {
+        $record->refresh();
+
+        if (is_object($livewire) && method_exists($livewire, 'flushCachedTableRecords')) {
+            $livewire->flushCachedTableRecords();
+        }
     }
 
     private static function currentAdmin(): ?User
