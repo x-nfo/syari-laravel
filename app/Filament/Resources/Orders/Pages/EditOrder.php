@@ -3,12 +3,12 @@
 namespace App\Filament\Resources\Orders\Pages;
 
 use App\Data\ShippingQuoteResult;
+use App\Filament\Resources\Orders\Actions\VerifyPaymentAction;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Filament\Resources\Orders\Schemas\OrderForm;
 use App\Models\Address;
 use App\Models\Order;
 use App\Models\User;
-use App\Services\BankTransferService;
 use App\Services\CancelOrderAction;
 use App\Services\OrderTransitionService;
 use App\Services\RajaOngkirService;
@@ -65,17 +65,26 @@ class EditOrder extends EditRecord
                 ->label('Verifikasi Lunas')
                 ->icon('heroicon-o-check-circle')
                 ->color('success')
-                ->requiresConfirmation()
-                ->modalDescription('Pesanan akan ditandai lunas, timestamp pembayaran dicatat, dan email konfirmasi akan dikirim ke pelanggan.')
+                ->modalHeading(fn (): string => $this->record instanceof Order ? VerifyPaymentAction::modalHeading($this->record) : 'Verifikasi Lunas')
+                ->modalDescription(fn (): string => $this->record instanceof Order ? VerifyPaymentAction::modalDescription($this->record) : '')
+                ->modalSubmitActionLabel('Verifikasi Lunas')
                 ->visible(fn (): bool => $this->record instanceof Order && $this->record->state->canVerifyPayment() && Gate::allows('verifyPayment', $this->record))
-                ->action(function (): void {
+                ->form(fn (): array => $this->record instanceof Order ? VerifyPaymentAction::formSchema($this->record) : [])
+                ->action(function (array $data): void {
                     /** @var Order $order */
                     $order = $this->getRecord();
                     Gate::authorize('verifyPayment', $order);
 
                     try {
-                        app(BankTransferService::class)->verifyPayment($order, actor: $this->currentAdmin());
-                        $this->refreshFormData(['state', 'paid_at']);
+                        VerifyPaymentAction::execute($order, $data, $this->currentAdmin());
+                        $this->syncRecordState($order, [
+                            'state',
+                            'paid_at',
+                            'payment_rejection_reason',
+                            'payment_receipt_path',
+                            'payment_receipt_disk',
+                            'payment_receipt_uploaded_at',
+                        ]);
 
                         Notification::make()
                             ->title("Pembayaran #{$order->code} terverifikasi")
@@ -121,7 +130,7 @@ class EditOrder extends EditRecord
                             actor: $this->currentAdmin(),
                             note: isset($data['note']) ? (string) $data['note'] : null,
                         );
-                        $this->refreshFormData(['payment_expires_at', 'payment_reminder_sent_at']);
+                        $this->syncRecordState($order, ['payment_expires_at', 'payment_reminder_sent_at']);
 
                         Notification::make()
                             ->title("Batas bayar #{$order->code} diperpanjang s.d. {$updated->formattedPaymentExpiresAt('id')}")
@@ -168,7 +177,7 @@ class EditOrder extends EditRecord
                             actor: $this->currentAdmin(),
                             extensionHours: isset($data['extension_hours']) ? (int) $data['extension_hours'] : null,
                         );
-                        $this->refreshFormData(['state', 'payment_receipt_path', 'payment_rejection_reason', 'payment_expires_at']);
+                        $this->syncRecordState($order, ['state', 'payment_receipt_path', 'payment_rejection_reason', 'payment_expires_at', 'payment_reminder_sent_at']);
 
                         Notification::make()
                             ->title("Bukti transfer #{$order->code} ditolak — batas unggah ulang s.d. {$updated->formattedPaymentExpiresAt('id')}")
@@ -195,7 +204,7 @@ class EditOrder extends EditRecord
 
                     try {
                         app(OrderTransitionService::class)->markProcessing($order, actor: $this->currentAdmin());
-                        $this->refreshFormData(['state', 'processing_at']);
+                        $this->syncRecordState($order, ['state', 'processing_at']);
 
                         Notification::make()
                             ->title("Pesanan #{$order->code} sedang diproses")
@@ -242,7 +251,7 @@ class EditOrder extends EditRecord
                             service: isset($data['shipping_service']) ? (string) $data['shipping_service'] : null,
                             actor: $this->currentAdmin(),
                         );
-                        $this->refreshFormData(['state', 'shipping_tracking_number', 'shipping_courier', 'shipping_service', 'shipped_at']);
+                        $this->syncRecordState($order, ['state', 'shipping_tracking_number', 'shipping_courier', 'shipping_service', 'shipped_at']);
 
                         Notification::make()
                             ->title("Pesanan #{$order->code} ditandai dikirim & email resi terkirim")
@@ -274,7 +283,7 @@ class EditOrder extends EditRecord
                             actor: $this->currentAdmin(),
                             byAdmin: true,
                         );
-                        $this->refreshFormData(['state', 'delivered_at']);
+                        $this->syncRecordState($order, ['state', 'delivered_at']);
 
                         Notification::make()
                             ->title("Pesanan #{$order->code} ditandai selesai")
@@ -310,7 +319,7 @@ class EditOrder extends EditRecord
                             actor: $this->currentAdmin(),
                             note: isset($data['note']) ? (string) $data['note'] : null,
                         );
-                        $this->refreshFormData(['state', 'refunded_at']);
+                        $this->syncRecordState($order, ['state', 'refunded_at']);
 
                         Notification::make()
                             ->title("Dana pesanan #{$order->code} ditandai sudah dikembalikan")
@@ -349,7 +358,7 @@ class EditOrder extends EditRecord
                             reason: (string) $data['reason'],
                             byAdmin: true,
                         );
-                        $this->refreshFormData(['state', 'cancelled_at', 'cancel_reason']);
+                        $this->syncRecordState($order, ['state', 'cancelled_at', 'cancel_reason']);
 
                         Notification::make()
                             ->title("Pesanan #{$order->code} dibatalkan & stok dikembalikan")
@@ -451,7 +460,7 @@ class EditOrder extends EditRecord
                         'grand_total' => $tax['grand_total'],
                     ]);
 
-                    $this->refreshFormData([
+                    $this->syncRecordState($order, [
                         'shipping_courier',
                         'shipping_service',
                         'shipping_etd',
@@ -479,6 +488,18 @@ class EditOrder extends EditRecord
                         ->send();
                 }),
         ];
+    }
+
+    /**
+     * Refresh the in-memory Eloquent record and sync affected form fields
+     * so header action visibility and status placeholders re-evaluate immediately.
+     *
+     * @param  array<int, string>  $formFields
+     */
+    private function syncRecordState(Order $order, array $formFields = []): void
+    {
+        $order->refresh();
+        $this->refreshFormData($formFields);
     }
 
     private function currentAdmin(): ?User

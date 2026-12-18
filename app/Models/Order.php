@@ -150,6 +150,11 @@ class Order extends Model
         'locale' => 'id',
     ];
 
+    public function hasPaymentReceipt(): bool
+    {
+        return is_string($this->payment_receipt_path) && trim($this->payment_receipt_path) !== '';
+    }
+
     public function paymentReceiptSignatureHash(): string
     {
         return substr(hash('sha256', (string) $this->payment_receipt_path), 0, 16);
@@ -157,7 +162,7 @@ class Order extends Model
 
     public function paymentReceiptUrl(): ?string
     {
-        if (! $this->payment_receipt_path) {
+        if (! $this->hasPaymentReceipt()) {
             return null;
         }
 

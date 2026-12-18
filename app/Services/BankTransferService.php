@@ -48,24 +48,7 @@ class BankTransferService
             );
         }
 
-        $mime = strtolower((string) $file->getMimeType());
-        $extension = self::ALLOWED_RECEIPT_MIMES[$mime] ?? null;
-
-        if ($extension === null) {
-            throw new DomainException(
-                $order->locale === 'en'
-                    ? 'Invalid payment receipt file format.'
-                    : 'Format file bukti pembayaran tidak diizinkan.',
-            );
-        }
-
-        $targetDisk = $disk ?? MediaHelper::receiptDisk();
-        $filename = "{$order->code}-".now()->format('YmdHis').'-'.Str::lower(Str::random(12)).".{$extension}";
-        $storedPath = $file->storeAs('payment-receipts', $filename, $targetDisk);
-
-        if ($storedPath === false) {
-            throw new DomainException('Failed to store payment receipt.');
-        }
+        ['path' => $storedPath, 'disk' => $targetDisk] = $this->storeReceiptFile($order, $file, $disk);
 
         $previousReceiptPath = null;
         $previousReceiptDisk = null;
@@ -158,47 +141,156 @@ class BankTransferService
     /**
      * Admin verifies the bank transfer and marks order as Paid atomically.
      */
-    public function verifyPayment(Order $order, ?User $actor = null, ?string $note = null): Order
-    {
-        /** @var Order $freshOrder */
-        $freshOrder = DB::transaction(function () use ($order, $actor, $note): Order {
-            /** @var Order $lockedOrder */
-            $lockedOrder = Order::query()
-                ->whereKey($order->id)
-                ->lockForUpdate()
-                ->firstOrFail();
+    public function verifyPayment(
+        Order $order,
+        ?User $actor = null,
+        ?string $note = null,
+        ?UploadedFile $receiptFile = null,
+        ?string $disk = null,
+        bool $requireReceipt = false,
+    ): Order {
+        $uploadedReceipt = $receiptFile !== null
+            ? $this->storeReceiptFile($order, $receiptFile, $disk)
+            : null;
 
-            if (! $lockedOrder->state->canVerifyPayment() || ! $lockedOrder->state->canTransitionTo(OrderState::Paid)) {
-                throw new DomainException("Order cannot be verified in state {$lockedOrder->state->value}.");
+        $previousReceiptPath = null;
+        $previousReceiptDisk = '';
+
+        try {
+            /** @var Order $freshOrder */
+            $freshOrder = DB::transaction(function () use (
+                $order,
+                $actor,
+                $note,
+                $uploadedReceipt,
+                $requireReceipt,
+                &$previousReceiptPath,
+                &$previousReceiptDisk,
+            ): Order {
+                /** @var Order $lockedOrder */
+                $lockedOrder = Order::query()
+                    ->whereKey($order->id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
+                if (! $lockedOrder->state->canVerifyPayment() || ! $lockedOrder->state->canTransitionTo(OrderState::Paid)) {
+                    throw new DomainException("Order cannot be verified in state {$lockedOrder->state->value}.");
+                }
+
+                if ($lockedOrder->state === OrderState::AwaitingPayment
+                    && $lockedOrder->isPaymentExpired(graceMinutes: Order::PAYMENT_GRACE_MINUTES)) {
+                    throw new DomainException('Batas waktu pembayaran telah berakhir. Perpanjang batas bayar sebelum memverifikasi pesanan ini.');
+                }
+
+                $hasExistingReceipt = $lockedOrder->hasPaymentReceipt();
+
+                if ($requireReceipt && ! $hasExistingReceipt && $uploadedReceipt === null) {
+                    throw new DomainException('Bukti transfer wajib diunggah sebelum memverifikasi lunas pesanan.');
+                }
+
+                $previousState = $lockedOrder->state;
+                $previousReceiptPath = $lockedOrder->payment_receipt_path;
+                $previousReceiptDisk = $lockedOrder->payment_receipt_disk;
+
+                $updatePayload = [
+                    'state' => OrderState::Paid,
+                    'paid_at' => now(),
+                    'payment_rejection_reason' => null,
+                ];
+
+                if ($uploadedReceipt !== null) {
+                    $updatePayload['payment_receipt_path'] = $uploadedReceipt['path'];
+                    $updatePayload['payment_receipt_disk'] = $uploadedReceipt['disk'];
+                    $updatePayload['payment_receipt_uploaded_at'] = now();
+                }
+
+                $lockedOrder->update($updatePayload);
+
+                $receiptSource = match (true) {
+                    $uploadedReceipt !== null => 'admin',
+                    $hasExistingReceipt => 'customer',
+                    default => null,
+                };
+
+                $historyNote = $note !== null && trim($note) !== ''
+                    ? trim($note)
+                    : match ($receiptSource) {
+                        'admin' => 'Pembayaran transfer bank diverifikasi lunas (Diunggah oleh admin)',
+                        'customer' => 'Pembayaran transfer bank diverifikasi lunas (Bukti transfer dari pembeli)',
+                        default => 'Pembayaran transfer bank diverifikasi lunas',
+                    };
+
+                $metadata = array_filter([
+                    'receipt_source' => $receiptSource,
+                    'verified_by' => $actor?->name,
+                    'verified_at' => now()->toIso8601String(),
+                    'payment_receipt_path' => $lockedOrder->payment_receipt_path,
+                ], static fn (mixed $value): bool => $value !== null && $value !== '');
+
+                $this->transitionService->recordHistory(
+                    order: $lockedOrder,
+                    fromState: $previousState,
+                    toState: OrderState::Paid,
+                    actor: $actor,
+                    actorType: 'admin',
+                    note: $historyNote,
+                    metadata: $metadata !== [] ? $metadata : null,
+                );
+
+                return $lockedOrder->refresh();
+            });
+        } catch (Throwable $e) {
+            if ($uploadedReceipt !== null) {
+                Storage::disk($uploadedReceipt['disk'])->delete($uploadedReceipt['path']);
             }
 
-            if ($lockedOrder->state === OrderState::AwaitingPayment
-                && $lockedOrder->isPaymentExpired(graceMinutes: Order::PAYMENT_GRACE_MINUTES)) {
-                throw new DomainException('Batas waktu pembayaran telah berakhir. Perpanjang batas bayar sebelum memverifikasi pesanan ini.');
-            }
+            throw $e;
+        }
 
-            $previousState = $lockedOrder->state;
-
-            $lockedOrder->update([
-                'state' => OrderState::Paid,
-                'paid_at' => now(),
-                'payment_rejection_reason' => null,
-            ]);
-
-            $this->transitionService->recordHistory(
-                order: $lockedOrder,
-                fromState: $previousState,
-                toState: OrderState::Paid,
-                actor: $actor,
-                actorType: 'admin',
-                note: $note !== null && trim($note) !== '' ? trim($note) : 'Pembayaran transfer bank diverifikasi lunas',
-            );
-
-            return $lockedOrder->refresh();
-        });
+        if (
+            $uploadedReceipt !== null
+            && $previousReceiptPath !== null
+            && trim($previousReceiptPath) !== ''
+            && $previousReceiptDisk !== ''
+            && $previousReceiptPath !== $uploadedReceipt['path']
+        ) {
+            Storage::disk($previousReceiptDisk)->delete($previousReceiptPath);
+        }
 
         OrderPaid::dispatch($freshOrder);
 
         return $freshOrder;
+    }
+
+    /**
+     * Validate and store an uploaded payment receipt file on the configured receipt disk.
+     *
+     * @return array{path: string, disk: string}
+     */
+    private function storeReceiptFile(Order $order, UploadedFile $file, ?string $disk = null): array
+    {
+        $mime = strtolower((string) $file->getMimeType());
+        $extension = self::ALLOWED_RECEIPT_MIMES[$mime] ?? null;
+
+        if ($extension === null) {
+            throw new DomainException(
+                $order->locale === 'en'
+                    ? 'Invalid payment receipt file format.'
+                    : 'Format file bukti pembayaran tidak diizinkan.',
+            );
+        }
+
+        $targetDisk = $disk ?? MediaHelper::receiptDisk();
+        $filename = "{$order->code}-".now()->format('YmdHis').'-'.Str::lower(Str::random(12)).".{$extension}";
+        $storedPath = $file->storeAs('payment-receipts', $filename, $targetDisk);
+
+        if ($storedPath === false) {
+            throw new DomainException('Failed to store payment receipt.');
+        }
+
+        return [
+            'path' => $storedPath,
+            'disk' => $targetDisk,
+        ];
     }
 }
