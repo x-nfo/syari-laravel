@@ -111,3 +111,51 @@ test('admin receipt email is skipped safely when no admin address is configured'
 
     Mail::assertNothingQueued();
 });
+
+test('admin payment receipt whatsapp notification includes purchased items, variant, qty, and totals', function (): void {
+    config()->set('services.whatsapp.token', 'test-token');
+    config()->set('services.whatsapp.endpoint', 'https://api.fonnte.com/send');
+
+    Http::fake([
+        'https://api.fonnte.com/send' => Http::response(['status' => true], 200),
+    ]);
+
+    $settings = SiteSetting::current();
+    $settings->update([
+        'admin_whatsapp' => '081234567890',
+        'whatsapp_notifications_enabled' => true,
+    ]);
+
+    $order = createAuditNotificationOrder([
+        'subtotal' => 450000,
+        'discount_total' => 25000,
+        'shipping_total' => 15000,
+        'grand_total' => 440000,
+    ]);
+
+    $order->items()->create([
+        'product_name' => 'Gamis Safiya',
+        'variant_name' => 'Olive - L',
+        'sku' => 'GSF-OL-L',
+        'unit_price' => 450000,
+        'quantity' => 1,
+        'line_total' => 450000,
+    ]);
+
+    app(SendAdminPaymentReceiptWhatsApp::class)->handle(new PaymentReceiptUploaded($order));
+
+    Http::assertSent(function ($request) use ($order): bool {
+        $message = (string) ($request['message'] ?? '');
+
+        return $request->url() === 'https://api.fonnte.com/send'
+            && ($request['target'] ?? null) === '6281234567890'
+            && str_contains($message, "Kode Order: {$order->code}")
+            && str_contains($message, 'Daftar Produk:')
+            && str_contains($message, '1. Gamis Safiya (Olive - L) [SKU: GSF-OL-L]')
+            && str_contains($message, '1 x Rp 450.000 = Rp 450.000')
+            && str_contains($message, 'Subtotal: Rp 450.000')
+            && str_contains($message, 'Diskon: -Rp 25.000')
+            && str_contains($message, 'Ongkos Kirim: Rp 15.000')
+            && str_contains($message, 'Total Belanja: Rp 440.000');
+    });
+});

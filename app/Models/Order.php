@@ -355,6 +355,78 @@ class Order extends Model
     }
 
     /**
+     * Format purchased items and order totals for WhatsApp messages.
+     */
+    public function formatWhatsAppItemsSummary(string $lang = 'id', int $maxItems = 10): string
+    {
+        $this->loadMissing('items');
+
+        $isEn = $lang === 'en';
+        $formatRupiah = static fn (int $amount): string => 'Rp '.number_format($amount, 0, ',', '.');
+        $lines = [];
+
+        if ($this->items->isNotEmpty()) {
+            $lines[] = $isEn ? 'Order Items:' : 'Daftar Produk:';
+            $visibleItems = $this->items->take(max(1, $maxItems));
+
+            foreach ($visibleItems as $index => $item) {
+                $number = $index + 1;
+                $productName = trim((string) $item->product_name);
+
+                if ($productName === '') {
+                    $productName = $item->product?->name ?? ($isEn ? 'Product' : 'Produk');
+                }
+
+                $variantName = trim((string) $item->variant_name);
+                $sku = trim((string) $item->sku);
+
+                $title = "{$number}. {$productName}";
+                if ($variantName !== '') {
+                    $title .= " ({$variantName})";
+                }
+                if ($sku !== '') {
+                    $title .= " [SKU: {$sku}]";
+                }
+
+                $qty = max(1, (int) $item->quantity);
+                $unitPrice = (int) $item->unit_price;
+                $lineTotal = $item->line_total > 0 ? (int) $item->line_total : ($unitPrice * $qty);
+
+                $lines[] = $title;
+                $lines[] = "   {$qty} x {$formatRupiah($unitPrice)} = {$formatRupiah($lineTotal)}";
+            }
+
+            $remaining = $this->items->count() - $visibleItems->count();
+            if ($remaining > 0) {
+                $lines[] = $isEn
+                    ? "... and {$remaining} more item(s)"
+                    : "... dan {$remaining} produk lainnya";
+            }
+
+            $lines[] = '';
+        }
+
+        $lines[] = 'Subtotal: '.$formatRupiah((int) $this->subtotal);
+
+        if ((int) $this->discount_total > 0) {
+            $lines[] = ($isEn ? 'Discount: -' : 'Diskon: -').$formatRupiah((int) $this->discount_total);
+        }
+
+        if ((int) $this->shipping_total > 0) {
+            $lines[] = ($isEn ? 'Shipping: ' : 'Ongkos Kirim: ').$formatRupiah((int) $this->shipping_total);
+        }
+
+        if ((int) $this->tax_total > 0 && ! $this->tax_inclusive) {
+            $taxLabel = $this->tax_name ?: ($isEn ? 'Tax' : 'Pajak');
+            $lines[] = "{$taxLabel}: ".$formatRupiah((int) $this->tax_total);
+        }
+
+        $lines[] = ($isEn ? 'Grand Total: ' : 'Total Belanja: ').$formatRupiah((int) $this->grand_total);
+
+        return implode("\n", $lines);
+    }
+
+    /**
      * @return array<string, string>
      */
     protected function casts(): array
