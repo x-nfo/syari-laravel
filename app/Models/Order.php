@@ -374,7 +374,13 @@ class Order extends Model
                 $productName = trim((string) $item->product_name);
 
                 if ($productName === '') {
-                    $productName = $item->product?->name ?? ($isEn ? 'Product' : 'Produk');
+                    $fallbackName = $item->product !== null ? $item->product->name : null;
+                    if (is_array($fallbackName)) {
+                        $fallbackName = $fallbackName[$lang] ?? $fallbackName['id'] ?? $fallbackName['en'] ?? reset($fallbackName) ?: null;
+                    }
+                    $productName = is_string($fallbackName) && trim($fallbackName) !== ''
+                        ? trim($fallbackName)
+                        : ($isEn ? 'Product' : 'Produk');
                 }
 
                 $variantName = trim((string) $item->variant_name);
