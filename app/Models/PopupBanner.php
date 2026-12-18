@@ -70,9 +70,19 @@ class PopupBanner extends Model
 
     public static function activeForPage(bool $isHomePage = false): ?self
     {
+        $requestKey = 'popup_banner.active.'.($isHomePage ? 'home' : 'storefront');
+        $request = request();
+
+        if ($request->attributes->has($requestKey)) {
+            $memoized = $request->attributes->get($requestKey);
+
+            return $memoized instanceof self ? $memoized : null;
+        }
+
         $now = now();
 
-        return self::query()
+        $banner = self::query()
+            ->with('imageAsset')
             ->where('is_active', true)
             ->where(static fn ($q) => $q->whereNull('start_date')->orWhere('start_date', '<=', $now))
             ->where(static fn ($q) => $q->whereNull('end_date')->orWhere('end_date', '>=', $now))
@@ -80,6 +90,10 @@ class PopupBanner extends Model
             ->orderBy('sort_order')
             ->orderByDesc('id')
             ->first();
+
+        $request->attributes->set($requestKey, $banner);
+
+        return $banner;
     }
 
     /**

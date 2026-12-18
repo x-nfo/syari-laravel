@@ -8,6 +8,7 @@ use App\Models\Concerns\Auditable;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -106,6 +107,21 @@ class Promotion extends Model
                 $promotion->max_discount_amount = null;
             }
         });
+
+        static::saved(static function (): void {
+            self::clearCache();
+        });
+
+        static::deleted(static function (): void {
+            self::clearCache();
+        });
+    }
+
+    public static function clearCache(): void
+    {
+        Cache::forget('promotions:active_catalog:v2');
+        Cache::forget('promotions:active_catalog:v1');
+        Cache::forget('promotions:has_active_flash_sale:v1');
     }
 
     public function allowsCombiningWithBucket(string $bucket): bool

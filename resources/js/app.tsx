@@ -1,12 +1,13 @@
 import { createInertiaApp } from '@inertiajs/react';
-import { StrictMode } from 'react';
+import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot, hydrateRoot, type Root } from 'react-dom/client';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { initializeTheme } from '@/hooks/use-appearance';
-import AppLayout from '@/layouts/app-layout';
-import SettingsLayout from '@/layouts/settings/layout';
 import StorefrontLayout from '@/layouts/storefront-layout';
+
+const AppLayout = lazy(() => import('@/layouts/app-layout'));
+const SettingsLayout = lazy(() => import('@/layouts/settings/layout'));
 
 type InertiaRootElement = HTMLElement & { __inertiaRoot?: Root };
 
@@ -35,7 +36,9 @@ void createInertiaApp({
         const tree = (
             <StrictMode>
                 <TooltipProvider delayDuration={0}>
-                    <App {...props} />
+                    <Suspense fallback={null}>
+                        <App {...props} />
+                    </Suspense>
                     <Toaster />
                 </TooltipProvider>
             </StrictMode>

@@ -17,29 +17,9 @@
     {
       "alias": "plus-jakarta-sans",
       "family": "Plus Jakarta Sans",
-      "weight": 300,
-      "style": "normal",
-      "file": "assets/plus-jakarta-sans-300-normal-ubitlNZx.woff2",
-      "as": "font",
-      "type": "font/woff2",
-      "crossorigin": "anonymous"
-    },
-    {
-      "alias": "plus-jakarta-sans",
-      "family": "Plus Jakarta Sans",
       "weight": 400,
       "style": "normal",
       "file": "assets/plus-jakarta-sans-400-normal-Dhut76fR.woff2",
-      "as": "font",
-      "type": "font/woff2",
-      "crossorigin": "anonymous"
-    },
-    {
-      "alias": "plus-jakarta-sans",
-      "family": "Plus Jakarta Sans",
-      "weight": 500,
-      "style": "normal",
-      "file": "assets/plus-jakarta-sans-500-normal-Bf-nb4oT.woff2",
       "as": "font",
       "type": "font/woff2",
       "crossorigin": "anonymous"
@@ -55,81 +35,11 @@
       "crossorigin": "anonymous"
     },
     {
-      "alias": "plus-jakarta-sans",
-      "family": "Plus Jakarta Sans",
-      "weight": 700,
-      "style": "normal",
-      "file": "assets/plus-jakarta-sans-700-normal-CfpNZvy6.woff2",
-      "as": "font",
-      "type": "font/woff2",
-      "crossorigin": "anonymous"
-    },
-    {
       "alias": "marcellus",
       "family": "Marcellus",
       "weight": 400,
       "style": "normal",
       "file": "assets/marcellus-400-normal-86dSXJnk.woff2",
-      "as": "font",
-      "type": "font/woff2",
-      "crossorigin": "anonymous"
-    },
-    {
-      "alias": "cormorant-garamond",
-      "family": "Cormorant Garamond",
-      "weight": 300,
-      "style": "italic",
-      "file": "assets/cormorant-garamond-300-italic-qkwBXYHn.woff2",
-      "as": "font",
-      "type": "font/woff2",
-      "crossorigin": "anonymous"
-    },
-    {
-      "alias": "cormorant-garamond",
-      "family": "Cormorant Garamond",
-      "weight": 400,
-      "style": "italic",
-      "file": "assets/cormorant-garamond-400-italic-Dc_OZ8oc.woff2",
-      "as": "font",
-      "type": "font/woff2",
-      "crossorigin": "anonymous"
-    },
-    {
-      "alias": "cormorant-garamond",
-      "family": "Cormorant Garamond",
-      "weight": 500,
-      "style": "italic",
-      "file": "assets/cormorant-garamond-500-italic-Y14P-dkT.woff2",
-      "as": "font",
-      "type": "font/woff2",
-      "crossorigin": "anonymous"
-    },
-    {
-      "alias": "cormorant-garamond",
-      "family": "Cormorant Garamond",
-      "weight": 300,
-      "style": "normal",
-      "file": "assets/cormorant-garamond-300-normal-Cw-E_7L1.woff2",
-      "as": "font",
-      "type": "font/woff2",
-      "crossorigin": "anonymous"
-    },
-    {
-      "alias": "cormorant-garamond",
-      "family": "Cormorant Garamond",
-      "weight": 400,
-      "style": "normal",
-      "file": "assets/cormorant-garamond-400-normal-B-1hWBU7.woff2",
-      "as": "font",
-      "type": "font/woff2",
-      "crossorigin": "anonymous"
-    },
-    {
-      "alias": "cormorant-garamond",
-      "family": "Cormorant Garamond",
-      "weight": 500,
-      "style": "normal",
-      "file": "assets/cormorant-garamond-500-normal-BsRWmXhO.woff2",
       "as": "font",
       "type": "font/woff2",
       "crossorigin": "anonymous"

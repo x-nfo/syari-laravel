@@ -22,6 +22,8 @@ export function CollectionCard({ collection, locale }: CollectionCardProps) {
                 <img
                     src={collection.image_url}
                     alt={collection.name}
+                    width={800}
+                    height={1000}
                     loading="lazy"
                     decoding="async"
                     className="h-full w-full object-cover grayscale-[15%] transition-transform duration-1000 ease-out group-hover:scale-105 group-hover:grayscale-0"

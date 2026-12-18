@@ -74,7 +74,10 @@ class HandleInertiaRequests extends Middleware
                 if ($isStorefrontRoute) {
                     $activeCart->load([
                         'items.variant.product.featuredAsset',
+                        'items.variant.product.imageAsset',
                         'items.variant.featuredAsset',
+                        'items.variant.imageAsset',
+                        'items.variant.assets',
                         'items.variant.optionValues.optionGroup',
                     ]);
 
@@ -179,7 +182,17 @@ class HandleInertiaRequests extends Middleware
             'name' => config('app.name'),
             'locale' => $locale,
             'auth' => [
-                'user' => $user,
+                'user' => $user !== null ? [
+                    'id' => $user->id,
+                    'name' => $user->name,
+                    'first_name' => $user->first_name,
+                    'last_name' => $user->last_name,
+                    'email' => $user->email,
+                    'phone' => $user->phone,
+                    'avatar' => $user->avatar,
+                    'email_verified_at' => $user->email_verified_at?->toIso8601String(),
+                    'has_password' => $user->has_password,
+                ] : null,
             ],
             'cartCount' => fn (): int => $resolveCartState()['count'],
             'cartDrawer' => fn (): array => $resolveCartState()['drawer'],
@@ -195,7 +208,7 @@ class HandleInertiaRequests extends Middleware
                     ->values()
                     ->all();
             },
-            'hasActiveFlashSale' => static function (): bool {
+            'hasActiveFlashSale' => static fn (): bool => Cache::remember('promotions:has_active_flash_sale:v1', 60, static function (): bool {
                 $now = now();
 
                 return Promotion::query()
@@ -207,7 +220,7 @@ class HandleInertiaRequests extends Middleware
                     ->where(static fn ($q) => $q->whereNull('starts_at')->orWhere('starts_at', '<=', $now))
                     ->where(static fn ($q) => $q->whereNull('usage_limit')->orWhereColumn('usage_count', '<', 'usage_limit'))
                     ->exists();
-            },
+            }),
             'activePopupBanner' => static function () use ($isExcludedFromPopup, $routeName): ?array {
                 if ($isExcludedFromPopup) {
                     return null;

@@ -382,12 +382,13 @@ export default function CollectionPage({
                                         : 'lg:grid-cols-3'
                                 }`}
                             >
-                                {products.map((product) => (
+                                {products.map((product, index) => (
                                     <ProductCard
                                         key={product.id}
                                         product={product}
                                         locale={locale}
                                         headingLevel="h2"
+                                        priority={index < 4}
                                     />
                                 ))}
                             </div>

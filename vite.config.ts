@@ -18,6 +18,7 @@ export default defineConfig({
             fonts: [
                 bunny('Plus Jakarta Sans', {
                     weights: [300, 400, 500, 600, 700],
+                    preload: [{ weight: 400 }, { weight: 600 }],
                 }),
                 bunny('Marcellus', {
                     weights: [400],
@@ -25,6 +26,7 @@ export default defineConfig({
                 bunny('Cormorant Garamond', {
                     weights: [300, 400, 500],
                     styles: ['normal', 'italic'],
+                    preload: false,
                 }),
             ],
         }),

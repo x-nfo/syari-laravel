@@ -100,6 +100,18 @@ class CollectionFilterService
 
         /** @var EloquentCollection<int, Product> $catalogProducts */
         $catalogProducts = $baseQuery
+            ->select([
+                'products.id',
+                'products.slug',
+                'products.name',
+                'products.image_path',
+                'products.gallery_paths',
+                'products.featured_asset_id',
+                'products.image_asset_id',
+                'products.is_enabled',
+                'products.is_featured',
+                'products.created_at',
+            ])
             ->with([
                 'featuredAsset',
                 'imageAsset',
@@ -126,7 +138,15 @@ class CollectionFilterService
         $matchedCards = [];
 
         foreach ($catalogProducts as $product) {
-            $card = HomeController::formatProductCard($product, $lang, $activePromotions);
+            /** @var array<int, array<string, mixed>> $variantPricings */
+            $variantPricings = [];
+
+            /** @var ProductVariant $variant */
+            foreach ($product->variants as $variant) {
+                $variantPricings[$variant->id] = $this->promotionService->resolveVariantPricing($variant, $product, $activePromotions);
+            }
+
+            $card = HomeController::formatProductCard($product, $lang, $activePromotions, $variantPricings);
             $cardPrice = (int) ($card['price'] ?? 0);
             if ($cardPrice > 0) {
                 $observedPrices[] = $cardPrice;
@@ -168,7 +188,7 @@ class CollectionFilterService
 
             /** @var ProductVariant $variant */
             foreach ($product->variants as $variant) {
-                $variantPricing = $this->promotionService->resolveVariantPricing($variant, $product, $activePromotions);
+                $variantPricing = $variantPricings[$variant->id];
                 $variantPrice = $variantPricing['price'];
                 if ($variantPrice > 0) {
                     $observedPrices[] = $variantPrice;

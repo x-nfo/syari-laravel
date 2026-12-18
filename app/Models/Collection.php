@@ -43,10 +43,10 @@ class Collection extends Model
     /** @var array<int, string> */
     public array $translatable = ['name', 'description'];
 
-    public function imageUrl(): ?string
+    public function imageUrl(bool $preferPreview = false): ?string
     {
         if ($this->featuredAsset !== null) {
-            return $this->featuredAsset->sourceUrl();
+            return $preferPreview ? $this->featuredAsset->url(true) : $this->featuredAsset->sourceUrl();
         }
 
         if ($this->image_path !== null && $this->image_path !== '') {
