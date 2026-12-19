@@ -61,4 +61,4 @@ FEATURES_AND_PRD.md
 /database/seeders/data/customers_snapshot.json
 /database/seeders/data/order_snapshot.json
 /database/seeders/CustomerSeeder.php
-/database/seeders/OrderSeeder.php
+/database/seeders/OrderSeeder.php/database/seeders/data/vendure_snapshot.json
