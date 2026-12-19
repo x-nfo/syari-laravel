@@ -95,7 +95,11 @@ class CheckoutService
      *     locale?: string,
      *     notes?: string|null,
      *     session_id?: string|null,
-     *     idempotency_key?: string|null
+     *     idempotency_key?: string|null,
+     *     fb_fbp?: string|null,
+     *     fb_fbc?: string|null,
+     *     fb_client_ip?: string|null,
+     *     fb_user_agent?: string|null
      * }  $input
      */
     public function placeOrder(Cart $cart, array $input, ?User $authenticatedUser = null): Order
@@ -392,6 +396,10 @@ class CheckoutService
                     'locale' => $locale,
                     'notes' => $input['notes'] ?? null,
                     'idempotency_key' => $idempotencyKey,
+                    'fb_fbp' => $input['fb_fbp'] ?? null,
+                    'fb_fbc' => $input['fb_fbc'] ?? null,
+                    'fb_client_ip' => $input['fb_client_ip'] ?? null,
+                    'fb_user_agent' => $input['fb_user_agent'] ?? null,
                 ]);
 
                 $this->orderTransitionService->recordHistory(

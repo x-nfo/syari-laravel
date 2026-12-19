@@ -60,6 +60,11 @@ use Illuminate\Support\Facades\URL;
  * @property CarbonImmutable|null $payment_reminder_sent_at
  * @property string $locale
  * @property string|null $notes
+ * @property string|null $fb_fbp
+ * @property string|null $fb_fbc
+ * @property string|null $fb_client_ip
+ * @property string|null $fb_user_agent
+ * @property CarbonImmutable|null $meta_purchase_sent_at
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  */
@@ -108,6 +113,11 @@ use Illuminate\Support\Facades\URL;
     'payment_reminder_sent_at',
     'locale',
     'notes',
+    'fb_fbp',
+    'fb_fbc',
+    'fb_client_ip',
+    'fb_user_agent',
+    'meta_purchase_sent_at',
 ])]
 class Order extends Model
 {
@@ -460,6 +470,7 @@ class Order extends Model
             'placed_at' => 'datetime',
             'payment_expires_at' => 'datetime',
             'payment_reminder_sent_at' => 'datetime',
+            'meta_purchase_sent_at' => 'datetime',
         ];
     }
 }

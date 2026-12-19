@@ -17,6 +17,7 @@ use App\Services\CartService;
 use App\Services\CheckoutService;
 use App\Services\OrderAccessService;
 use App\Services\OrderTransitionService;
+use App\Support\MetaAttribution;
 use DomainException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -84,6 +85,7 @@ class CheckoutController extends Controller
 
                     return [
                         'id' => $item->id,
+                        'variant_id' => $item->product_variant_id,
                         'quantity' => $item->quantity,
                         'product_name' => $product !== null ? (string) $product->getTranslation('name', $lang) : '',
                         'variant_name' => $variant !== null ? (string) $variant->getTranslation('name', $lang) : '',
@@ -173,6 +175,7 @@ class CheckoutController extends Controller
                 'notes' => isset($validated['notes']) ? (string) $validated['notes'] : null,
                 'session_id' => $request->session()->getId(),
                 'idempotency_key' => $validated['idempotency_key'] ?? null,
+                ...MetaAttribution::fromRequest($request),
             ], $user);
         } catch (DomainException $e) {
             return back()->with('error', $e->getMessage());

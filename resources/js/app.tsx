@@ -4,6 +4,7 @@ import { createRoot, hydrateRoot, type Root } from 'react-dom/client';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { initializeTheme } from '@/hooks/use-appearance';
+import { trackSpaPageViews } from '@/hooks/use-meta-pixel';
 import StorefrontLayout from '@/layouts/storefront-layout';
 
 const AppLayout = lazy(() => import('@/layouts/app-layout'));
@@ -66,3 +67,4 @@ void createInertiaApp({
 
 // This will set light / dark mode on load...
 initializeTheme();
+trackSpaPageViews();

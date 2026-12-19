@@ -284,6 +284,7 @@ class HandleInertiaRequests extends Middleware
                 'success' => $request->hasSession() ? $request->session()->get('success') : null,
                 'error' => $request->hasSession() ? $request->session()->get('error') : null,
                 'cart_added' => $request->hasSession() ? $request->session()->get('cart_added') : null,
+                'meta_pixel' => $request->hasSession() ? $request->session()->get('meta_pixel') : null,
             ],
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];

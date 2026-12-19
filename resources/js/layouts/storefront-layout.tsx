@@ -22,6 +22,8 @@ import {
 import type { CartDrawerData } from '@/components/storefront/cart-drawer';
 import { FeaturesBar } from '@/components/storefront/features-bar';
 import { FlashToast } from '@/components/storefront/flash-toast';
+import { useMetaPixelFlash } from '@/hooks/use-meta-pixel';
+import type { MetaPixelFlash } from '@/lib/meta-pixel';
 import type { PopupBannerData } from '@/components/storefront/popup-banner-modal';
 
 const CartDrawer = lazy(() =>
@@ -85,6 +87,7 @@ export interface StorefrontSharedProps {
             variant_id: number;
             timestamp: number;
         } | null;
+        meta_pixel?: MetaPixelFlash | null;
     };
     auth: {
         user: { id: number; name: string; email: string } | null;
@@ -197,6 +200,8 @@ export default function StorefrontLayout({
         null,
     );
     const headerRef = useRef<HTMLElement | null>(null);
+
+    useMetaPixelFlash(flash.meta_pixel);
 
     const pathname = page.url.split('?')[0];
     const isHome = pathname === `/${locale}` || pathname === `/${locale}/`;

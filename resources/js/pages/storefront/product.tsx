@@ -10,7 +10,7 @@ import {
     Tag,
     Zap,
 } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { CountdownTimer } from '@/components/storefront/countdown-timer';
 import {
     type AppliedAutoPromoItem,
@@ -25,6 +25,7 @@ import {
     type ProductReviewSummary,
 } from '@/components/storefront/product-reviews';
 import { QuantityInput } from '@/components/storefront/quantity-input';
+import { trackPixel } from '@/lib/meta-pixel';
 import { RelatedProducts } from '@/components/storefront/related-products';
 import {
     SizeGuideModal,
@@ -296,6 +297,18 @@ export default function ProductPage({
           ) ?? product.variants.find((v) => v.id === selectedVariantId))
         : (product.variants.find((v) => v.id === selectedVariantId) ??
           product.variants[0]);
+
+    useEffect(() => {
+        trackPixel('ViewContent', {
+            content_ids: activeVariant ? [String(activeVariant.id)] : [],
+            content_type: 'product',
+            content_name: product.name,
+            value: activeVariant?.price ?? 0,
+            currency: 'IDR',
+        });
+        // Once per product view, not on every variant switch.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [product.id]);
 
     const isWishlisted = Boolean(
         activeVariant &&

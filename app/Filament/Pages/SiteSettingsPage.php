@@ -28,6 +28,7 @@ use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Support\Arr;
 use Illuminate\Support\HtmlString;
 use Spatie\Activitylog\Models\Activity;
 use UnitEnum;
@@ -69,9 +70,18 @@ class SiteSettingsPage extends Page
 
     public function mount(): void
     {
-        $setting = SiteSetting::current();
+        $this->form->fill($this->formState(SiteSetting::current()));
+    }
 
-        $this->form->fill($setting->attributesToArray());
+    /**
+     * The CAPI access token is a secret: it must never be hydrated into the
+     * Livewire payload that is sent back to the browser.
+     *
+     * @return array<string, mixed>
+     */
+    private function formState(SiteSetting $setting): array
+    {
+        return Arr::except($setting->attributesToArray(), ['meta_capi_token']);
     }
 
     public function getSubheading(): ?string
@@ -549,6 +559,33 @@ class SiteSettingsPage extends Page
                                                 'regex' => 'Meta Pixel ID harus berupa angka (5–20 digit).',
                                             ]),
                                     ]),
+
+                                Section::make('Meta Conversions API (Server-Side)')
+                                    ->description('Mengirim event Purchase dari server saat admin memverifikasi pembayaran lunas. Order code tidak pernah dikirim ke Meta. Membutuhkan Meta Pixel ID di atas.')
+                                    ->columns(2)
+                                    ->schema([
+                                        TextInput::make('meta_capi_token')
+                                            ->label('Conversions API Access Token')
+                                            ->password()
+                                            ->revealable()
+                                            ->autocomplete('off')
+                                            ->maxLength(1000)
+                                            ->placeholder(static fn (): string => SiteSetting::query()->whereNotNull('meta_capi_token')->exists() ? '•••••••• (tersimpan, isi untuk mengganti)' : 'EAAB...')
+                                            ->dehydrated(static fn (?string $state): bool => filled($state))
+                                            ->helperText('Dibuat di Events Manager → Settings → Conversions API. Disimpan terenkripsi.'),
+                                        TextInput::make('meta_test_event_code')
+                                            ->label('Test Event Code (Opsional)')
+                                            ->placeholder('TEST12345')
+                                            ->regex('/^[A-Za-z0-9]{1,64}$/')
+                                            ->validationMessages([
+                                                'regex' => 'Test Event Code hanya boleh huruf dan angka.',
+                                            ])
+                                            ->helperText('Isi hanya saat menguji di tab Test Events. Kosongkan di produksi, event test tidak dihitung sebagai konversi.'),
+                                        Toggle::make('clear_meta_capi_token')
+                                            ->label('Hapus token yang tersimpan')
+                                            ->dehydrated(true)
+                                            ->columnSpanFull(),
+                                    ]),
                             ]),
                     ]),
             ]);
@@ -579,11 +616,16 @@ class SiteSettingsPage extends Page
 
         $state = $this->form->getState();
 
+        if (($state['clear_meta_capi_token'] ?? false) === true) {
+            $state['meta_capi_token'] = null;
+        }
+        unset($state['clear_meta_capi_token']);
+
         $setting = SiteSetting::current();
         $setting->update($state);
         SiteSetting::clearCache();
 
-        $this->form->fill($setting->refresh()->attributesToArray());
+        $this->form->fill($this->formState($setting->refresh()));
 
         Notification::make()
             ->title('Pengaturan toko berhasil disimpan')
