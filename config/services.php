@@ -87,6 +87,10 @@ return [
         'admin_phone' => env('ADMIN_WHATSAPP_NUMBER'),
     ],
 
+    'meta' => [
+        'graph_version' => env('META_GRAPH_VERSION', 'v23.0'),
+    ],
+
     'karima' => [
         'preview_token' => env('STOREFRONT_PREVIEW_TOKEN'),
         'admin_email' => env('ADMIN_EMAIL', 'info@karimasyari.com'),

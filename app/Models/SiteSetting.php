@@ -63,6 +63,8 @@ use Spatie\Activitylog\Support\LogOptions;
  * @property string|null $seo_og_image_path
  * @property string|null $google_analytics_id
  * @property string|null $meta_pixel_id
+ * @property string|null $meta_capi_token
+ * @property string|null $meta_test_event_code
  */
 #[Fillable([
     'store_name',
@@ -116,12 +118,14 @@ use Spatie\Activitylog\Support\LogOptions;
     'image_asset_id',
     'google_analytics_id',
     'meta_pixel_id',
+    'meta_capi_token',
+    'meta_test_event_code',
 ])]
 class SiteSetting extends Model
 {
     use LogsActivity;
 
-    public const string CACHE_KEY = 'site_settings:current:v8';
+    public const string CACHE_KEY = 'site_settings:current:v9';
 
     private const string STATIC_FAVICON_CACHE_KEY = 'site_settings:static_favicons:v1';
 
@@ -626,6 +630,7 @@ class SiteSetting extends Model
             'tax_inclusive' => 'boolean',
             'tax_on_shipping' => 'boolean',
             'rajaongkir_couriers' => 'array',
+            'meta_capi_token' => 'encrypted',
         ];
     }
 }

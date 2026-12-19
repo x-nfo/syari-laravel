@@ -19,6 +19,7 @@ import {
     formatTaxRate,
     type StorefrontSharedProps,
 } from '@/layouts/storefront-layout';
+import { trackPixel } from '@/lib/meta-pixel';
 
 interface AppliedPromotionData {
     id?: number;
@@ -86,6 +87,7 @@ interface CheckoutProps {
         coupon_code: string | null;
         items: Array<{
             id: number;
+            variant_id?: number | null;
             quantity: number;
             product_name: string;
             variant_name: string;
@@ -126,6 +128,23 @@ export default function CheckoutPage({
 }: CheckoutProps) {
     const { locale, auth, siteSettings } =
         usePage<StorefrontSharedProps>().props;
+
+    useEffect(() => {
+        trackPixel('InitiateCheckout', {
+            content_ids: cart.items
+                .filter((item) => item.variant_id)
+                .map((item) => String(item.variant_id)),
+            content_type: 'product',
+            num_items: cart.items.reduce((sum, item) => sum + item.quantity, 0),
+            value: cart.items.reduce(
+                (sum, item) => sum + (item.final_line_total ?? item.line_total),
+                0,
+            ),
+            currency: 'IDR',
+        });
+        // Once per checkout page view.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
     const [destQuery, setDestQuery] = useState(regionLabel(defaultAddress));
     const [selectedAddressId, setSelectedAddressId] = useState<number | null>(
         defaultAddress?.id ?? null,

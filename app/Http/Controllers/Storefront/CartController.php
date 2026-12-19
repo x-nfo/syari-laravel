@@ -128,6 +128,20 @@ class CartController extends Controller
         }
 
         $shouldOpenDrawer = $request->boolean('open_drawer', true);
+        $quantity = (int) ($validated['quantity'] ?? 1);
+
+        // Consumed once by the storefront to fire the Meta Pixel AddToCart event.
+        $request->session()->flash('meta_pixel', [
+            'event' => 'AddToCart',
+            'nonce' => (int) round(microtime(true) * 1000),
+            'params' => [
+                'content_ids' => [(string) $variant->id],
+                'content_type' => 'product',
+                'value' => (int) $variant->price * $quantity,
+                'currency' => 'IDR',
+                'contents' => [['id' => (string) $variant->id, 'quantity' => $quantity]],
+            ],
+        ]);
 
         if ($shouldOpenDrawer) {
             return back()->with('cart_added', [

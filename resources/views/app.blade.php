@@ -109,18 +109,28 @@
 
         @fonts
 
+        @if (($validGaId || $validPixelId) && ! $hideAnalytics)
+            {{-- Defense in depth: never start trackers on a document whose referrer is an order-code URL. --}}
+            <script>
+                window.__skipAnalytics = /\/(checkout\/(confirmation|success)|track-order)(\/|\?|$)/.test(document.referrer);
+            </script>
+        @endif
+
         @if ($validGaId && ! $hideAnalytics)
-            <script async src="https://www.googletagmanager.com/gtag/js?id={{ urlencode($validGaId) }}"></script>
+            <script>if (!window.__skipAnalytics) { var s = document.createElement('script'); s.async = true; s.src = 'https://www.googletagmanager.com/gtag/js?id={{ urlencode($validGaId) }}'; document.head.appendChild(s); }</script>
             <script>
                 window.dataLayer = window.dataLayer || [];
                 function gtag(){dataLayer.push(arguments);}
-                gtag('js', new Date());
-                gtag('config', @js($validGaId));
+                if (!window.__skipAnalytics) {
+                    gtag('js', new Date());
+                    gtag('config', @js($validGaId));
+                }
             </script>
         @endif
 
         @if ($validPixelId && ! $hideAnalytics)
             <script>
+                if (!window.__skipAnalytics) {
                 !function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?
                 n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;
                 n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;
@@ -128,6 +138,7 @@
                 document,'script','https://connect.facebook.net/en_US/fbevents.js');
                 fbq('init', @js($validPixelId));
                 fbq('track', 'PageView');
+                }
             </script>
         @endif
 
