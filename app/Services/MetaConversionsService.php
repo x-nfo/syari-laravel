@@ -52,7 +52,7 @@ class MetaConversionsService
 
         $paidAt = $order->paid_at ?? now();
 
-        if ($paidAt->timestamp < now()->subSeconds(self::MAX_EVENT_AGE_SECONDS)->timestamp) {
+        if ($paidAt->getTimestamp() < now()->subSeconds(self::MAX_EVENT_AGE_SECONDS)->getTimestamp()) {
             Log::warning('Meta CAPI Purchase skipped: payment is older than the accepted window.', [
                 'order_id' => $order->id,
             ]);
@@ -61,7 +61,7 @@ class MetaConversionsService
         }
 
         $payload = [
-            'data' => [$this->buildPurchaseEvent($order, $paidAt->timestamp)],
+            'data' => [$this->buildPurchaseEvent($order, $paidAt->getTimestamp())],
         ];
 
         $testCode = trim((string) $settings->meta_test_event_code);
@@ -111,7 +111,7 @@ class MetaConversionsService
                 'content_ids' => array_column($contents, 'id'),
                 'contents' => $contents,
                 'num_items' => (int) array_sum(array_column($contents, 'quantity')),
-            ], static fn (mixed $value): bool => $value !== [] && $value !== null),
+            ], static fn (mixed $value): bool => $value !== []),
         ];
     }
 
@@ -120,7 +120,7 @@ class MetaConversionsService
      */
     private function buildUserData(Order $order): array
     {
-        $address = is_array($order->shipping_address) ? $order->shipping_address : [];
+        $address = $order->shipping_address;
 
         [$firstName, $lastName] = $this->splitName((string) $order->customer_name);
 

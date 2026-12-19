@@ -15,8 +15,10 @@ final class MetaAttribution
      */
     public static function fromRequest(Request $request): array
     {
-        $fbp = (string) $request->cookie('_fbp', '');
-        $fbc = (string) $request->cookie('_fbc', '');
+        $rawFbp = $request->cookie('_fbp');
+        $rawFbc = $request->cookie('_fbc');
+        $fbp = is_string($rawFbp) ? $rawFbp : '';
+        $fbc = is_string($rawFbc) ? $rawFbc : '';
         $ip = $request->ip();
         $userAgent = trim((string) $request->userAgent());
 
