@@ -23,6 +23,7 @@ use Illuminate\Support\Facades\DB;
  * @property int $min_order_amount
  * @property array<int, int>|null $target_product_ids
  * @property array<int, int>|null $target_collection_ids
+ * @property array<int, int>|null $target_variant_ids
  * @property CarbonImmutable|null $starts_at
  * @property CarbonImmutable|null $ends_at
  * @property int|null $usage_limit
@@ -48,6 +49,7 @@ use Illuminate\Support\Facades\DB;
     'min_order_amount',
     'target_product_ids',
     'target_collection_ids',
+    'target_variant_ids',
     'starts_at',
     'ends_at',
     'usage_limit',
@@ -249,9 +251,7 @@ class Promotion extends Model
             $domain = 'gmail.com';
         }
 
-        if (in_array($domain, ['gmail.com', 'outlook.com', 'hotmail.com', 'live.com', 'icloud.com', 'yahoo.com', 'proton.me', 'protonmail.com'], true)) {
-            $local = explode('+', $local, 2)[0];
-        }
+        $local = explode('+', $local, 2)[0];
 
         if ($domain === 'gmail.com') {
             $local = str_replace('.', '', $local);
@@ -260,37 +260,77 @@ class Promotion extends Model
         return "{$local}@{$domain}";
     }
 
-    public function hasCustomerReachedLimit(?string $customerEmail, ?int $userId = null, bool $forUpdate = false): bool
+    public static function canonicalizePhone(?string $phone): ?string
     {
+        $digits = preg_replace('/\D+/', '', trim((string) $phone)) ?? '';
+
+        if ($digits === '' || strlen($digits) < 8) {
+            return null;
+        }
+
+        if (str_starts_with($digits, '0')) {
+            return '62'.substr($digits, 1);
+        }
+
+        if (str_starts_with($digits, '8')) {
+            return '62'.$digits;
+        }
+
+        return $digits;
+    }
+
+    public function hasCustomerReachedLimit(
+        ?string $customerEmail,
+        ?int $userId = null,
+        bool $forUpdate = false,
+        ?string $customerPhone = null,
+    ): bool {
         if ($this->per_customer_limit === null || $this->per_customer_limit <= 0) {
             return false;
         }
 
         $rawEmail = strtolower(trim((string) $customerEmail));
         $canonicalEmail = self::canonicalizeEmail($customerEmail);
+        $rawPhone = trim((string) $customerPhone);
+        $canonicalPhone = self::canonicalizePhone($customerPhone);
 
-        if ($canonicalEmail === '' && $userId === null) {
+        if ($canonicalEmail === '' && $userId === null && $canonicalPhone === null) {
             return false;
         }
 
         $promotionId = $this->id;
         $excludedStates = [OrderState::Cancelled->value, OrderState::Refunded->value];
         $emailsToMatch = array_values(array_unique(array_filter([$canonicalEmail, $rawEmail])));
+        $phonesToMatch = array_values(array_unique(array_filter([$canonicalPhone, $rawPhone])));
 
         $ledgerQuery = DB::table('promotion_usages')
             ->join('orders', 'orders.id', '=', 'promotion_usages.order_id')
             ->where('promotion_usages.promotion_id', $promotionId)
             ->whereNotIn('orders.state', $excludedStates)
-            ->where(static function ($query) use ($emailsToMatch, $userId): void {
-                if ($userId !== null && $emailsToMatch !== []) {
-                    $query->where('promotion_usages.user_id', $userId)
-                        ->orWhere('orders.user_id', $userId)
-                        ->orWhereIn('promotion_usages.customer_email', $emailsToMatch);
-                } elseif ($userId !== null) {
+            ->where(static function ($query) use ($emailsToMatch, $userId, $canonicalPhone): void {
+                $hasCondition = false;
+
+                if ($userId !== null) {
                     $query->where('promotion_usages.user_id', $userId)
                         ->orWhere('orders.user_id', $userId);
-                } else {
-                    $query->whereIn('promotion_usages.customer_email', $emailsToMatch);
+                    $hasCondition = true;
+                }
+
+                if ($emailsToMatch !== []) {
+                    if ($hasCondition) {
+                        $query->orWhereIn('promotion_usages.customer_email', $emailsToMatch);
+                    } else {
+                        $query->whereIn('promotion_usages.customer_email', $emailsToMatch);
+                        $hasCondition = true;
+                    }
+                }
+
+                if ($canonicalPhone !== null) {
+                    if ($hasCondition) {
+                        $query->orWhere('promotion_usages.customer_phone', $canonicalPhone);
+                    } else {
+                        $query->where('promotion_usages.customer_phone', $canonicalPhone);
+                    }
                 }
             });
 
@@ -308,19 +348,28 @@ class Promotion extends Model
                 $query->where('promotion_id', $promotionId)
                     ->orWhereHas('appliedPromotions', static fn ($sub) => $sub->where('promotion_id', $promotionId));
             })
-            ->where(static function ($query) use ($emailsToMatch, $userId): void {
+            ->where(static function ($query) use ($emailsToMatch, $userId, $phonesToMatch): void {
+                $hasCondition = false;
+
                 if ($userId !== null) {
                     $query->where('user_id', $userId);
-                    foreach ($emailsToMatch as $email) {
+                    $hasCondition = true;
+                }
+
+                foreach ($emailsToMatch as $email) {
+                    if ($hasCondition) {
                         $query->orWhereRaw('LOWER(customer_email) = ?', [$email]);
+                    } else {
+                        $query->whereRaw('LOWER(customer_email) = ?', [$email]);
+                        $hasCondition = true;
                     }
-                } else {
-                    foreach ($emailsToMatch as $index => $email) {
-                        if ($index === 0) {
-                            $query->whereRaw('LOWER(customer_email) = ?', [$email]);
-                        } else {
-                            $query->orWhereRaw('LOWER(customer_email) = ?', [$email]);
-                        }
+                }
+
+                if ($phonesToMatch !== []) {
+                    if ($hasCondition) {
+                        $query->orWhereIn('customer_phone', $phonesToMatch);
+                    } else {
+                        $query->whereIn('customer_phone', $phonesToMatch);
                     }
                 }
             });
@@ -355,6 +404,10 @@ class Promotion extends Model
             return 'Ongkir maks. Rp '.number_format($this->discount_value, 0, ',', '.');
         }
 
+        if ($this->type === PromotionType::SpecificProductsFixedPrice) {
+            return 'Jadi Rp '.number_format($this->discount_value, 0, ',', '.');
+        }
+
         return 'Rp '.number_format($this->discount_value, 0, ',', '.');
     }
 
@@ -370,6 +423,7 @@ class Promotion extends Model
             'min_order_amount' => 'integer',
             'target_product_ids' => 'array',
             'target_collection_ids' => 'array',
+            'target_variant_ids' => 'array',
             'starts_at' => 'datetime',
             'ends_at' => 'datetime',
             'usage_limit' => 'integer',

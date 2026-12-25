@@ -68,6 +68,7 @@ class CheckoutController extends Controller
             'default_address' => $defaultAddress,
             'cart' => [
                 'coupon_code' => $cart->coupon_code,
+                'coupon_codes' => $cart->normalizedCouponCodes(),
                 'rajaongkir_destination_id' => $cart->rajaongkir_destination_id,
                 'shipping_courier' => $cart->shipping_courier,
                 'shipping_service' => $cart->shipping_service,

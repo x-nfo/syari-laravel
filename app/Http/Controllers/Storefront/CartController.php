@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\CartItem;
 use App\Models\ProductVariant;
 use App\Services\CartService;
+use App\Services\PromotionService;
 use DomainException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -16,6 +17,7 @@ class CartController extends Controller
 {
     public function __construct(
         private readonly CartService $cartService,
+        private readonly PromotionService $promotionService,
     ) {}
 
     public function show(Request $request, string $lang): Response
@@ -36,6 +38,7 @@ class CartController extends Controller
             'cart' => [
                 'id' => $cart->id,
                 'coupon_code' => $cart->coupon_code,
+                'coupon_codes' => $cart->normalizedCouponCodes(),
                 'shipping_courier' => $cart->shipping_courier,
                 'shipping_service' => $cart->shipping_service,
                 'shipping_cost' => $cart->shipping_cost,
@@ -119,7 +122,9 @@ class CartController extends Controller
         ]);
 
         $cart = $this->cartService->resolveForRequest($request);
-        $variant = ProductVariant::query()->findOrFail((int) $validated['variant_id']);
+        $variant = ProductVariant::query()
+            ->with('product.collections')
+            ->findOrFail((int) $validated['variant_id']);
 
         try {
             $this->cartService->addItem($cart, $variant, (int) ($validated['quantity'] ?? 1));
@@ -129,6 +134,7 @@ class CartController extends Controller
 
         $shouldOpenDrawer = $request->boolean('open_drawer', true);
         $quantity = (int) ($validated['quantity'] ?? 1);
+        $pricing = $this->promotionService->resolveVariantPricing($variant, $variant->product);
 
         // Consumed once by the storefront to fire the Meta Pixel AddToCart event.
         $request->session()->flash('meta_pixel', [
@@ -137,7 +143,7 @@ class CartController extends Controller
             'params' => [
                 'content_ids' => [(string) $variant->id],
                 'content_type' => 'product',
-                'value' => (int) $variant->price * $quantity,
+                'value' => $pricing['price'] * $quantity,
                 'currency' => 'IDR',
                 'contents' => [['id' => (string) $variant->id, 'quantity' => $quantity]],
             ],
@@ -197,8 +203,12 @@ class CartController extends Controller
 
     public function removeCoupon(Request $request): RedirectResponse
     {
+        $validated = $request->validate([
+            'coupon_code' => ['nullable', 'string', 'max:64'],
+        ]);
+
         $cart = $this->cartService->resolveForRequest($request);
-        $this->cartService->removeCoupon($cart);
+        $this->cartService->removeCoupon($cart, $validated['coupon_code'] ?? null);
 
         return back()->with('success', 'Kode kupon dihapus.');
     }

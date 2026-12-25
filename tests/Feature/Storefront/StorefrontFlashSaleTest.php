@@ -116,3 +116,44 @@ test('active and upcoming flash sales render on homepage, dedicated flash-sale p
         ->assertOk()
         ->assertSee('PAYDAY FLASH');
 });
+
+test('flash sale targeting only target_variant_ids surfaces product on flash sale page', function (): void {
+    $product = Product::query()->create([
+        'slug' => 'khimar-flash-variant-only',
+        'name' => ['id' => 'Khimar Flash Varian', 'en' => 'Variant Flash Khimar'],
+        'is_enabled' => true,
+    ]);
+    $targetVariant = ProductVariant::query()->create([
+        'product_id' => $product->id,
+        'sku' => 'FLV-001',
+        'name' => ['id' => 'Sage / M', 'en' => 'Sage / M'],
+        'price' => 200000,
+        'stock_on_hand' => 10,
+    ]);
+    ProductVariant::query()->create([
+        'product_id' => $product->id,
+        'sku' => 'FLV-002',
+        'name' => ['id' => 'Black / L', 'en' => 'Black / L'],
+        'price' => 200000,
+        'stock_on_hand' => 10,
+    ]);
+
+    Promotion::query()->create([
+        'code' => null,
+        'name' => 'Flash Varian Sage 20%',
+        'type' => PromotionType::SpecificProductsPercentage,
+        'discount_value' => 20,
+        'target_variant_ids' => [$targetVariant->id],
+        'starts_at' => now()->subHour(),
+        'ends_at' => now()->addHours(2),
+        'is_active' => true,
+        'is_flash_sale' => true,
+        'flash_sale_badge' => 'Flash Sage',
+    ]);
+
+    $this->get('/id/flash-sale')
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->has('activeSessions', 1)
+            ->where('activeSessions.0.products.0.slug', 'khimar-flash-variant-only'));
+});

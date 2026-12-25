@@ -26,6 +26,7 @@ interface CartProps {
     cart: {
         id: number;
         coupon_code: string | null;
+        coupon_codes?: string[];
         items: Array<{
             id: number;
             quantity: number;
@@ -66,7 +67,7 @@ interface CartProps {
 
 export default function CartPage({ cart, summary }: CartProps) {
     const { locale } = usePage<StorefrontSharedProps>().props;
-    const couponForm = useForm({ coupon_code: cart.coupon_code ?? '' });
+    const couponForm = useForm({ coupon_code: '' });
     const {
         updateItemQuantity,
         removeItem,
@@ -75,13 +76,24 @@ export default function CartPage({ cart, summary }: CartProps) {
         itemErrors,
     } = useCartQuantitySync();
 
+    const activeCouponCodes: string[] =
+        cart.coupon_codes && cart.coupon_codes.length > 0
+            ? cart.coupon_codes
+            : cart.coupon_code
+              ? [cart.coupon_code]
+              : [];
+
     function applyCoupon(e: FormEvent) {
         e.preventDefault();
-        couponForm.post('/api/cart/coupon', { preserveScroll: true });
+        couponForm.post('/api/cart/coupon', {
+            preserveScroll: true,
+            onSuccess: () => couponForm.setData('coupon_code', ''),
+        });
     }
 
-    function removeCoupon() {
+    function removeCoupon(code?: string) {
         router.delete('/api/cart/coupon', {
+            data: code ? { coupon_code: code } : {},
             preserveScroll: true,
             onSuccess: () => couponForm.setData('coupon_code', ''),
         });
@@ -297,7 +309,8 @@ export default function CartPage({ cart, summary }: CartProps) {
                                 </button>
                             </form>
 
-                            {(cart.coupon_code || appliedList.length > 0) && (
+                            {(activeCouponCodes.length > 0 ||
+                                appliedList.length > 0) && (
                                 <div className="mt-3 space-y-2">
                                     {appliedList.map((promo, index) => (
                                         <div
@@ -332,14 +345,19 @@ export default function CartPage({ cart, summary }: CartProps) {
                                                 </div>
                                             </div>
                                             {!promo.is_automatic &&
-                                                cart.coupon_code && (
+                                                promo.code && (
                                                     <button
                                                         type="button"
-                                                        onClick={removeCoupon}
+                                                        onClick={() =>
+                                                            removeCoupon(
+                                                                promo.code ??
+                                                                    undefined,
+                                                            )
+                                                        }
                                                         aria-label={
                                                             locale === 'en'
-                                                                ? 'Remove coupon'
-                                                                : 'Hapus kupon'
+                                                                ? `Remove coupon ${promo.code}`
+                                                                : `Hapus kupon ${promo.code}`
                                                         }
                                                         className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-emerald-800 hover:bg-emerald-100"
                                                     >
@@ -354,19 +372,31 @@ export default function CartPage({ cart, summary }: CartProps) {
                                         </div>
                                     ))}
 
-                                    {cart.coupon_code &&
-                                        !appliedList.some(
-                                            (p) => !p.is_automatic,
-                                        ) && (
-                                            <div className="flex items-center justify-between gap-2 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                                    {activeCouponCodes
+                                        .filter(
+                                            (code) =>
+                                                !appliedList.some(
+                                                    (p) =>
+                                                        !p.is_automatic &&
+                                                        p.code?.toUpperCase() ===
+                                                            code.toUpperCase(),
+                                                ),
+                                        )
+                                        .map((code) => (
+                                            <div
+                                                key={code}
+                                                className="flex items-center justify-between gap-2 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+                                            >
                                                 <span>
                                                     {locale === 'en'
-                                                        ? `Coupon ${cart.coupon_code} is not currently eligible for this cart.`
-                                                        : `Kupon ${cart.coupon_code} belum memenuhi syarat keranjang saat ini.`}
+                                                        ? `Coupon ${code} is not currently eligible for this cart.`
+                                                        : `Kupon ${code} belum memenuhi syarat keranjang saat ini.`}
                                                 </span>
                                                 <button
                                                     type="button"
-                                                    onClick={removeCoupon}
+                                                    onClick={() =>
+                                                        removeCoupon(code)
+                                                    }
                                                     className="inline-flex shrink-0 items-center gap-1 font-semibold hover:underline"
                                                 >
                                                     <X className="h-3.5 w-3.5" />
@@ -375,7 +405,7 @@ export default function CartPage({ cart, summary }: CartProps) {
                                                         : 'Hapus'}
                                                 </button>
                                             </div>
-                                        )}
+                                        ))}
                                 </div>
                             )}
 

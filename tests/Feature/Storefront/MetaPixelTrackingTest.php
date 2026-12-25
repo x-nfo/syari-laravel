@@ -1,12 +1,14 @@
 <?php
 
 use App\Enums\OrderState;
+use App\Enums\PromotionType;
 use App\Events\OrderPaid;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Models\Promotion;
 use App\Models\SiteSetting;
 use App\Support\MetaAttribution;
 use Illuminate\Cookie\Middleware\EncryptCookies;
@@ -265,5 +267,36 @@ test('adding to cart flashes a pixel AddToCart payload with server-side id and v
         ->assertSessionHas('meta_pixel', fn (array $pixel): bool => $pixel['event'] === 'AddToCart'
             && $pixel['params']['content_ids'] === [(string) $variant->id]
             && $pixel['params']['value'] === 900000
+            && $pixel['params']['currency'] === 'IDR');
+});
+
+test('adding to cart flashes AddToCart value using effective automatic promotion price', function (): void {
+    $product = Product::query()->create([
+        'slug' => 'abaya-pixel-promo',
+        'name' => ['id' => 'Abaya Pixel Promo', 'en' => 'Pixel Promo Abaya'],
+    ]);
+    $variant = ProductVariant::query()->create([
+        'product_id' => $product->id,
+        'sku' => 'PXL-PROMO-M',
+        'name' => ['id' => 'Ukuran M', 'en' => 'Size M'],
+        'price' => 500000,
+        'stock_on_hand' => 10,
+    ]);
+
+    Promotion::query()->create([
+        'code' => null,
+        'name' => 'Auto Promo 20%',
+        'type' => PromotionType::SpecificProductsPercentage,
+        'discount_value' => 20,
+        'target_product_ids' => [$product->id],
+        'is_active' => true,
+    ]);
+
+    // 500,000 - 20% = 400,000 per unit * 2 = 800,000 (not 1,000,000)
+    $this->post('/api/cart/items', ['variant_id' => $variant->id, 'quantity' => 2])
+        ->assertRedirect()
+        ->assertSessionHas('meta_pixel', fn (array $pixel): bool => $pixel['event'] === 'AddToCart'
+            && $pixel['params']['content_ids'] === [(string) $variant->id]
+            && $pixel['params']['value'] === 800000
             && $pixel['params']['currency'] === 'IDR');
 });

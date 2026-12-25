@@ -33,6 +33,7 @@ export interface CartDrawerData {
     discount_total: number;
     estimated_total: number;
     coupon_code: string | null;
+    coupon_codes?: string[];
     items: CartDrawerItem[];
 }
 
@@ -404,9 +405,12 @@ export function CartDrawer({
                                         {locale === 'en'
                                             ? 'Discount'
                                             : 'Diskon'}
-                                        {cart.coupon_code
-                                            ? ` (${cart.coupon_code})`
-                                            : ''}
+                                        {cart.coupon_codes &&
+                                        cart.coupon_codes.length > 0
+                                            ? ` (${cart.coupon_codes.join(', ')})`
+                                            : cart.coupon_code
+                                              ? ` (${cart.coupon_code})`
+                                              : ''}
                                     </span>
                                     <span>
                                         -{formatIdr(cart.discount_total)}
