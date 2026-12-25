@@ -182,16 +182,6 @@ export function Hero({
                             ))}
                     </div>
                 )}
-
-                {/* Decorative Scroll Indicator */}
-                {variant === 'fullscreen' && (
-                    <div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute bottom-8 left-1/2 flex -translate-x-1/2 flex-col items-center opacity-45"
-                    >
-                        <div className="h-10 w-[1px] bg-white" />
-                    </div>
-                )}
             </section>
         );
     }

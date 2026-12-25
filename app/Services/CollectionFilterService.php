@@ -169,7 +169,7 @@ class CollectionFilterService
                     if ($label === '') {
                         $label = $val->code;
                     }
-                    $key = $isColor ? $this->colorFacetKey($val, $label) : Str::slug($label);
+                    $key = Str::slug($label);
                     if ($key === '') {
                         continue;
                     }
@@ -212,7 +212,7 @@ class CollectionFilterService
                     if ($label === '') {
                         $label = $optVal->code;
                     }
-                    $key = $isColor ? $this->colorFacetKey($optVal, $label) : Str::slug($label);
+                    $key = Str::slug($label);
                     if ($key === '') {
                         continue;
                     }
@@ -257,7 +257,7 @@ class CollectionFilterService
                         if ($label === '') {
                             $label = $val->code;
                         }
-                        $key = $isColor ? $this->colorFacetKey($val, $label) : Str::slug($label);
+                        $key = Str::slug($label);
                         if ($key === '') {
                             continue;
                         }
@@ -418,21 +418,6 @@ class CollectionFilterService
         }
 
         $sizeFacets[$key]['product_ids'][$productId] = true;
-    }
-
-    private function colorFacetKey(OptionValue $val, string $label): string
-    {
-        $swatchCode = trim((string) ($val->colorSwatch?->code ?? ''));
-        if ($swatchCode !== '') {
-            return Str::slug($swatchCode);
-        }
-
-        $valueCode = trim((string) $val->code);
-        if ($valueCode !== '') {
-            return Str::slug($valueCode);
-        }
-
-        return Str::slug($label);
     }
 
     private function isColorGroup(OptionGroup $group): bool
