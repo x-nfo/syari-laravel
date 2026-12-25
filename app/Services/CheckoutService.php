@@ -107,6 +107,7 @@ class CheckoutService
         $customerEmail = $authenticatedUser !== null
             ? strtolower(trim($authenticatedUser->email))
             : strtolower(trim($input['customer_email']));
+        $customerPhone = $input['customer_phone'] ?? $authenticatedUser->phone ?? null;
         $locale = $input['locale'] ?? 'id';
 
         $rawIdempotencyKey = isset($input['idempotency_key']) && trim((string) $input['idempotency_key']) !== ''
@@ -128,7 +129,7 @@ class CheckoutService
         }
 
         try {
-            $result = DB::transaction(function () use ($cart, $input, $authenticatedUser, $customerEmail, $locale, $idempotencyKey, $sessionScope): array {
+            $result = DB::transaction(function () use ($cart, $input, $authenticatedUser, $customerEmail, $customerPhone, $locale, $idempotencyKey, $sessionScope): array {
                 /** @var Cart $lockedCart */
                 $lockedCart = Cart::query()->whereKey($cart->id)->lockForUpdate()->firstOrFail();
                 $lockedCart->load('items.variant.product.featuredAsset', 'items.variant.featuredAsset');
@@ -223,32 +224,59 @@ class CheckoutService
                     }
                 }
 
-                // Atomically lock and re-validate all stacked promotions & per-customer limits inside the transaction
-                $hasExplicitCoupon = $cart->coupon_code !== null && trim($cart->coupon_code) !== '';
-                $lockedExplicitCoupon = null;
+                // Atomically lock and re-validate all explicit coupons, stacked promotions & per-customer limits inside the transaction
+                $explicitCouponCodes = $cart->normalizedCouponCodes();
+                /** @var array<int, Promotion> $lockedExplicitCoupons */
+                $lockedExplicitCoupons = [];
 
-                if ($hasExplicitCoupon) {
-                    $lockedExplicitCoupon = Promotion::query()
-                        ->whereRaw('UPPER(code) = ?', [strtoupper(trim((string) $cart->coupon_code))])
+                if ($explicitCouponCodes !== []) {
+                    $fetchedExplicit = Promotion::query()
+                        ->where(static function ($query) use ($explicitCouponCodes): void {
+                            foreach ($explicitCouponCodes as $index => $code) {
+                                if ($index === 0) {
+                                    $query->whereRaw('UPPER(code) = ?', [$code]);
+                                } else {
+                                    $query->orWhereRaw('UPPER(code) = ?', [$code]);
+                                }
+                            }
+                        })
+                        ->orderBy('id')
                         ->lockForUpdate()
-                        ->first();
+                        ->get()
+                        ->keyBy(static fn (Promotion $promo): string => strtoupper(trim((string) $promo->code)));
 
-                    if ($lockedExplicitCoupon === null || ! $lockedExplicitCoupon->isCurrentlyValid()) {
-                        throw new DomainException('Kode kupon sudah tidak berlaku atau kuota pemakaian telah habis.');
-                    }
+                    foreach ($explicitCouponCodes as $code) {
+                        $lockedCoupon = $fetchedExplicit->get($code);
 
-                    if ($lockedExplicitCoupon->hasCustomerReachedLimit($customerEmail, $customerUser?->id, forUpdate: true)) {
-                        throw new DomainException('Anda sudah mencapai batas pemakaian untuk kode kupon ini.');
-                    }
+                        if ($lockedCoupon === null || ! $lockedCoupon->isCurrentlyValid()) {
+                            throw new DomainException('Kode kupon sudah tidak berlaku atau kuota pemakaian telah habis.');
+                        }
 
-                    if ($summary['subtotal'] < $lockedExplicitCoupon->min_order_amount) {
-                        throw new DomainException('Minimum belanja untuk kode kupon belum terpenuhi.');
+                        if ($lockedCoupon->hasCustomerReachedLimit($customerEmail, $customerUser?->id, forUpdate: true, customerPhone: $customerPhone)) {
+                            throw new DomainException('Anda sudah mencapai batas pemakaian untuk kode kupon ini.');
+                        }
+
+                        if ($summary['subtotal'] < $lockedCoupon->min_order_amount) {
+                            throw new DomainException('Minimum belanja untuk kode kupon belum terpenuhi.');
+                        }
+
+                        foreach ($lockedExplicitCoupons as $existingLocked) {
+                            if ($existingLocked->type->bucket() === $lockedCoupon->type->bucket()) {
+                                throw new DomainException('Sudah ada kupon untuk kategori yang sama. Hapus kupon sebelumnya terlebih dahulu.');
+                            }
+
+                            if (! $existingLocked->canCombineWith($lockedCoupon)) {
+                                throw new DomainException('Kode kupon ini tidak dapat digabung dengan kupon yang sudah aktif di keranjang.');
+                            }
+                        }
+
+                        $lockedExplicitCoupons[] = $lockedCoupon;
                     }
                 }
 
                 $candidatePromoIds = collect($summary['applied_promotions'])
                     ->map(static fn (array $entry): int => $entry['promotion']->id)
-                    ->when($lockedExplicitCoupon !== null, static fn ($ids) => $ids->push($lockedExplicitCoupon->id))
+                    ->merge(collect($lockedExplicitCoupons)->map(static fn (Promotion $p): int => $p->id))
                     ->unique()
                     ->sort()
                     ->values()
@@ -264,17 +292,26 @@ class CheckoutService
                         ->keyBy('id')
                     : new Collection;
 
-                $lockedProductPromo = null;
+                /** @var array<int, Promotion> $lockedProductPromos */
+                $lockedProductPromos = [];
+                /** @var array<int, int> $lockedProductPromoIds */
+                $lockedProductPromoIds = [];
                 $lockedOrderPromo = null;
                 $lockedShippingPromo = null;
 
-                if ($lockedExplicitCoupon !== null) {
+                foreach ($lockedExplicitCoupons as $lockedExplicitCoupon) {
                     $couponFresh = $lockedPromotions->get($lockedExplicitCoupon->id) ?? $lockedExplicitCoupon;
-                    match ($couponFresh->type->bucket()) {
-                        'product' => $lockedProductPromo = $couponFresh,
-                        'shipping' => $lockedShippingPromo = $couponFresh,
-                        default => $lockedOrderPromo = $couponFresh,
-                    };
+                    $bucket = $couponFresh->type->bucket();
+                    if ($bucket === 'product') {
+                        if (! in_array($couponFresh->id, $lockedProductPromoIds, true)) {
+                            $lockedProductPromos[] = $couponFresh;
+                            $lockedProductPromoIds[] = $couponFresh->id;
+                        }
+                    } elseif ($bucket === 'shipping') {
+                        $lockedShippingPromo = $couponFresh;
+                    } else {
+                        $lockedOrderPromo = $couponFresh;
+                    }
                 }
 
                 foreach ($summary['applied_promotions'] as $entry) {
@@ -282,29 +319,47 @@ class CheckoutService
                     if (
                         $lockedPromo === null
                         || ! $lockedPromo->isCurrentlyValid()
-                        || $lockedPromo->hasCustomerReachedLimit($customerEmail, $customerUser?->id, forUpdate: true)
+                        || $lockedPromo->hasCustomerReachedLimit($customerEmail, $customerUser?->id, forUpdate: true, customerPhone: $customerPhone)
                     ) {
                         continue;
                     }
 
                     $bucket = $lockedPromo->type->bucket();
-                    if ($bucket === 'product' && $lockedProductPromo === null) {
+                    if ($bucket === 'product') {
                         if (
-                            ($lockedOrderPromo === null || $lockedPromo->canCombineWith($lockedOrderPromo))
+                            ! in_array($lockedPromo->id, $lockedProductPromoIds, true)
+                            && ($lockedOrderPromo === null || $lockedPromo->canCombineWith($lockedOrderPromo))
                             && ($lockedShippingPromo === null || $lockedPromo->canCombineWith($lockedShippingPromo))
                         ) {
-                            $lockedProductPromo = $lockedPromo;
+                            $lockedProductPromos[] = $lockedPromo;
+                            $lockedProductPromoIds[] = $lockedPromo->id;
                         }
                     } elseif ($bucket === 'order' && $lockedOrderPromo === null) {
+                        $combinesWithAllProducts = true;
+                        foreach ($lockedProductPromos as $existingProductPromo) {
+                            if (! $lockedPromo->canCombineWith($existingProductPromo)) {
+                                $combinesWithAllProducts = false;
+                                break;
+                            }
+                        }
+
                         if (
-                            ($lockedProductPromo === null || $lockedPromo->canCombineWith($lockedProductPromo))
+                            $combinesWithAllProducts
                             && ($lockedShippingPromo === null || $lockedPromo->canCombineWith($lockedShippingPromo))
                         ) {
                             $lockedOrderPromo = $lockedPromo;
                         }
                     } elseif ($bucket === 'shipping' && $lockedShippingPromo === null) {
+                        $combinesWithAllProducts = true;
+                        foreach ($lockedProductPromos as $existingProductPromo) {
+                            if (! $lockedPromo->canCombineWith($existingProductPromo)) {
+                                $combinesWithAllProducts = false;
+                                break;
+                            }
+                        }
+
                         if (
-                            ($lockedProductPromo === null || $lockedPromo->canCombineWith($lockedProductPromo))
+                            $combinesWithAllProducts
                             && ($lockedOrderPromo === null || $lockedPromo->canCombineWith($lockedOrderPromo))
                         ) {
                             $lockedShippingPromo = $lockedPromo;
@@ -313,7 +368,7 @@ class CheckoutService
                 }
 
                 $finalPromoEval = $this->promotionService->evaluateStackedPromotions(
-                    productPromo: $lockedProductPromo,
+                    productPromo: $lockedProductPromos,
                     orderPromo: $lockedOrderPromo,
                     shippingPromo: $lockedShippingPromo,
                     cart: $cart,
@@ -321,7 +376,7 @@ class CheckoutService
                     shippingCost: $summary['shipping_total'],
                 );
 
-                if ($lockedExplicitCoupon !== null) {
+                foreach ($lockedExplicitCoupons as $lockedExplicitCoupon) {
                     $explicitApplied = collect($finalPromoEval['applied_promotions'])->first(
                         static fn (array $entry): bool => $entry['promotion']->id === $lockedExplicitCoupon->id
                             && $entry['discount_amount'] > 0,
@@ -337,7 +392,7 @@ class CheckoutService
                     static fn (array $entry): bool => $entry['discount_amount'] > 0,
                 ));
 
-                $appliedPromotion = $lockedExplicitCoupon ?? $finalPromoEval['promotion'];
+                $appliedPromotion = $lockedExplicitCoupons[0] ?? $finalPromoEval['promotion'];
                 $discountTotal = $finalPromoEval['discount_total'];
                 $itemDiscounts = $finalPromoEval['item_discounts'];
 
@@ -506,6 +561,7 @@ class CheckoutService
                             'promotion_id' => $promoModel->id,
                             'order_id' => $order->id,
                             'customer_email' => Promotion::canonicalizeEmail($customerEmail),
+                            'customer_phone' => Promotion::canonicalizePhone($customerPhone),
                             'user_id' => $customerUser?->id,
                             'created_at' => now(),
                             'updated_at' => now(),
@@ -520,6 +576,7 @@ class CheckoutService
                 $cart->items()->delete();
                 $cart->update([
                     'coupon_code' => null,
+                    'coupon_codes' => null,
                     'shipping_courier' => null,
                     'shipping_service' => null,
                     'shipping_cost' => 0,

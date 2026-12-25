@@ -296,3 +296,175 @@ test('payment receipts are served only through expiring signed links', function 
     $this->get($signedUrl)->assertOk();
     $this->get('/payment-receipts/'.$order->id)->assertForbidden();
 });
+
+test('per-customer limit blocks custom domain plus-aliases and duplicate phone numbers across formats', function (): void {
+    $variant = checkoutSecurityVariant('ABUSE-1', stock: 20);
+    $cartService = app(CartService::class);
+    $checkout = app(CheckoutService::class);
+
+    $promo = Promotion::query()->create([
+        'code' => 'ONCEONLY',
+        'name' => 'Sekali Pakai Anti Abuse',
+        'type' => PromotionType::FixedOrder,
+        'discount_value' => 15000,
+        'usage_limit' => 20,
+        'per_customer_limit' => 1,
+        'is_active' => true,
+    ]);
+
+    // 1. Custom domain +alias: buyer+1@toko.id vs buyer+2@toko.id
+    $cart1 = $cartService->resolve(null, 'abuse-alias-1');
+    $cartService->addItem($cart1, $variant, 1);
+    $cartService->applyCoupon($cart1, 'ONCEONLY');
+
+    $order1 = $checkout->placeOrder($cart1, [
+        'customer_email' => 'buyer+1@toko.id',
+        'customer_name' => 'Buyer One',
+        'customer_phone' => '0812-3456-7890',
+        'shipping_address' => ['street_line1' => 'Jl. Alias', 'city' => 'Jakarta'],
+        'session_id' => 'abuse-alias-1',
+    ]);
+
+    expect(DB::table('promotion_usages')->where('order_id', $order1->id)->value('customer_email'))
+        ->toBe('buyer@toko.id')
+        ->and(DB::table('promotion_usages')->where('order_id', $order1->id)->value('customer_phone'))
+        ->toBe('6281234567890');
+
+    $cart2 = $cartService->resolve(null, 'abuse-alias-2');
+    $cartService->addItem($cart2, $variant, 1);
+    $cartService->applyCoupon($cart2, 'ONCEONLY');
+
+    expect(fn () => $checkout->placeOrder($cart2, [
+        'customer_email' => 'buyer+2@toko.id',
+        'customer_name' => 'Buyer Two',
+        'customer_phone' => '0899-0000-1111',
+        'shipping_address' => ['street_line1' => 'Jl. Alias', 'city' => 'Jakarta'],
+        'session_id' => 'abuse-alias-2',
+    ]))->toThrow(DomainException::class);
+
+    // 2. Different email, same phone in different format (+62 812 3456 7890) -> rejected
+    $cart3 = $cartService->resolve(null, 'abuse-phone-1');
+    $cartService->addItem($cart3, $variant, 1);
+    $cartService->applyCoupon($cart3, 'ONCEONLY');
+
+    expect(fn () => $checkout->placeOrder($cart3, [
+        'customer_email' => 'totally.different@other.org',
+        'customer_name' => 'Different Email',
+        'customer_phone' => '+62 812 3456 7890',
+        'shipping_address' => ['street_line1' => 'Jl. Phone', 'city' => 'Bandung'],
+        'session_id' => 'abuse-phone-1',
+    ]))->toThrow(DomainException::class);
+
+    // 4. Cancel order1 -> ledger cleared, usage_count restored, same phone/email can reuse
+    app(CancelOrderAction::class)->execute($order1, reason: 'Cancel abuse test', byAdmin: true);
+
+    expect(DB::table('promotion_usages')->where('order_id', $order1->id)->count())->toBe(0)
+        ->and($promo->refresh()->usage_count)->toBe(0);
+
+    $orderReuse = $checkout->placeOrder($cart3->refresh(), [
+        'customer_email' => 'totally.different@other.org',
+        'customer_name' => 'Reuse After Cancel',
+        'customer_phone' => '+62 812 3456 7890',
+        'shipping_address' => ['street_line1' => 'Jl. Phone', 'city' => 'Bandung'],
+        'session_id' => 'abuse-phone-1',
+    ]);
+
+    expect($orderReuse->discount_total)->toBe(15000)
+        ->and($promo->refresh()->usage_count)->toBe(1);
+});
+
+test('per_customer_limit = 2 allows two orders with same phone and blocks the third', function (): void {
+    $variant = checkoutSecurityVariant('ABUSE-2', stock: 20);
+    $cartService = app(CartService::class);
+    $checkout = app(CheckoutService::class);
+
+    Promotion::query()->create([
+        'code' => 'TWICEONLY',
+        'name' => 'Dua Kali Pakai',
+        'type' => PromotionType::FixedOrder,
+        'discount_value' => 10000,
+        'usage_limit' => 20,
+        'per_customer_limit' => 2,
+        'is_active' => true,
+    ]);
+
+    $cart1 = $cartService->resolve(null, 'twice-1');
+    $cartService->addItem($cart1, $variant, 1);
+    $cartService->applyCoupon($cart1, 'TWICEONLY');
+    $order1 = $checkout->placeOrder($cart1, [
+        'customer_email' => 'first@example.com',
+        'customer_name' => 'First',
+        'customer_phone' => '0813-1111-2222',
+        'shipping_address' => ['street_line1' => 'Jl. Twice', 'city' => 'Jakarta'],
+        'session_id' => 'twice-1',
+    ]);
+
+    $cart2 = $cartService->resolve(null, 'twice-2');
+    $cartService->addItem($cart2, $variant, 1);
+    $cartService->applyCoupon($cart2, 'TWICEONLY');
+    $order2 = $checkout->placeOrder($cart2, [
+        'customer_email' => 'second@example.com',
+        'customer_name' => 'Second',
+        'customer_phone' => '+62 813 1111 2222',
+        'shipping_address' => ['street_line1' => 'Jl. Twice', 'city' => 'Jakarta'],
+        'session_id' => 'twice-2',
+    ]);
+
+    expect($order1->discount_total)->toBe(10000)
+        ->and($order2->discount_total)->toBe(10000);
+
+    $cart3 = $cartService->resolve(null, 'twice-3');
+    $cartService->addItem($cart3, $variant, 1);
+    $cartService->applyCoupon($cart3, 'TWICEONLY');
+
+    expect(fn () => $checkout->placeOrder($cart3, [
+        'customer_email' => 'third@example.com',
+        'customer_name' => 'Third',
+        'customer_phone' => '6281311112222',
+        'shipping_address' => ['street_line1' => 'Jl. Twice', 'city' => 'Jakarta'],
+        'session_id' => 'twice-3',
+    ]))->toThrow(DomainException::class);
+});
+
+test('automatic promotion with per_customer_limit = 1 is skipped on second order with same phone number', function (): void {
+    $variant = checkoutSecurityVariant('AUTO-LIMIT-1', stock: 20, price: 200000);
+    $cartService = app(CartService::class);
+    $checkout = app(CheckoutService::class);
+
+    $autoPromo = Promotion::query()->create([
+        'code' => null,
+        'name' => 'Auto Promo Sekali Pakai',
+        'type' => PromotionType::FixedOrder,
+        'discount_value' => 25000,
+        'per_customer_limit' => 1,
+        'is_active' => true,
+    ]);
+
+    $cart1 = $cartService->resolve(null, 'auto-limit-sess-1');
+    $cartService->addItem($cart1, $variant, 1);
+    $order1 = $checkout->placeOrder($cart1, [
+        'customer_email' => 'auto1@example.com',
+        'customer_name' => 'Auto One',
+        'customer_phone' => '0815-9999-8888',
+        'shipping_address' => ['street_line1' => 'Jl. Auto', 'city' => 'Surabaya'],
+        'session_id' => 'auto-limit-sess-1',
+    ]);
+
+    expect($order1->discount_total)->toBe(25000)
+        ->and($autoPromo->refresh()->usage_count)->toBe(1)
+        ->and(DB::table('promotion_usages')->where('order_id', $order1->id)->value('customer_phone'))
+        ->toBe('6281599998888');
+
+    $cart2 = $cartService->resolve(null, 'auto-limit-sess-2');
+    $cartService->addItem($cart2, $variant, 1);
+    $order2 = $checkout->placeOrder($cart2, [
+        'customer_email' => 'auto2@otherdomain.id',
+        'customer_name' => 'Auto Two',
+        'customer_phone' => '+62 815 9999 8888',
+        'shipping_address' => ['street_line1' => 'Jl. Auto', 'city' => 'Surabaya'],
+        'session_id' => 'auto-limit-sess-2',
+    ]);
+
+    expect($order2->discount_total)->toBe(0)
+        ->and($autoPromo->refresh()->usage_count)->toBe(1);
+});

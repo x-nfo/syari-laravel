@@ -85,6 +85,7 @@ interface CheckoutProps {
     default_address?: SavedAddress | null;
     cart: {
         coupon_code: string | null;
+        coupon_codes?: string[];
         items: Array<{
             id: number;
             variant_id?: number | null;
@@ -160,7 +161,13 @@ export default function CheckoutPage({
     const [shippingStatus, setShippingStatus] =
         useState<ShippingQuoteStatus>('idle');
     const [shippingError, setShippingError] = useState<string | null>(null);
-    const [couponInput, setCouponInput] = useState(cart.coupon_code ?? '');
+    const [couponInput, setCouponInput] = useState('');
+    const activeCouponCodes: string[] =
+        cart.coupon_codes && cart.coupon_codes.length > 0
+            ? cart.coupon_codes
+            : cart.coupon_code
+              ? [cart.coupon_code]
+              : [];
     const [applyingCoupon, setApplyingCoupon] = useState(false);
     const destDebounceRef = useRef<number | null>(null);
     const costDebounceRef = useRef<number | null>(null);
@@ -609,13 +616,15 @@ export default function CheckoutPage({
             { coupon_code: trimmed },
             {
                 preserveScroll: true,
+                onSuccess: () => setCouponInput(''),
                 onFinish: () => setApplyingCoupon(false),
             },
         );
     }
 
-    function removeCouponCode() {
+    function removeCouponCode(code?: string) {
         router.delete('/api/cart/coupon', {
+            data: code ? { coupon_code: code } : {},
             preserveScroll: true,
             onSuccess: () => setCouponInput(''),
         });
@@ -1807,7 +1816,8 @@ export default function CheckoutPage({
                             </button>
                         </div>
 
-                        {(cart.coupon_code || appliedList.length > 0) && (
+                        {(activeCouponCodes.length > 0 ||
+                            appliedList.length > 0) && (
                             <div className="mt-3 space-y-2">
                                 {appliedList.map((promo, index) => (
                                     <div
@@ -1828,21 +1838,59 @@ export default function CheckoutPage({
                                                 {` — ${promo.name} (${promo.summary})`}
                                             </span>
                                         </div>
-                                        {!promo.is_automatic &&
-                                            cart.coupon_code && (
-                                                <button
-                                                    type="button"
-                                                    onClick={removeCouponCode}
-                                                    className="inline-flex shrink-0 items-center gap-0.5 text-emerald-800 hover:underline"
-                                                >
-                                                    <X className="h-3.5 w-3.5" />
-                                                    {locale === 'en'
-                                                        ? 'Remove'
-                                                        : 'Hapus'}
-                                                </button>
-                                            )}
+                                        {!promo.is_automatic && promo.code && (
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    removeCouponCode(
+                                                        promo.code ?? undefined,
+                                                    )
+                                                }
+                                                className="inline-flex shrink-0 items-center gap-0.5 text-emerald-800 hover:underline"
+                                            >
+                                                <X className="h-3.5 w-3.5" />
+                                                {locale === 'en'
+                                                    ? 'Remove'
+                                                    : 'Hapus'}
+                                            </button>
+                                        )}
                                     </div>
                                 ))}
+
+                                {activeCouponCodes
+                                    .filter(
+                                        (code) =>
+                                            !appliedList.some(
+                                                (p) =>
+                                                    !p.is_automatic &&
+                                                    p.code?.toUpperCase() ===
+                                                        code.toUpperCase(),
+                                            ),
+                                    )
+                                    .map((code) => (
+                                        <div
+                                            key={code}
+                                            className="flex items-center justify-between gap-2 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+                                        >
+                                            <span>
+                                                {locale === 'en'
+                                                    ? `Coupon ${code} is not currently eligible for this cart.`
+                                                    : `Kupon ${code} belum memenuhi syarat keranjang saat ini.`}
+                                            </span>
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    removeCouponCode(code)
+                                                }
+                                                className="inline-flex shrink-0 items-center gap-0.5 font-semibold hover:underline"
+                                            >
+                                                <X className="h-3.5 w-3.5" />
+                                                {locale === 'en'
+                                                    ? 'Remove'
+                                                    : 'Hapus'}
+                                            </button>
+                                        </div>
+                                    ))}
                             </div>
                         )}
 

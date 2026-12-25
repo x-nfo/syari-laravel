@@ -8,6 +8,7 @@ use App\Models\Promotion;
 use App\Models\User;
 use App\Models\WishlistItem;
 use App\Services\ProductVariantSyncService;
+use App\Services\PromotionService;
 
 test('storefront exposes compare_at_price strikethrough pricing across home, collection, search, product, wishlist, cart, and checkout', function (): void {
     $collection = Collection::query()->create([
@@ -271,4 +272,109 @@ test('product variant sync service preserves compare_at_price for simple and mat
 
     $hydratedMatrix = $sync->hydrateFormState($matrixProduct);
     expect($hydratedMatrix['variant_rows'][0]['compare_at_price'])->toBe(420000);
+});
+
+test('conditional automatic PercentageOrder promo exposes fallback promo_badge without cutting unit price', function (): void {
+    $product = Product::query()->create([
+        'slug' => 'khimar-fallback-badge',
+        'name' => ['id' => 'Khimar Fallback Badge', 'en' => 'Fallback Badge Khimar'],
+        'is_enabled' => true,
+        'is_featured' => true,
+    ]);
+    $variant = ProductVariant::query()->create([
+        'product_id' => $product->id,
+        'sku' => 'FB-BADGE-01',
+        'name' => ['id' => 'All Size', 'en' => 'All Size'],
+        'price' => 200000,
+        'stock_on_hand' => 10,
+    ]);
+
+    Promotion::query()->create([
+        'code' => null,
+        'name' => 'Belanja 500rb Diskon 10%',
+        'type' => PromotionType::PercentageOrder,
+        'discount_value' => 10,
+        'min_order_amount' => 500000,
+        'is_active' => true,
+    ]);
+
+    $this->get('/id/search?q=khimar-fallback-badge')
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('products.0.price', 200000)
+            ->where('products.0.has_discount', false)
+            ->where('products.0.promo_badge', 'Belanja 500rb Diskon 10% (10%)'));
+
+    $this->get('/id/products/khimar-fallback-badge')
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('product.variants.0.price', 200000)
+            ->where('product.variants.0.has_discount', false));
+
+    // Product-targeted auto promo that meets min_order_amount overrides fallbackBadgePromo and cuts unit price
+    Promotion::query()->create([
+        'code' => null,
+        'name' => 'Diskon Khimar 25rb',
+        'type' => PromotionType::SpecificProductsFixedItem,
+        'discount_value' => 25000,
+        'min_order_amount' => 100000,
+        'target_product_ids' => [$product->id],
+        'is_active' => true,
+    ]);
+
+    $this->get('/id/search?q=khimar-fallback-badge')
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('products.0.price', 175000)
+            ->where('products.0.has_discount', true)
+            ->where('products.0.promo_label', 'Diskon Khimar 25rb')
+            ->where('products.0.promo_badge', 'Diskon Khimar 25rb'));
+
+    $this->get('/id/products/khimar-fallback-badge')
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('product.variants.0.price', 175000)
+            ->where('product.variants.0.has_discount', true)
+            ->where('product.variants.0.applied_auto_promo.name', 'Diskon Khimar 25rb'));
+});
+
+test('resolveVariantPricing computes exact selling price and discount percent for SpecificProductsFixedPrice across different base prices', function (): void {
+    $safa = Product::query()->create(['slug' => 'safa-display-fp', 'name' => ['id' => 'Safa', 'en' => 'Safa']]);
+    $safaVariant = ProductVariant::query()->create(['product_id' => $safa->id, 'sku' => 'DFP-SAFA', 'name' => ['id' => 'M', 'en' => 'M'], 'price' => 699000, 'stock_on_hand' => 10]);
+
+    $hayya = Product::query()->create(['slug' => 'hayya-display-fp', 'name' => ['id' => 'Hayya', 'en' => 'Hayya']]);
+    $hayyaVariant = ProductVariant::query()->create(['product_id' => $hayya->id, 'sku' => 'DFP-HAYYA', 'name' => ['id' => 'M', 'en' => 'M'], 'price' => 749000, 'stock_on_hand' => 10]);
+
+    $hara = Product::query()->create(['slug' => 'hara-display-fp', 'name' => ['id' => 'Hara', 'en' => 'Hara']]);
+    $haraVariant = ProductVariant::query()->create(['product_id' => $hara->id, 'sku' => 'DFP-HARA', 'name' => ['id' => 'M', 'en' => 'M'], 'price' => 649000, 'stock_on_hand' => 10]);
+
+    Promotion::query()->create([
+        'code' => null,
+        'name' => 'Year End 450K',
+        'type' => PromotionType::SpecificProductsFixedPrice,
+        'discount_value' => 450000,
+        'target_product_ids' => [$safa->id, $hayya->id, $hara->id],
+        'is_active' => true,
+    ]);
+
+    $service = app(PromotionService::class);
+
+    $safaPricing = $service->resolveVariantPricing($safaVariant, $safa);
+    $hayyaPricing = $service->resolveVariantPricing($hayyaVariant, $hayya);
+    $haraPricing = $service->resolveVariantPricing($haraVariant, $hara);
+
+    expect($safaPricing['price'])->toBe(450000)
+        ->and($safaPricing['original_price'])->toBe(699000)
+        ->and($safaPricing['has_discount'])->toBeTrue()
+        ->and($safaPricing['discount_percent'])->toBe(36);
+
+    expect($hayyaPricing['price'])->toBe(450000)
+        ->and($hayyaPricing['original_price'])->toBe(749000)
+        ->and($hayyaPricing['has_discount'])->toBeTrue()
+        ->and($hayyaPricing['discount_percent'])->toBe(40);
+
+    expect($haraPricing['price'])->toBe(450000)
+        ->and($haraPricing['original_price'])->toBe(649000)
+        ->and($haraPricing['has_discount'])->toBeTrue()
+        ->and($haraPricing['discount_percent'])->toBe(31);
 });

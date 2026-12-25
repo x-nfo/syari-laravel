@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Promotions\Schemas;
 use App\Enums\PromotionType;
 use App\Models\Collection;
 use App\Models\Product;
+use App\Models\ProductVariant;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -87,6 +88,7 @@ class PromotionForm
                                 return match (true) {
                                     $type?->isPercentage() === true => 'Persentase Diskon (%)',
                                     $type?->isShipping() === true => 'Maksimal Potongan Ongkir (Rp — 0 = Gratis Penuh)',
+                                    $type === PromotionType::SpecificProductsFixedPrice => 'Harga Jadi / Harga Spesial per Item (Rp)',
                                     default => 'Nominal Potongan (Rp)',
                                 };
                             })
@@ -95,12 +97,14 @@ class PromotionForm
                             ->helperText(static function (Get $get): ?string {
                                 $type = PromotionType::tryFrom((string) $get('type'));
 
-                                return $type?->isShipping()
-                                    ? 'Isi 0 untuk Gratis Ongkir 100%, atau isi nominal (misal 20000) untuk potongan ongkir maksimal Rp 20.000.'
-                                    : null;
+                                return match (true) {
+                                    $type?->isShipping() === true => 'Isi 0 untuk Gratis Ongkir 100%, atau isi nominal (misal 20000) untuk potongan ongkir maksimal Rp 20.000.',
+                                    $type === PromotionType::SpecificProductsFixedPrice => 'Masukkan harga jual akhir per item (misal 450000 agar produk seharga 699rb/749rb/649rb otomatis menjadi Rp 450.000). Produk yang harganya sudah lebih murah dari nilai ini tidak akan terpengaruh.',
+                                    default => null,
+                                };
                             })
                             ->numeric()
-                            ->minValue(0)
+                            ->minValue(static fn (Get $get): int => PromotionType::tryFrom((string) $get('type')) === PromotionType::SpecificProductsFixedPrice ? 1 : 0)
                             ->maxValue(static fn (Get $get): ?int => PromotionType::tryFrom((string) $get('type'))?->isPercentage() ? 100 : null)
                             ->required(),
 
@@ -148,6 +152,58 @@ class PromotionForm
                                 ->all())
                             ->visible(static fn (Get $get): bool => PromotionType::tryFrom((string) $get('type'))?->targetsProducts() === true)
                             ->columnSpanFull(),
+
+                        Select::make('target_variant_ids')
+                            ->label('Target Varian Spesifik (Opsional)')
+                            ->helperText('Pilih varian/SKU tertentu jika diskon hanya berlaku untuk warna atau ukuran tertentu.')
+                            ->multiple()
+                            ->searchable()
+                            ->getSearchResultsUsing(static function (string $search): array {
+                                $term = trim($search);
+
+                                return ProductVariant::query()
+                                    ->with('product')
+                                    ->when($term !== '', static function ($query) use ($term): void {
+                                        $like = "%{$term}%";
+                                        $query->where('sku', 'like', $like)
+                                            ->orWhere('name', 'like', $like)
+                                            ->orWhereHas('product', static fn ($pq) => $pq->where('name', 'like', $like)->orWhere('slug', 'like', $like));
+                                    })
+                                    ->orderBy('sku')
+                                    ->limit(50)
+                                    ->get()
+                                    ->mapWithKeys(static function (ProductVariant $variant): array {
+                                        $productName = $variant->product !== null
+                                            ? (string) ($variant->product->getTranslation('name', 'id') ?: $variant->product->getTranslation('name', 'en') ?: $variant->product->slug)
+                                            : 'Produk';
+                                        $variantName = (string) ($variant->getTranslation('name', 'id') ?: $variant->getTranslation('name', 'en') ?: $variant->sku);
+
+                                        return [$variant->id => "{$productName} — {$variantName} ({$variant->sku})"];
+                                    })
+                                    ->all();
+                            })
+                            ->getOptionLabelsUsing(static function (array $values): array {
+                                $ids = array_values(array_filter(array_map('intval', $values)));
+                                if ($ids === []) {
+                                    return [];
+                                }
+
+                                return ProductVariant::query()
+                                    ->with('product')
+                                    ->whereIn('id', $ids)
+                                    ->get()
+                                    ->mapWithKeys(static function (ProductVariant $variant): array {
+                                        $productName = $variant->product !== null
+                                            ? (string) ($variant->product->getTranslation('name', 'id') ?: $variant->product->getTranslation('name', 'en') ?: $variant->product->slug)
+                                            : 'Produk';
+                                        $variantName = (string) ($variant->getTranslation('name', 'id') ?: $variant->getTranslation('name', 'en') ?: $variant->sku);
+
+                                        return [$variant->id => "{$productName} — {$variantName} ({$variant->sku})"];
+                                    })
+                                    ->all();
+                            })
+                            ->visible(static fn (Get $get): bool => PromotionType::tryFrom((string) $get('type'))?->targetsProducts() === true)
+                            ->columnSpanFull(),
                     ]),
 
                 Section::make('Aturan Kombinasi Promo (Controlled Stacking)')
@@ -186,6 +242,7 @@ class PromotionForm
                             && in_array($type, [
                                 PromotionType::SpecificProductsPercentage,
                                 PromotionType::SpecificProductsFixedItem,
+                                PromotionType::SpecificProductsFixedPrice,
                                 PromotionType::PercentageOrder,
                             ], true);
                     })

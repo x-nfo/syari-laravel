@@ -67,6 +67,7 @@ class HandleInertiaRequests extends Middleware
                 'discount_total' => 0,
                 'estimated_total' => 0,
                 'coupon_code' => null,
+                'coupon_codes' => [],
                 'items' => [],
             ];
 
@@ -104,6 +105,7 @@ class HandleInertiaRequests extends Middleware
                         'tax_total' => $drawerTax['tax_total'],
                         'estimated_total' => $drawerTax['grand_total'],
                         'coupon_code' => $activeCart->coupon_code,
+                        'coupon_codes' => $activeCart->normalizedCouponCodes(),
                         'items' => $activeCart->items->map(static function (CartItem $item) use ($locale, $itemDiscounts): array {
                             $variant = $item->variant;
                             $product = $variant?->product;

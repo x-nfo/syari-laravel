@@ -137,14 +137,60 @@ class CartService
             userId: $user?->id,
         );
 
-        $cart->update(['coupon_code' => $promotion->code]);
+        $newCode = strtoupper(trim((string) $promotion->code));
+        $existingCodes = $cart->normalizedCouponCodes();
+
+        if (in_array($newCode, $existingCodes, true)) {
+            return $promotion;
+        }
+
+        foreach ($existingCodes as $existingCode) {
+            $existingPromo = $this->promotionService->findValidCoupon($existingCode, $user?->email, $user?->id);
+            if ($existingPromo === null) {
+                continue;
+            }
+
+            if ($existingPromo->type->bucket() === $promotion->type->bucket()) {
+                throw new DomainException('Sudah ada kupon untuk kategori yang sama. Hapus kupon sebelumnya terlebih dahulu.');
+            }
+
+            if (! $existingPromo->canCombineWith($promotion)) {
+                throw new DomainException('Kode kupon ini tidak dapat digabung dengan kupon yang sudah aktif di keranjang.');
+            }
+        }
+
+        $codes = [...$existingCodes, $newCode];
+
+        $cart->update([
+            'coupon_codes' => $codes,
+            'coupon_code' => $codes[0],
+        ]);
 
         return $promotion;
     }
 
-    public function removeCoupon(Cart $cart): void
+    public function removeCoupon(Cart $cart, ?string $couponCode = null): void
     {
-        $cart->update(['coupon_code' => null]);
+        $target = $couponCode !== null ? strtoupper(trim($couponCode)) : '';
+
+        if ($target === '') {
+            $cart->update([
+                'coupon_code' => null,
+                'coupon_codes' => null,
+            ]);
+
+            return;
+        }
+
+        $remaining = array_values(array_filter(
+            $cart->normalizedCouponCodes(),
+            static fn (string $code): bool => $code !== $target,
+        ));
+
+        $cart->update([
+            'coupon_code' => $remaining[0] ?? null,
+            'coupon_codes' => $remaining !== [] ? $remaining : null,
+        ]);
     }
 
     public function setShippingResolved(Cart $cart, string $destinationId, string $courier, string $service): Cart
@@ -216,8 +262,16 @@ class CartService
             }
         }
 
-        if ($userCart->coupon_code === null && $guestCart->coupon_code !== null) {
-            $userCart->update(['coupon_code' => $guestCart->coupon_code]);
+        $guestCodes = $guestCart->normalizedCouponCodes();
+        if ($guestCodes !== []) {
+            $userCart->refresh();
+            foreach ($guestCodes as $guestCode) {
+                try {
+                    $this->applyCoupon($userCart, $guestCode, $user);
+                } catch (DomainException) {
+                    // Skip invalid or non-stackable guest coupons during cart merge
+                }
+            }
         }
 
         $guestCart->delete();

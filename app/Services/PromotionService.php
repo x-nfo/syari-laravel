@@ -132,16 +132,20 @@ class PromotionService
         if ($promotion->type->targetsProducts()) {
             $productIds = array_map('intval', $promotion->target_product_ids ?? []);
             $collectionIds = array_map('intval', $promotion->target_collection_ids ?? []);
-            if ($productIds === [] && $collectionIds === []) {
+            $variantIds = array_map('intval', $promotion->target_variant_ids ?? []);
+            if ($productIds === [] && $collectionIds === [] && $variantIds === []) {
                 return new EloquentCollection;
             }
 
-            $query->where(static function ($q) use ($productIds, $collectionIds): void {
+            $query->where(static function ($q) use ($productIds, $collectionIds, $variantIds): void {
                 if ($productIds !== []) {
                     $q->orWhereIn('products.id', $productIds);
                 }
                 if ($collectionIds !== []) {
                     $q->orWhereHas('collections', static fn ($cq) => $cq->whereIn('collections.id', $collectionIds));
+                }
+                if ($variantIds !== []) {
+                    $q->orWhereHas('variants', static fn ($vq) => $vq->where('is_enabled', true)->whereIn('product_variants.id', $variantIds));
                 }
             });
         }
@@ -233,12 +237,15 @@ class PromotionService
             if (
                 $promo->type === PromotionType::PercentageOrder
                 && $promo->isAutomatic()
-                && $basePrice >= $promo->min_order_amount
             ) {
-                $discount = $this->calculateUnitDiscount($promo, $basePrice);
-                if ($discount > $bestAutoDiscount) {
-                    $bestAutoDiscount = $discount;
-                    $bestAutoPromo = $promo;
+                if ($basePrice >= $promo->min_order_amount) {
+                    $discount = $this->calculateUnitDiscount($promo, $basePrice);
+                    if ($discount > $bestAutoDiscount) {
+                        $bestAutoDiscount = $discount;
+                        $bestAutoPromo = $promo;
+                    }
+                } elseif ($fallbackBadgePromo === null) {
+                    $fallbackBadgePromo = $promo;
                 }
             }
         }
@@ -384,6 +391,14 @@ class PromotionService
             return min($unitPrice, max(0, $promotion->discount_value));
         }
 
+        if ($promotion->type === PromotionType::SpecificProductsFixedPrice) {
+            if ($promotion->discount_value <= 0) {
+                return 0;
+            }
+
+            return max(0, $unitPrice - $promotion->discount_value);
+        }
+
         if ($promotion->type->isPercentage()) {
             $percent = min(100, max(0, $promotion->discount_value));
             $discount = (int) round($unitPrice * ($percent / 100));
@@ -419,6 +434,11 @@ class PromotionService
 
     private function promotionMatchesVariant(Promotion $promotion, ProductVariant $variant, ?Product $product = null): bool
     {
+        $targetVariantIds = array_map('intval', $promotion->target_variant_ids ?? []);
+        if ($targetVariantIds !== [] && in_array($variant->id, $targetVariantIds, true)) {
+            return true;
+        }
+
         $resolvedProduct = $product ?? $variant->product;
         if ($resolvedProduct !== null && $this->promotionMatchesProduct($promotion, $resolvedProduct)) {
             return true;
@@ -499,14 +519,58 @@ class PromotionService
             throw new DomainException("Minimum belanja untuk kupon ini adalah {$minFormatted}.");
         }
 
-        // For product/collection-specific promotions or sale-item exclusions, ensure at least one cart item qualifies
-        if ($promotion->type->targetsProducts() || $promotion->exclude_sale_items) {
-            $eval = $this->evaluatePromotion($promotion, $cart, $subtotal, max(0, $cart->shipping_cost));
-            if ($eval['discount_total'] <= 0 && ! $promotion->type->isShipping()) {
+        // Simulate full waterfall stacking against active automatic promotions without mutating $cart->coupon_code
+        $bucket = $promotion->type->bucket();
+        if ($bucket === 'order' || $bucket === 'shipping' || $promotion->exclude_sale_items) {
+            $simulation = $this->calculateForCart(
+                cart: $cart,
+                subtotal: $subtotal,
+                shippingCost: max(0, $cart->shipping_cost),
+                customerEmail: $customerEmail,
+                userId: $userId,
+                explicitCouponOverride: $promotion,
+            );
+
+            $appliedEntry = collect($simulation['applied_promotions'])->first(
+                static fn (array $entry): bool => $entry['promotion']->id === $promotion->id,
+            );
+
+            $isValidApplication = $appliedEntry !== null
+                && ($promotion->type->isShipping() || $appliedEntry['discount_amount'] > 0);
+
+            if (! $isValidApplication) {
+                $minFormatted = 'Rp '.number_format($promotion->min_order_amount, 0, ',', '.');
+                $subtotalAfterProduct = max(0, $subtotal - $simulation['product_discount']);
+
+                if ($simulation['product_discount'] > 0 && $subtotalAfterProduct < $promotion->min_order_amount) {
+                    throw new DomainException("Minimum belanja setelah diskon produk untuk kupon ini adalah {$minFormatted}.");
+                }
+
                 if ($promotion->exclude_sale_items) {
+                    if ($bucket === 'order') {
+                        $eligibleNonSale = $this->calculateEligibleNonSaleSubtotal(
+                            cart: $cart,
+                            subtotal: $subtotalAfterProduct,
+                            existingItemDiscounts: $simulation['item_discounts'],
+                        );
+
+                        if ($eligibleNonSale > 0 && $eligibleNonSale < $promotion->min_order_amount) {
+                            throw new DomainException("Minimum belanja setelah diskon produk untuk kupon ini adalah {$minFormatted}.");
+                        }
+                    }
+
                     throw new DomainException('Kupon ini tidak berlaku untuk produk yang sudah berdiskon harga coret.');
                 }
 
+                if ($promotion->type->targetsProducts()) {
+                    throw new DomainException('Tidak ada produk di keranjang yang memenuhi syarat promo ini.');
+                }
+
+                throw new DomainException('Kode kupon tidak berlaku untuk kombinasi promo atau item di keranjang Anda.');
+            }
+        } elseif ($promotion->type->targetsProducts()) {
+            $eval = $this->evaluatePromotion($promotion, $cart, $subtotal, max(0, $cart->shipping_cost));
+            if ($eval['discount_total'] <= 0) {
                 throw new DomainException('Tidak ada produk di keranjang yang memenuhi syarat promo ini.');
             }
         }
@@ -539,17 +603,7 @@ class PromotionService
             $eligibleSubtotal = $subtotal;
 
             if ($promotion->exclude_sale_items) {
-                $cart->loadMissing('items.variant');
-                $eligibleSubtotal = 0;
-                foreach ($cart->items as $item) {
-                    $variant = $item->variant;
-                    if ($variant === null || $this->isSaleVariant($variant)) {
-                        continue;
-                    }
-                    $lineNet = max(0, ($variant->price * $item->quantity) - ($existingItemDiscounts[$item->id] ?? 0));
-                    $eligibleSubtotal += $lineNet;
-                }
-                $eligibleSubtotal = min($subtotal, $eligibleSubtotal);
+                $eligibleSubtotal = $this->calculateEligibleNonSaleSubtotal($cart, $subtotal, $existingItemDiscounts);
                 if ($eligibleSubtotal <= 0 || $eligibleSubtotal < $promotion->min_order_amount) {
                     return ['discount_total' => 0, 'shipping_discount' => 0, 'item_discounts' => []];
                 }
@@ -569,6 +623,7 @@ class PromotionService
 
             $targetProductIds = array_map('intval', $promotion->target_product_ids ?? []);
             $targetCollectionIds = array_map('intval', $promotion->target_collection_ids ?? []);
+            $targetVariantIds = array_map('intval', $promotion->target_variant_ids ?? []);
 
             $matchedTotal = 0;
 
@@ -582,6 +637,7 @@ class PromotionService
                     continue;
                 }
 
+                $matchesVariant = $targetVariantIds !== [] && in_array($variant->id, $targetVariantIds, true);
                 $matchesProduct = $targetProductIds !== [] && in_array($variant->product_id, $targetProductIds, true);
                 $matchesCollection = false;
 
@@ -590,16 +646,25 @@ class PromotionService
                     $matchesCollection = array_intersect($targetCollectionIds, $productCollectionIds) !== [];
                 }
 
-                if (! ($matchesProduct || $matchesCollection)) {
+                if (! ($matchesVariant || $matchesProduct || $matchesCollection)) {
                     continue;
                 }
 
                 if ($promotion->type === PromotionType::SpecificProductsFixedItem) {
                     $perItemDiscount = min($variant->price, max(0, $promotion->discount_value));
                     $lineDiscount = $perItemDiscount * $item->quantity;
+                } elseif ($promotion->type === PromotionType::SpecificProductsFixedPrice) {
+                    $perItemDiscount = $promotion->discount_value > 0
+                        ? max(0, $variant->price - $promotion->discount_value)
+                        : 0;
+                    $lineDiscount = $perItemDiscount * $item->quantity;
                 } else {
                     $percent = min(100, max(0, $promotion->discount_value));
                     $lineDiscount = (int) round(($variant->price * $item->quantity) * ($percent / 100));
+                }
+
+                if ($lineDiscount <= 0) {
+                    continue;
                 }
 
                 $itemDiscounts[$item->id] = $lineDiscount;
@@ -650,9 +715,11 @@ class PromotionService
     }
 
     /**
-     * Evaluate a valid combination of up to 3 bucketed promotions using Waterfall order:
+     * Evaluate a valid combination of product promotions (max 1 winning promo per cart item)
+     * plus optional order and shipping promotions using Waterfall order:
      * 1) Product bucket -> 2) Order bucket (on subtotal after product discount) -> 3) Shipping bucket.
      *
+     * @param  Promotion|array<int, Promotion>|null  $productPromo
      * @return array{
      *     promotion: Promotion|null,
      *     applied_promotions: array<int, array{promotion: Promotion, bucket: string, is_automatic: bool, discount_amount: int}>,
@@ -665,7 +732,7 @@ class PromotionService
      * }
      */
     public function evaluateStackedPromotions(
-        ?Promotion $productPromo,
+        Promotion|array|null $productPromo,
         ?Promotion $orderPromo,
         ?Promotion $shippingPromo,
         Cart $cart,
@@ -679,18 +746,101 @@ class PromotionService
         $shippingDiscount = 0;
         $itemDiscounts = [];
 
-        // 1. Product bucket
-        if ($productPromo !== null && $subtotal >= $productPromo->min_order_amount) {
-            $eval = $this->evaluatePromotion($productPromo, $cart, $subtotal, 0);
+        /** @var array<int, Promotion> $productPromos */
+        $productPromos = [];
+        if ($productPromo instanceof Promotion) {
+            if ($subtotal >= $productPromo->min_order_amount) {
+                $productPromos[] = $productPromo;
+            }
+        } elseif (is_array($productPromo)) {
+            $seenIds = [];
+            foreach ($productPromo as $candidate) {
+                if (
+                    ! in_array($candidate->id, $seenIds, true)
+                    && $subtotal >= $candidate->min_order_amount
+                ) {
+                    $productPromos[] = $candidate;
+                    $seenIds[] = $candidate->id;
+                }
+            }
+        }
+
+        // 1. Product bucket (non-overlapping: at most 1 winning promo per cart item)
+        if (count($productPromos) === 1) {
+            $singlePromo = $productPromos[0];
+            $eval = $this->evaluatePromotion($singlePromo, $cart, $subtotal, 0);
             if ($eval['discount_total'] > 0) {
                 $productDiscount = min($subtotal, $eval['discount_total']);
                 $itemDiscounts = $eval['item_discounts'];
                 $applied[] = [
-                    'promotion' => $productPromo,
+                    'promotion' => $singlePromo,
                     'bucket' => 'product',
-                    'is_automatic' => $productPromo->isAutomatic(),
+                    'is_automatic' => $singlePromo->isAutomatic(),
                     'discount_amount' => $productDiscount,
                 ];
+            }
+        } elseif (count($productPromos) > 1) {
+            /** @var array<int, array{promotion: Promotion, item_id: int, discount: int, is_explicit: bool}> $bestPerItem */
+            $bestPerItem = [];
+
+            foreach ($productPromos as $candidate) {
+                $eval = $this->evaluatePromotion($candidate, $cart, $subtotal, 0);
+                $isExplicit = ! $candidate->isAutomatic();
+
+                foreach ($eval['item_discounts'] as $itemId => $lineDiscount) {
+                    if ($lineDiscount <= 0) {
+                        continue;
+                    }
+
+                    $current = $bestPerItem[$itemId] ?? null;
+                    $shouldReplace = false;
+
+                    if ($current === null) {
+                        $shouldReplace = true;
+                    } elseif ($isExplicit && ! $current['is_explicit']) {
+                        $shouldReplace = true;
+                    } elseif ($isExplicit === $current['is_explicit'] && $lineDiscount > $current['discount']) {
+                        $shouldReplace = true;
+                    }
+
+                    if ($shouldReplace) {
+                        $bestPerItem[$itemId] = [
+                            'promotion' => $candidate,
+                            'item_id' => $itemId,
+                            'discount' => $lineDiscount,
+                            'is_explicit' => $isExplicit,
+                        ];
+                    }
+                }
+            }
+
+            /** @var array<int, array{promotion: Promotion, total: int}> $totalsByPromoId */
+            $totalsByPromoId = [];
+            foreach ($bestPerItem as $itemId => $winner) {
+                $itemDiscounts[$itemId] = $winner['discount'];
+                $promoId = $winner['promotion']->id;
+
+                if (! isset($totalsByPromoId[$promoId])) {
+                    $totalsByPromoId[$promoId] = [
+                        'promotion' => $winner['promotion'],
+                        'total' => 0,
+                    ];
+                }
+
+                $totalsByPromoId[$promoId]['total'] += $winner['discount'];
+            }
+
+            $productDiscount = min($subtotal, max(0, array_sum($itemDiscounts)));
+
+            foreach ($totalsByPromoId as $entry) {
+                if ($entry['total'] > 0) {
+                    $applied[] = [
+                        'promotion' => $entry['promotion'],
+                        'bucket' => 'product',
+                        'is_automatic' => $entry['promotion']->isAutomatic(),
+                        'discount_amount' => min($subtotal, $entry['total']),
+                    ];
+                }
             }
         }
 
@@ -762,6 +912,7 @@ class PromotionService
         ?int $shippingCost = null,
         ?string $customerEmail = null,
         ?int $userId = null,
+        ?Promotion $explicitCouponOverride = null,
     ): array {
         $effectiveShipping = $shippingCost ?? max(0, $cart->shipping_cost);
 
@@ -790,33 +941,60 @@ class PromotionService
             };
         }
 
-        $explicitCoupon = null;
-        if ($cart->coupon_code !== null && trim($cart->coupon_code) !== '') {
-            $candidateCoupon = $this->findValidCoupon($cart->coupon_code, $customerEmail, $userId);
-            if ($candidateCoupon !== null && $subtotal >= $candidateCoupon->min_order_amount) {
-                $explicitCoupon = $candidateCoupon;
+        /** @var array<string, Promotion> $explicitByBucket */
+        $explicitByBucket = [];
+
+        if ($explicitCouponOverride !== null) {
+            if ($subtotal >= $explicitCouponOverride->min_order_amount) {
+                $explicitByBucket[$explicitCouponOverride->type->bucket()] = $explicitCouponOverride;
             }
         }
 
-        /** @var array<int, Promotion|null> $productCandidates */
-        $productCandidates = [null, ...$autoProducts];
-        /** @var array<int, Promotion|null> $orderCandidates */
-        $orderCandidates = [null, ...$autoOrders];
-        /** @var array<int, Promotion|null> $shippingCandidates */
-        $shippingCandidates = [null, ...$autoShippings];
+        foreach ($cart->normalizedCouponCodes() as $couponCode) {
+            $candidateCoupon = $this->findValidCoupon($couponCode, $customerEmail, $userId);
+            if ($candidateCoupon === null || $subtotal < $candidateCoupon->min_order_amount) {
+                continue;
+            }
 
-        if ($explicitCoupon !== null) {
-            $couponBucket = $explicitCoupon->type->bucket();
-            $productCandidates = $couponBucket === 'product'
-                ? [$explicitCoupon]
-                : [null, ...array_values(array_filter($autoProducts, static fn (Promotion $p): bool => $explicitCoupon->canCombineWith($p)))];
-            $orderCandidates = $couponBucket === 'order'
-                ? [$explicitCoupon]
-                : [null, ...array_values(array_filter($autoOrders, static fn (Promotion $o): bool => $explicitCoupon->canCombineWith($o)))];
-            $shippingCandidates = $couponBucket === 'shipping'
-                ? [$explicitCoupon]
-                : [null, ...array_values(array_filter($autoShippings, static fn (Promotion $s): bool => $explicitCoupon->canCombineWith($s)))];
+            $bucket = $candidateCoupon->type->bucket();
+            if (array_key_exists($bucket, $explicitByBucket)) {
+                continue;
+            }
+
+            $canCombineWithAll = true;
+            foreach ($explicitByBucket as $existingExplicit) {
+                if (! $existingExplicit->canCombineWith($candidateCoupon)) {
+                    $canCombineWithAll = false;
+                    break;
+                }
+            }
+
+            if ($canCombineWithAll) {
+                $explicitByBucket[$bucket] = $candidateCoupon;
+            }
         }
+
+        $explicitList = array_values($explicitByBucket);
+        $allowsAllExplicit = static function (Promotion $candidate) use ($explicitList): bool {
+            foreach ($explicitList as $explicitPromo) {
+                if (! $explicitPromo->canCombineWith($candidate)) {
+                    return false;
+                }
+            }
+
+            return true;
+        };
+
+        $explicitProductCoupon = $explicitByBucket['product'] ?? null;
+
+        /** @var array<int, Promotion|null> $orderCandidates */
+        $orderCandidates = isset($explicitByBucket['order'])
+            ? [$explicitByBucket['order']]
+            : [null, ...array_values(array_filter($autoOrders, $allowsAllExplicit))];
+        /** @var array<int, Promotion|null> $shippingCandidates */
+        $shippingCandidates = isset($explicitByBucket['shipping'])
+            ? [$explicitByBucket['shipping']]
+            : [null, ...array_values(array_filter($autoShippings, $allowsAllExplicit))];
 
         $bestResult = [
             'promotion' => null,
@@ -830,43 +1008,81 @@ class PromotionService
         ];
         $bestScore = -1;
 
-        foreach ($productCandidates as $prod) {
-            foreach ($orderCandidates as $ord) {
-                if ($prod !== null && $ord !== null && ! $prod->canCombineWith($ord)) {
+        foreach ($orderCandidates as $ord) {
+            if ($explicitProductCoupon !== null && $ord !== null && ! $explicitProductCoupon->canCombineWith($ord)) {
+                continue;
+            }
+
+            foreach ($shippingCandidates as $ship) {
+                if ($ship !== null) {
+                    if ($explicitProductCoupon !== null && ! $explicitProductCoupon->canCombineWith($ship)) {
+                        continue;
+                    }
+                    if ($ord !== null && ! $ord->canCombineWith($ship)) {
+                        continue;
+                    }
+                }
+
+                /** @var array<int, Promotion> $eligibleProductPromos */
+                $eligibleProductPromos = [];
+                if ($explicitProductCoupon !== null) {
+                    $eligibleProductPromos[] = $explicitProductCoupon;
+                }
+
+                foreach ($autoProducts as $autoProduct) {
+                    if ($ord !== null && ! $autoProduct->canCombineWith($ord)) {
+                        continue;
+                    }
+                    if ($ship !== null && ! $autoProduct->canCombineWith($ship)) {
+                        continue;
+                    }
+                    $eligibleProductPromos[] = $autoProduct;
+                }
+
+                if ($eligibleProductPromos === [] && $ord === null && $ship === null) {
                     continue;
                 }
 
-                foreach ($shippingCandidates as $ship) {
-                    if ($ship !== null) {
-                        if ($prod !== null && ! $prod->canCombineWith($ship)) {
-                            continue;
-                        }
-                        if ($ord !== null && ! $ord->canCombineWith($ship)) {
-                            continue;
-                        }
-                    }
+                $result = $this->evaluateStackedPromotions($eligibleProductPromos, $ord, $ship, $cart, $subtotal, $effectiveShipping);
+                if ($result['applied_promotions'] === []) {
+                    continue;
+                }
 
-                    if ($prod === null && $ord === null && $ship === null) {
-                        continue;
-                    }
+                // Prefer highest total Rupiah savings; tie-break by more applied promotions (e.g. surfacing eligible free-shipping promo when shippingCost=0)
+                $score = ($result['discount_total'] * 100) + count($result['applied_promotions']);
 
-                    $result = $this->evaluateStackedPromotions($prod, $ord, $ship, $cart, $subtotal, $effectiveShipping);
-                    if ($result['applied_promotions'] === []) {
-                        continue;
-                    }
-
-                    // Prefer highest total Rupiah savings; tie-break by more applied promotions (e.g. surfacing eligible free-shipping promo when shippingCost=0)
-                    $score = ($result['discount_total'] * 100) + count($result['applied_promotions']);
-
-                    if ($score > $bestScore) {
-                        $bestScore = $score;
-                        $bestResult = $result;
-                    }
+                if ($score > $bestScore) {
+                    $bestScore = $score;
+                    $bestResult = $result;
                 }
             }
         }
 
         return $bestResult;
+    }
+
+    /**
+     * @param  array<int, int>  $existingItemDiscounts
+     */
+    private function calculateEligibleNonSaleSubtotal(
+        Cart $cart,
+        int $subtotal,
+        array $existingItemDiscounts = [],
+    ): int {
+        $cart->loadMissing('items.variant');
+        $eligibleSubtotal = 0;
+
+        foreach ($cart->items as $item) {
+            $variant = $item->variant;
+            if ($variant === null || $this->isSaleVariant($variant)) {
+                continue;
+            }
+
+            $lineNet = max(0, ($variant->price * $item->quantity) - ($existingItemDiscounts[$item->id] ?? 0));
+            $eligibleSubtotal += $lineNet;
+        }
+
+        return min($subtotal, $eligibleSubtotal);
     }
 
     private function isSaleVariant(ProductVariant $variant): bool
