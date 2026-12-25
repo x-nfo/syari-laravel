@@ -433,9 +433,7 @@ export default function StorefrontLayout({
                             : 'top-0'
                         : ''
                 } ${
-                    useTransparentHeader
-                        ? 'bg-transparent'
-                        : 'bg-karima-base'
+                    useTransparentHeader ? 'bg-transparent' : 'bg-karima-base'
                 }`}
             >
                 <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3.5 lg:px-6">

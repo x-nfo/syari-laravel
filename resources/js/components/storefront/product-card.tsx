@@ -107,9 +107,7 @@ export function ProductCard({
                 {/* Editorial 2:3 Portrait Frame */}
                 <div
                     className={`relative mb-4 aspect-[2/3] w-full overflow-hidden rounded-none border border-karima-brand/15 bg-karima-base transition-colors duration-500 ${
-                        inStock
-                            ? 'group-hover:border-karima-brand/40'
-                            : ''
+                        inStock ? 'group-hover:border-karima-brand/40' : ''
                     }`}
                 >
                     {product.image_url ? (

@@ -14,9 +14,8 @@
 
 @theme {
     --font-sans:
-        'Lato', ui-sans-serif, system-ui, sans-serif,
-        'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol',
-        'Noto Color Emoji';
+        'Lato', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji',
+        'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
     --font-serif: 'Lora', Georgia, serif;
     --font-editorial: 'Lora', Georgia, serif;
 
@@ -28,7 +27,7 @@
     --color-karima-accent: #6b2d30;
     --color-karima-ink: #451314;
     --color-karima-ivory: #edd3db;
-    --color-karima-gold: #E3ADBD;
+    --color-karima-gold: #e3adbd;
     --color-karima-sale: oklch(57.7% 0.245 27.325);
 
     --text-xxs: 0.625rem;
@@ -135,11 +134,11 @@
 
 :root {
     color-scheme: light;
-    --background: #FBF8EE;
+    --background: #fbf8ee;
     --foreground: #471a1b;
-    --card: #FBF8EE;
+    --card: #fbf8ee;
     --card-foreground: #471a1b;
-    --popover: #FBF8EE;
+    --popover: #fbf8ee;
     --popover-foreground: #471a1b;
     --primary: #471a1b;
     --primary-foreground: #fff7f8;
@@ -160,7 +159,7 @@
     --chart-4: #8c544f;
     --chart-5: #451316;
     --radius: 0px;
-    --sidebar: #FBF8EE;
+    --sidebar: #fbf8ee;
     --sidebar-foreground: #471a1b;
     --sidebar-primary: #471a1b;
     --sidebar-primary-foreground: #fff7f8;
