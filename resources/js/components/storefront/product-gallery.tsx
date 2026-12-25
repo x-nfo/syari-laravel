@@ -347,7 +347,7 @@ export function ProductGallery({
                 {/* Top-Left Promo / Flash Sale Badge (fades softly during zoom) */}
                 {isFlashSale ? (
                     <span
-                        className={`pointer-events-none absolute top-3.5 left-3.5 z-10 inline-flex items-center gap-1 bg-karima-sale px-3 py-1.5 text-[11px] font-bold tracking-widest text-white uppercase shadow-sm transition-opacity duration-200 ${
+                        className={`pointer-events-none absolute top-3.5 left-3.5 z-10 inline-flex items-center gap-1 bg-karima-sale px-3 py-1.5 text-[11px] font-bold tracking-widest text-[#edd3db] uppercase shadow-sm transition-opacity duration-200 ${
                             isZoomed ? 'opacity-0' : 'opacity-100'
                         }`}
                     >
@@ -357,7 +357,7 @@ export function ProductGallery({
                     </span>
                 ) : hasDiscount && discountPercent ? (
                     <span
-                        className={`pointer-events-none absolute top-3.5 left-3.5 z-10 bg-karima-sale px-3 py-1.5 text-[11px] font-bold tracking-widest text-white uppercase shadow-sm transition-opacity duration-200 ${
+                        className={`pointer-events-none absolute top-3.5 left-3.5 z-10 bg-karima-sale px-3 py-1.5 text-[11px] font-bold tracking-widest text-[#edd3db] uppercase shadow-sm transition-opacity duration-200 ${
                             isZoomed ? 'opacity-0' : 'opacity-100'
                         }`}
                     >

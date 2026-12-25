@@ -107,14 +107,14 @@ export function CartDrawer({
 
             {/* Slide-Over Panel */}
             <div
-                className={`relative z-10 flex h-dvh w-full max-w-md flex-col bg-white shadow-2xl transition-transform duration-300 ease-out ${
+                className={`relative z-10 flex h-dvh w-full max-w-md flex-col border-l border-karima-brand/20 bg-karima-base transition-transform duration-300 ease-out ${
                     visible ? 'translate-x-0' : 'translate-x-full'
                 }`}
             >
                 {/* Header */}
-                <div className="flex items-center justify-between border-b border-karima-brand/10 px-6 py-5">
+                <div className="flex items-center justify-between border-b border-karima-brand/20 px-6 py-5">
                     <div className="flex items-baseline gap-2.5">
-                        <h2 className="font-serif text-2xl text-karima-brand">
+                        <h2 className="font-serif text-2xl text-karima-heading">
                             {locale === 'en'
                                 ? 'Shopping Bag'
                                 : 'Keranjang Belanja'}
@@ -144,7 +144,7 @@ export function CartDrawer({
                         aria-live="polite"
                         className="flex items-center gap-2 border-b border-karima-brand/10 bg-karima-base/60 px-6 py-2.5 text-xs font-light text-karima-brand"
                     >
-                        <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-emerald-700 text-white">
+                        <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-emerald-700 text-[#edd3db]">
                             <Check className="h-2.5 w-2.5" strokeWidth={2.5} />
                         </span>
                         <span>
@@ -176,7 +176,7 @@ export function CartDrawer({
                             <Link
                                 href={`/${locale}/collections/all`}
                                 onClick={onClose}
-                                className="mt-6 border border-karima-brand/30 px-6 py-2.5 text-[10px] font-medium tracking-[0.25em] text-karima-brand uppercase transition hover:border-karima-brand hover:bg-karima-brand hover:text-white"
+                                className="mt-6 border border-karima-brand/30 px-6 py-2.5 text-[10px] font-medium tracking-[0.25em] text-karima-brand uppercase transition hover:border-karima-brand hover:bg-karima-brand hover:text-[#edd3db]"
                             >
                                 {locale === 'en'
                                     ? 'Explore Collection'
@@ -391,7 +391,7 @@ export function CartDrawer({
 
                 {/* Sticky Summary & Conversion Footer */}
                 {cart.items.length > 0 && (
-                    <div className="border-t border-karima-brand/10 bg-white px-6 py-5">
+                    <div className="border-t border-karima-brand/20 bg-karima-base px-6 py-5">
                         <div className="space-y-2 text-xs">
                             <div className="flex items-center justify-between font-light text-karima-ink/70">
                                 <span>Subtotal</span>
@@ -436,7 +436,7 @@ export function CartDrawer({
                             <Link
                                 href={`/${locale}/checkout`}
                                 onClick={onClose}
-                                className="flex h-11 w-full items-center justify-center rounded-xs bg-karima-brand text-[10px] font-semibold tracking-[0.25em] text-white uppercase transition-colors hover:bg-black"
+                                className="flex h-11 w-full items-center justify-center rounded-none border border-karima-brand bg-karima-brand text-[10px] font-semibold tracking-[0.25em] text-karima-ivory uppercase transition-colors hover:bg-transparent hover:text-karima-brand"
                             >
                                 {locale === 'en'
                                     ? 'Checkout Now'

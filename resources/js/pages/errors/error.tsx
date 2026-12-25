@@ -190,7 +190,7 @@ export default function ErrorPage({
                         <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:justify-center">
                             <Link
                                 href="/"
-                                className="inline-flex items-center justify-center gap-2 border border-karima-brand bg-karima-brand px-6 py-3 font-sans text-xs font-semibold tracking-[0.2em] text-white uppercase transition-all duration-300 hover:border-karima-accent hover:bg-karima-accent focus-visible:ring-2 focus-visible:ring-karima-brand focus-visible:ring-offset-1 focus-visible:outline-none"
+                                className="inline-flex items-center justify-center gap-2 border border-karima-brand bg-karima-brand px-6 py-3 font-sans text-xs font-semibold tracking-[0.2em] text-[#edd3db] uppercase transition-all duration-300 hover:border-karima-accent hover:bg-karima-accent focus-visible:ring-2 focus-visible:ring-karima-brand focus-visible:ring-offset-1 focus-visible:outline-none"
                             >
                                 <Home className="h-4 w-4" aria-hidden="true" />
                                 <span>Kembali ke Beranda</span>

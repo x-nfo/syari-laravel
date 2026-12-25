@@ -125,7 +125,7 @@ function FooterAccordion({
                 aria-expanded={open}
                 className="flex w-full items-center justify-between py-4 text-left lg:pointer-events-none lg:py-0"
             >
-                <h3 className="text-xs font-medium tracking-[0.2em] text-karima-gold uppercase">
+                <h3 className="text-xs font-bold tracking-[0.2em] text-white uppercase">
                     {title}
                 </h3>
                 <ChevronDown
@@ -148,7 +148,7 @@ function FooterAccordion({
                             <li key={item.href}>
                                 <Link
                                     href={item.href}
-                                    className="transition-colors hover:text-white"
+                                    className="transition-colors hover:text-white/80"
                                 >
                                     {item.label}
                                 </Link>
@@ -321,7 +321,7 @@ export default function StorefrontLayout({
         ? 'text-karima-base'
         : 'text-karima-ink';
     const underlineBgClass = useTransparentHeroHeader
-        ? 'bg-karima-base'
+        ? 'bg-karima-ivory'
         : 'bg-karima-brand';
 
     const navLinkClass = `group relative flex items-center gap-1 py-2 text-xs font-medium tracking-[0.2em] uppercase transition-opacity hover:opacity-75 ${headerTextClass}`;
@@ -386,10 +386,10 @@ export default function StorefrontLayout({
     ];
 
     return (
-        <div className="storefront-layout flex min-h-screen flex-col bg-white text-karima-ink">
+        <div className="storefront-layout flex min-h-screen flex-col bg-karima-base text-karima-ink">
             {/* Top Announcement Bar */}
             {hasAnnouncement && (
-                <div className="relative z-50 w-full bg-karima-brand text-[10px] font-medium tracking-[0.1em] text-karima-base uppercase sm:text-[11px] sm:tracking-[0.2em]">
+                <div className="relative z-50 w-full bg-karima-brand text-[10px] font-medium tracking-[0.1em] text-karima-ivory uppercase sm:text-[11px] sm:tracking-[0.2em]">
                     <div className="[scrollbar-width:none] overflow-x-auto overscroll-x-contain [&::-webkit-scrollbar]:hidden">
                         <div className="w-max min-w-full px-4 py-2 text-center whitespace-nowrap">
                             {siteSettings.announcement_url ? (
@@ -433,9 +433,7 @@ export default function StorefrontLayout({
                             : 'top-0'
                         : ''
                 } ${
-                    useTransparentHeader
-                        ? 'bg-white/5 backdrop-blur-sm'
-                        : 'bg-white'
+                    useTransparentHeader ? 'bg-transparent' : 'bg-karima-base'
                 }`}
             >
                 <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3.5 lg:px-6">
@@ -449,15 +447,15 @@ export default function StorefrontLayout({
                                 <img
                                     src={headerLogoSrc}
                                     alt={storeName}
-                                    className="h-7 w-auto object-contain sm:h-8"
+                                    className="h-8 w-auto object-contain sm:h-9 lg:h-10"
                                 />
                             ) : (
                                 <img
                                     src={headerLogoSrc}
                                     alt={storeName}
-                                    width={128}
-                                    height={32}
-                                    className="h-7 w-auto sm:h-7"
+                                    width={192}
+                                    height={48}
+                                    className="h-8 w-auto sm:h-9 lg:h-10"
                                 />
                             )}
                         </Link>
@@ -470,7 +468,7 @@ export default function StorefrontLayout({
                             {hasActiveFlashSale && (
                                 <Link
                                     href={`/${locale}/flash-sale`}
-                                    className={`inline-flex items-center gap-1 py-2 text-xs font-semibold tracking-[0.2em] uppercase transition-opacity hover:opacity-80 ${
+                                    className={`inline-flex items-center gap-1 py-2 text-xs font-black tracking-[0.2em] uppercase transition-opacity hover:opacity-80 ${
                                         useTransparentHeroHeader
                                             ? 'text-amber-200'
                                             : 'text-karima-sale'
@@ -503,10 +501,10 @@ export default function StorefrontLayout({
                                 </Link>
 
                                 {navCollections.length > 0 && (
-                                    <div className="invisible absolute top-full left-0 z-50 w-52 translate-y-2 border border-karima-brand/10 bg-white py-3 opacity-0 shadow-xl transition-all duration-300 group-hover/nav:visible group-hover/nav:translate-y-0 group-hover/nav:opacity-100">
+                                    <div className="invisible absolute top-full left-0 z-50 w-52 translate-y-2 border border-karima-brand/20 bg-karima-base py-3 opacity-0 transition-all duration-300 group-hover/nav:visible group-hover/nav:translate-y-0 group-hover/nav:opacity-100">
                                         <Link
                                             href={`/${locale}/collections/all`}
-                                            className="block px-5 py-2 text-[11px] font-semibold tracking-[0.2em] text-karima-brand uppercase transition-colors hover:bg-karima-base/60"
+                                            className="block px-5 py-2 text-[11px] font-semibold tracking-[0.2em] text-karima-brand uppercase transition-colors hover:bg-karima-brand/10"
                                         >
                                             {locale === 'en'
                                                 ? 'Shop All'
@@ -516,7 +514,7 @@ export default function StorefrontLayout({
                                             <Link
                                                 key={col.id}
                                                 href={`/${locale}/collections/${col.slug}`}
-                                                className="block px-5 py-2 text-[11px] tracking-[0.2em] text-karima-ink/80 uppercase transition-colors hover:bg-karima-base/60 hover:text-karima-brand"
+                                                className="block px-5 py-2 text-[11px] tracking-[0.2em] text-karima-ink/85 uppercase transition-colors hover:bg-karima-brand/10 hover:text-karima-heading"
                                             >
                                                 {col.name}
                                             </Link>
@@ -547,7 +545,7 @@ export default function StorefrontLayout({
                     <div
                         className={`flex items-center gap-4 sm:gap-6 ${headerTextClass}`}
                     >
-                        <div className="hidden items-center gap-2 text-[11px] font-semibold tracking-widest uppercase sm:flex">
+                        <div className="hidden items-center gap-2 text-[11px] font-black tracking-widest uppercase sm:flex">
                             <Link
                                 href={switchLocaleUrl('id')}
                                 className={
@@ -862,14 +860,14 @@ export default function StorefrontLayout({
                     aria-label={
                         locale === 'en' ? 'Search products' : 'Cari produk'
                     }
-                    className="fixed inset-0 z-50 flex flex-col bg-white/98 p-6 backdrop-blur-xl md:p-12"
+                    className="fixed inset-0 z-50 flex flex-col bg-karima-base/98 p-6 backdrop-blur-xl md:p-12"
                 >
                     <div className="flex justify-end">
                         <button
                             type="button"
                             onClick={() => setSearchOpen(false)}
                             aria-label="Close search"
-                            className="flex h-12 w-12 items-center justify-center rounded-full bg-karima-brand/5 text-karima-brand transition-transform hover:rotate-90"
+                            className="flex h-12 w-12 items-center justify-center rounded-none border border-karima-brand/25 bg-transparent text-karima-brand transition-colors hover:bg-karima-brand hover:text-karima-ivory"
                         >
                             <X className="h-6 w-6" strokeWidth={1.25} />
                         </button>
@@ -947,7 +945,7 @@ export default function StorefrontLayout({
             <div className="mt-20">
                 <FeaturesBar locale={locale} />
 
-                <footer className="relative overflow-hidden bg-karima-brand pt-20 pb-12 text-karima-base lg:pt-24">
+                <footer className="relative overflow-hidden bg-karima-brand pt-20 pb-12 text-white lg:pt-24">
                     <div className="mx-auto max-w-7xl px-4 lg:px-6">
                         <div className="mb-12 grid grid-cols-1 gap-y-10 lg:mb-20 lg:grid-cols-12 lg:gap-x-16">
                             {/* Brand Column */}
@@ -961,14 +959,14 @@ export default function StorefrontLayout({
                                     alt={storeName}
                                     width={128}
                                     height={32}
-                                    className="h-10 w-auto"
+                                    className="h-8 w-auto sm:h-9 lg:h-10"
                                 />
                                 <p className="max-w-xs text-sm leading-relaxed font-medium text-white">
                                     {siteSettings.store_tagline}
                                 </p>
 
                                 <div className="space-y-2">
-                                    <h3 className="text-xs font-medium tracking-[0.2em] text-karima-gold uppercase">
+                                    <h3 className="text-xs font-bold tracking-[0.2em] text-white uppercase">
                                         {locale === 'en'
                                             ? 'Location'
                                             : 'Lokasi'}
@@ -978,7 +976,7 @@ export default function StorefrontLayout({
                                             'Jakarta, Indonesia'}
                                     </p>
                                     {siteSettings.cs_hours && (
-                                        <p className="text-xs font-light text-karima-base/75">
+                                        <p className="text-xs font-light text-white/75">
                                             {locale === 'en'
                                                 ? 'CS Hours: '
                                                 : 'Jam CS: '}
@@ -989,7 +987,7 @@ export default function StorefrontLayout({
 
                                 {socialLinks.length > 0 && (
                                     <div className="space-y-3">
-                                        <h3 className="text-xs font-medium tracking-[0.2em] text-karima-gold uppercase">
+                                        <h3 className="text-xs font-bold tracking-[0.2em] text-white uppercase">
                                             {locale === 'en'
                                                 ? 'Connect With Us'
                                                 : 'Terhubung Dengan Kami'}
@@ -1001,7 +999,7 @@ export default function StorefrontLayout({
                                                     href={social.href}
                                                     target="_blank"
                                                     rel="noopener noreferrer"
-                                                    className="transition-colors hover:text-white"
+                                                    className="transition-colors hover:text-white/80"
                                                 >
                                                     {social.label}
                                                 </a>
@@ -1093,15 +1091,10 @@ export default function StorefrontLayout({
                         </div>
 
                         {/* Bottom Copyright Bar */}
-                        <div className="flex flex-col items-center justify-between gap-4 border-t border-white/10 pt-8 text-[11px] tracking-[0.2em] text-karima-gold/80 uppercase sm:flex-row">
+                        <div className="flex items-center justify-start border-t border-white/10 pt-8 text-[11px] tracking-[0.2em] text-white/80 uppercase">
                             <p>
-                                &copy; {new Date().getFullYear()}{' '}
-                                {storeName.toUpperCase()}. ALL RIGHTS RESERVED.
-                            </p>
-                            <p className="text-karima-gold/80">
-                                {locale === 'en'
-                                    ? 'Timeless Modest Fashion'
-                                    : 'Busana Syari Elegan'}
+                                &copy; {new Date().getFullYear()} KARIMA. All
+                                rights reserved.
                             </p>
                         </div>
                     </div>

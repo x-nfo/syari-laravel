@@ -117,7 +117,7 @@ export default function CartPage({ cart, summary }: CartProps) {
                         </p>
                         <Link
                             href={`/${locale}/collections/all`}
-                            className="mt-5 inline-block rounded bg-karima-brand px-6 py-3 text-xs font-semibold tracking-widest text-white uppercase"
+                            className="mt-5 inline-block rounded bg-karima-brand px-6 py-3 text-xs font-semibold tracking-widest text-[#edd3db] uppercase"
                         >
                             {locale === 'en'
                                 ? 'Start Shopping'
@@ -286,12 +286,12 @@ export default function CartPage({ cart, summary }: CartProps) {
                                             ? 'Coupon code'
                                             : 'Kode kupon'
                                     }
-                                    className="w-full rounded border border-karima-accent/30 bg-white px-3 py-2 text-sm uppercase"
+                                    className="w-full rounded-none border border-karima-brand/25 bg-transparent px-3 py-2 text-sm text-karima-ink uppercase placeholder:text-karima-ink/60 focus:border-karima-brand focus:outline-none"
                                 />
                                 <button
                                     type="submit"
                                     disabled={couponForm.processing}
-                                    className="rounded border border-karima-brand px-4 py-2 text-xs font-semibold text-karima-brand uppercase hover:bg-karima-brand hover:text-white disabled:opacity-50"
+                                    className="rounded border border-karima-brand px-4 py-2 text-xs font-semibold text-karima-brand uppercase hover:bg-karima-brand hover:text-[#edd3db] disabled:opacity-50"
                                 >
                                     {locale === 'en' ? 'Apply' : 'Pakai'}
                                 </button>
@@ -471,7 +471,7 @@ export default function CartPage({ cart, summary }: CartProps) {
 
                             <Link
                                 href={`/${locale}/checkout`}
-                                className="mt-6 block w-full rounded bg-karima-brand px-6 py-3 text-center text-xs font-semibold tracking-widest text-white uppercase hover:bg-karima-accent"
+                                className="mt-6 block w-full rounded bg-karima-brand px-6 py-3 text-center text-xs font-semibold tracking-widest text-[#edd3db] uppercase hover:bg-karima-accent"
                             >
                                 {locale === 'en'
                                     ? 'Proceed to Checkout'

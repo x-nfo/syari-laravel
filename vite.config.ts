@@ -16,17 +16,15 @@ export default defineConfig({
             ],
             refresh: true,
             fonts: [
-                bunny('Plus Jakarta Sans', {
-                    weights: [300, 400, 500, 600, 700],
-                    preload: [{ weight: 400 }, { weight: 600 }],
-                }),
-                bunny('Marcellus', {
-                    weights: [400],
-                }),
-                bunny('Cormorant Garamond', {
-                    weights: [300, 400, 500],
+                bunny('Lato', {
+                    weights: [300, 400, 700],
                     styles: ['normal', 'italic'],
-                    preload: false,
+                    preload: [{ weight: 400 }, { weight: 700 }],
+                }),
+                bunny('Lora', {
+                    weights: [400, 500, 600, 700],
+                    styles: ['normal', 'italic'],
+                    preload: [{ weight: 500 }, { weight: 600 }],
                 }),
             ],
         }),

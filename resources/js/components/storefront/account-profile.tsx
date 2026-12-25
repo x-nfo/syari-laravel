@@ -56,7 +56,7 @@ interface AccountUser {
 }
 
 const inputClass =
-    'block h-auto w-full rounded-sm border-gray-300 bg-white px-4 py-2 text-base text-karima-ink shadow-sm placeholder:text-gray-500 focus-visible:border-karima-brand focus-visible:ring-2 focus-visible:ring-karima-brand focus-visible:outline-none sm:text-sm';
+    'block h-auto w-full rounded-none border border-karima-brand/25 bg-transparent px-4 py-2 text-base text-karima-ink placeholder:text-karima-ink/60 focus-visible:border-karima-brand focus-visible:ring-2 focus-visible:ring-karima-brand focus-visible:outline-none sm:text-sm';
 
 const labelClass = 'text-xs font-normal text-gray-500';
 
@@ -599,7 +599,7 @@ export function AccountProfile({
                     open
                     onOpenChange={(open) => !open && setEmailOpen(false)}
                 >
-                    <DialogContent className="gap-0 rounded-none border-karima-brand/15 bg-white p-0 sm:max-w-md">
+                    <DialogContent className="gap-0 rounded-none border-karima-brand/25 bg-karima-base p-0 sm:max-w-md">
                         <form onSubmit={submitEmail}>
                             <DialogHeader className="border-b border-karima-brand/10 px-6 py-5 text-left">
                                 <DialogTitle className="font-serif text-xl text-karima-brand">
@@ -936,7 +936,7 @@ function AddressFormModal({
 
     return (
         <Dialog open onOpenChange={(open) => !open && onClose()}>
-            <DialogContent className="gap-0 rounded-none border-karima-brand/15 bg-white p-0 sm:max-w-lg">
+            <DialogContent className="gap-0 rounded-none border-karima-brand/25 bg-karima-base p-0 sm:max-w-lg">
                 <form onSubmit={submit}>
                     <DialogHeader className="border-b border-karima-brand/10 px-6 py-5 text-left">
                         <DialogTitle className="font-serif text-xl text-karima-brand">
@@ -1285,7 +1285,7 @@ function DeleteAddressDialog({
 
     return (
         <Dialog open onOpenChange={(open) => !open && onClose()}>
-            <DialogContent className="gap-0 rounded-none border-karima-brand/15 bg-white p-0 sm:max-w-sm">
+            <DialogContent className="gap-0 rounded-none border-karima-brand/25 bg-karima-base p-0 sm:max-w-sm">
                 <DialogHeader className="border-b border-karima-brand/10 px-6 py-5 text-left">
                     <DialogTitle className="font-serif text-xl text-karima-brand">
                         {tx('Hapus Alamat', 'Delete Address')}

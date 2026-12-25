@@ -57,7 +57,7 @@ export function FeaturesBar({ locale }: FeaturesBarProps) {
             aria-label={
                 locale === 'en' ? 'Store Highlights' : 'Keunggulan Karima'
             }
-            className="w-full border-t border-karima-brand/10 bg-white py-6 text-karima-brand"
+            className="w-full border-t border-karima-brand/20 bg-karima-base py-6 text-karima-ink"
         >
             <div className="mx-auto max-w-7xl px-4 lg:px-8">
                 <div className="no-scrollbar flex snap-x snap-mandatory items-center gap-8 overflow-x-auto px-1 lg:grid lg:grid-cols-4 lg:overflow-visible">

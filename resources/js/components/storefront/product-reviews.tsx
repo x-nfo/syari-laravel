@@ -191,7 +191,7 @@ export function ProductReviews({
                             openEditForm();
                         }
                     }}
-                    className="inline-flex items-center gap-2 border border-karima-brand/30 px-5 py-2.5 text-[10px] font-medium tracking-[0.25em] text-karima-brand uppercase transition-colors hover:border-karima-brand hover:bg-karima-brand hover:text-white"
+                    className="inline-flex items-center gap-2 border border-karima-brand/30 px-5 py-2.5 text-[10px] font-medium tracking-[0.25em] text-karima-brand uppercase transition-colors hover:border-karima-brand hover:bg-karima-brand hover:text-[#edd3db]"
                 >
                     <Pencil className="h-3 w-3" />
                     {showForm
@@ -216,7 +216,7 @@ export function ProductReviews({
                             openCreateForm();
                         }
                     }}
-                    className="border border-karima-brand/30 px-5 py-2.5 text-[10px] font-medium tracking-[0.25em] text-karima-brand uppercase transition-colors hover:border-karima-brand hover:bg-karima-brand hover:text-white"
+                    className="border border-karima-brand/30 px-5 py-2.5 text-[10px] font-medium tracking-[0.25em] text-karima-brand uppercase transition-colors hover:border-karima-brand hover:bg-karima-brand hover:text-[#edd3db]"
                 >
                     {showForm
                         ? locale === 'en'
@@ -233,7 +233,7 @@ export function ProductReviews({
             return (
                 <Link
                     href="/login"
-                    className="inline-block border border-karima-brand/30 px-5 py-2.5 text-[10px] font-medium tracking-[0.25em] text-karima-brand uppercase transition-colors hover:border-karima-brand hover:bg-karima-brand hover:text-white"
+                    className="inline-block border border-karima-brand/30 px-5 py-2.5 text-[10px] font-medium tracking-[0.25em] text-karima-brand uppercase transition-colors hover:border-karima-brand hover:bg-karima-brand hover:text-[#edd3db]"
                 >
                     {locale === 'en'
                         ? 'Sign in to Review'
@@ -629,7 +629,7 @@ export function ProductReviews({
                                     <button
                                         type="submit"
                                         disabled={form.processing}
-                                        className="bg-karima-brand px-7 py-2.5 text-[10px] font-semibold tracking-[0.25em] text-white uppercase transition-colors hover:bg-black disabled:opacity-50"
+                                        className="bg-karima-brand px-7 py-2.5 text-[10px] font-semibold tracking-[0.25em] text-[#edd3db] uppercase transition-colors hover:bg-black disabled:opacity-50"
                                     >
                                         {form.processing
                                             ? '...'

@@ -106,10 +106,8 @@ export function ProductCard({
             >
                 {/* Editorial 2:3 Portrait Frame */}
                 <div
-                    className={`relative mb-4 aspect-[2/3] w-full overflow-hidden bg-karima-base transition-shadow duration-500 ${
-                        inStock
-                            ? 'group-hover:shadow-2xl group-hover:shadow-karima-brand/10'
-                            : ''
+                    className={`relative mb-4 aspect-[2/3] w-full overflow-hidden rounded-none border border-karima-brand/15 bg-karima-base transition-colors duration-500 ${
+                        inStock ? 'group-hover:border-karima-brand/40' : ''
                     }`}
                 >
                     {product.image_url ? (
@@ -149,13 +147,13 @@ export function ProductCard({
                     {/* Top-Left Editorial Badges */}
                     {!inStock ? (
                         <>
-                            <div className="pointer-events-none absolute inset-0 z-10 bg-white/55 backdrop-blur-[1px]" />
-                            <span className="pointer-events-none absolute top-3 left-3 z-20 bg-karima-brand px-2.5 py-1 text-[10px] font-bold tracking-widest text-white uppercase shadow-sm">
+                            <div className="pointer-events-none absolute inset-0 z-10 bg-karima-base/60 backdrop-blur-[1px]" />
+                            <span className="pointer-events-none absolute top-3 left-3 z-20 rounded-none bg-karima-brand px-2.5 py-1 text-[10px] font-bold tracking-widest text-karima-ivory uppercase">
                                 {locale === 'en' ? 'Sold Out' : 'Stok Habis'}
                             </span>
                         </>
                     ) : isFlashSale ? (
-                        <span className="absolute top-3 left-3 z-20 inline-flex items-center gap-1 bg-karima-sale px-2.5 py-1 text-[10px] font-bold tracking-widest text-white uppercase shadow-sm">
+                        <span className="absolute top-3 left-3 z-20 inline-flex items-center gap-1 rounded-none bg-karima-sale px-2.5 py-1 text-[10px] font-bold tracking-widest text-[#edd3db] uppercase">
                             <Zap className="h-3 w-3 fill-current" />
                             {product.flash_sale_badge || 'Flash Sale'}
                             {hasDiscount && product.discount_percent
@@ -163,11 +161,11 @@ export function ProductCard({
                                 : ''}
                         </span>
                     ) : hasDiscount && product.discount_percent ? (
-                        <span className="absolute top-3 left-3 z-20 bg-karima-sale px-2.5 py-1 text-[10px] font-bold tracking-widest text-white uppercase shadow-sm">
+                        <span className="absolute top-3 left-3 z-20 rounded-none bg-karima-sale px-2.5 py-1 text-[10px] font-bold tracking-widest text-[#edd3db] uppercase">
                             {product.discount_percent}% OFF
                         </span>
                     ) : promoText ? (
-                        <span className="absolute top-3 left-3 z-20 bg-karima-gold px-2.5 py-1 text-[10px] font-bold tracking-widest text-white uppercase shadow-sm">
+                        <span className="absolute top-3 left-3 z-20 rounded-none bg-karima-brand px-2.5 py-1 text-[10px] font-bold tracking-widest text-karima-ivory uppercase">
                             Promo
                         </span>
                     ) : null}
@@ -176,7 +174,7 @@ export function ProductCard({
                     {inStock && (
                         <div className="pointer-events-none absolute inset-0 hidden bg-black/5 opacity-0 transition-opacity duration-500 group-hover:opacity-100 md:block">
                             <div className="absolute bottom-5 left-0 w-full text-center">
-                                <span className="inline-block border border-white/85 bg-black/15 px-6 py-2.5 text-[10px] font-semibold tracking-[0.25em] text-white uppercase backdrop-blur-sm transition-colors duration-300 group-hover:bg-white/95 group-hover:text-karima-brand">
+                                <span className="inline-block border border-white/85 bg-black/15 px-6 py-2.5 text-[10px] font-semibold tracking-[0.25em] text-[#edd3db] uppercase backdrop-blur-sm transition-colors duration-300 group-hover:bg-white/95 group-hover:text-karima-brand">
                                     {locale === 'en'
                                         ? 'Quick View'
                                         : 'Lihat Detail'}
@@ -189,12 +187,12 @@ export function ProductCard({
                 {/* Clean Centered Editorial Product Info */}
                 <div className="flex flex-col items-center gap-1 px-1 text-center">
                     {product.category && (
-                        <p className="text-[10px] font-medium tracking-[0.2em] text-karima-ink/55 uppercase">
+                        <p className="text-[10px] font-medium tracking-[0.2em] text-karima-ink/70 uppercase">
                             {product.category}
                         </p>
                     )}
 
-                    <Heading className="line-clamp-2 font-serif text-base leading-snug text-karima-brand transition-colors duration-300 group-hover:text-karima-gold sm:text-lg">
+                    <Heading className="line-clamp-2 font-serif text-base leading-snug text-karima-heading transition-colors duration-300 group-hover:text-karima-accent sm:text-lg">
                         {product.name}
                     </Heading>
 
@@ -270,7 +268,7 @@ export function ProductCard({
                           : 'Simpan ke wishlist'
                 }
                 aria-pressed={wishlisted}
-                className="absolute top-3 right-3 z-30 flex h-8 w-8 items-center justify-center rounded-full bg-white/90 text-karima-brand shadow-sm backdrop-blur-sm transition hover:bg-white focus-visible:ring-2 focus-visible:ring-karima-brand focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60 sm:h-9 sm:w-9"
+                className="absolute top-3 right-3 z-30 flex h-8 w-8 items-center justify-center rounded-full bg-white text-karima-brand transition hover:scale-105 focus-visible:ring-2 focus-visible:ring-karima-brand focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60 sm:h-9 sm:w-9"
             >
                 <Heart
                     className={`h-4 w-4 transition-colors ${

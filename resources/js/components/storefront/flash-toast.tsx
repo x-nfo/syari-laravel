@@ -52,7 +52,7 @@ export function FlashToast({ success, error }: FlashToastProps) {
                         strokeWidth={1.75}
                     />
                 ) : (
-                    <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-karima-brand text-white">
+                    <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-karima-brand text-[#edd3db]">
                         <Check className="h-2.5 w-2.5" strokeWidth={2.5} />
                     </span>
                 )}

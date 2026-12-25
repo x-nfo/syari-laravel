@@ -154,7 +154,7 @@ export function SizeGuideModal({
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby={titleId}
-                className="relative flex max-h-[88vh] w-full max-w-xl flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:rounded-none"
+                className="relative flex max-h-[88vh] w-full max-w-xl flex-col overflow-hidden rounded-none border border-karima-brand/25 bg-karima-base"
                 onClick={(e) => e.stopPropagation()}
             >
                 <div className="flex items-start justify-between border-b border-karima-brand/10 px-6 pt-6 pb-4 md:px-8">
@@ -214,7 +214,7 @@ export function SizeGuideModal({
                                             onClick={() => setUnit(option)}
                                             className={`px-3 py-1.5 text-[11px] font-medium tracking-widest uppercase transition-colors ${
                                                 unit === option
-                                                    ? 'bg-karima-brand text-white'
+                                                    ? 'bg-karima-brand text-[#edd3db]'
                                                     : 'bg-transparent text-karima-brand hover:bg-karima-base'
                                             }`}
                                         >
@@ -255,7 +255,7 @@ export function SizeGuideModal({
                                                             key={`${rowIndex}-${column}`}
                                                             className={`px-3 py-2.5 whitespace-nowrap ${
                                                                 colIndex === 0
-                                                                    ? 'sticky left-0 z-10 bg-white font-semibold text-karima-brand shadow-[1px_0_0_0_rgba(74,32,30,0.1)]'
+                                                                    ? 'sticky left-0 z-10 bg-karima-base font-semibold text-karima-heading shadow-[1px_0_0_0_rgba(71,26,27,0.2)]'
                                                                     : 'text-karima-ink/80'
                                                             }`}
                                                         >

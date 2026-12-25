@@ -146,7 +146,7 @@ export default function AccountPage({
                                 </p>
                                 <Link
                                     href={`/${locale}/collections/all`}
-                                    className="mt-5 inline-block rounded bg-karima-brand px-6 py-3 text-xs font-semibold tracking-widest text-white uppercase"
+                                    className="mt-5 inline-block rounded bg-karima-brand px-6 py-3 text-xs font-semibold tracking-widest text-[#edd3db] uppercase"
                                 >
                                     {isEn ? 'Start Shopping' : 'Mulai Belanja'}
                                 </Link>

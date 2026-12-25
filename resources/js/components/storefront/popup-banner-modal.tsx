@@ -186,7 +186,7 @@ export function PopupBannerModal({ banner, locale }: PopupBannerModalProps) {
             onClick={dismiss}
         >
             <div
-                className="relative max-h-[90vh] w-full max-w-md overflow-y-auto rounded-xl bg-white shadow-2xl ring-1 ring-karima-base"
+                className="relative max-h-[90vh] w-full max-w-md overflow-y-auto rounded-none border border-karima-brand/25 bg-karima-base"
                 onClick={(e) => e.stopPropagation()}
             >
                 <button
@@ -195,7 +195,7 @@ export function PopupBannerModal({ banner, locale }: PopupBannerModalProps) {
                     aria-label={
                         locale === 'en' ? 'Close popup' : 'Tutup pop-up'
                     }
-                    className="absolute top-3 right-3 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-white/95 text-karima-ink shadow-md ring-1 ring-black/10 transition hover:bg-karima-brand hover:text-white"
+                    className="absolute top-3 right-3 z-10 flex h-10 w-10 items-center justify-center rounded-none border border-karima-brand/20 bg-karima-base/95 text-karima-ink transition hover:bg-karima-brand hover:text-karima-ivory"
                 >
                     <X className="h-5 w-5" />
                 </button>
@@ -227,11 +227,11 @@ export function PopupBannerModal({ banner, locale }: PopupBannerModalProps) {
                     )}
 
                     {banner.coupon_code && (
-                        <div className="mt-4 flex items-center justify-between gap-2 rounded-lg border border-dashed border-karima-brand/40 bg-karima-base/50 px-3.5 py-2.5 text-left">
+                        <div className="mt-4 flex items-center justify-between gap-2 rounded-none border border-dashed border-karima-brand/40 bg-karima-base px-3.5 py-2.5 text-left">
                             <div className="flex items-center gap-2">
                                 <Tag className="h-4 w-4 shrink-0 text-karima-brand" />
                                 <div>
-                                    <p className="text-[10px] tracking-widest text-karima-ink/60 uppercase">
+                                    <p className="text-[10px] tracking-widest text-karima-ink/70 uppercase">
                                         {locale === 'en'
                                             ? 'Promo Code'
                                             : 'Kode Kupon'}
@@ -244,7 +244,7 @@ export function PopupBannerModal({ banner, locale }: PopupBannerModalProps) {
                             <button
                                 type="button"
                                 onClick={copyCoupon}
-                                className="inline-flex items-center gap-1 rounded bg-white px-3 py-1.5 text-xs font-semibold text-karima-brand ring-1 ring-karima-brand/30 transition hover:bg-karima-brand hover:text-white"
+                                className="inline-flex items-center gap-1 rounded-none border border-karima-brand/30 bg-transparent px-3 py-1.5 text-xs font-semibold text-karima-brand transition hover:bg-karima-brand hover:text-karima-ivory"
                             >
                                 {copied ? (
                                     <>
@@ -271,7 +271,7 @@ export function PopupBannerModal({ banner, locale }: PopupBannerModalProps) {
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     onClick={dismiss}
-                                    className="block w-full rounded bg-karima-brand px-6 py-3 text-xs font-semibold tracking-widest text-white uppercase transition hover:bg-karima-accent"
+                                    className="block w-full rounded bg-karima-brand px-6 py-3 text-xs font-semibold tracking-widest text-[#edd3db] uppercase transition hover:bg-karima-accent"
                                 >
                                     {ctaLabel}
                                 </a>
@@ -279,7 +279,7 @@ export function PopupBannerModal({ banner, locale }: PopupBannerModalProps) {
                                 <Link
                                     href={resolvedLink.href}
                                     onClick={dismiss}
-                                    className="block w-full rounded bg-karima-brand px-6 py-3 text-xs font-semibold tracking-widest text-white uppercase transition hover:bg-karima-accent"
+                                    className="block w-full rounded bg-karima-brand px-6 py-3 text-xs font-semibold tracking-widest text-[#edd3db] uppercase transition hover:bg-karima-accent"
                                 >
                                     {ctaLabel}
                                 </Link>

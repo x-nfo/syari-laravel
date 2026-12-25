@@ -100,7 +100,7 @@ export default function HowToBuyPage() {
         <>
             <Head title={copy.title} />
 
-            <div className="relative min-h-screen bg-white pt-3 pb-24 font-sans md:pt-14">
+            <div className="relative min-h-screen bg-karima-base pt-3 pb-24 font-sans md:pt-14">
                 <div className="container mx-auto max-w-7xl px-6">
                     <div className="mb-16 text-center md:mb-24">
                         <span className="mb-4 block text-xxs font-medium tracking-[0.3em] text-karima-accent uppercase">
@@ -132,7 +132,7 @@ export default function HowToBuyPage() {
 
                                         {/* Number & Line (Mobile handles this differently) */}
                                         <div className="relative mb-6 flex items-center justify-center">
-                                            <div className="z-10 flex h-8 w-8 items-center justify-center rounded-full bg-stone-800 text-xs font-bold text-white">
+                                            <div className="z-10 flex h-8 w-8 items-center justify-center rounded-full bg-stone-800 text-xs font-bold text-[#edd3db]">
                                                 {index + 1}
                                             </div>
                                             {/* Vertical line for mobile */}
@@ -142,7 +142,7 @@ export default function HowToBuyPage() {
                                         </div>
 
                                         {/* Label Box */}
-                                        <div className="mb-4 min-w-30 bg-stone-900 px-4 py-1.5 text-white">
+                                        <div className="mb-4 min-w-30 bg-stone-900 px-4 py-1.5 text-[#edd3db]">
                                             <span className="text-xxs font-bold tracking-[0.2em] uppercase">
                                                 {step.label}
                                             </span>
@@ -211,7 +211,7 @@ export default function HowToBuyPage() {
                         </p>
                         <Link
                             href={`/${locale}/contact`}
-                            className="inline-block bg-karima-brand px-10 py-4 text-xxs font-medium tracking-[0.2em] text-white uppercase transition-colors hover:bg-karima-gold"
+                            className="inline-block bg-karima-brand px-10 py-4 text-xxs font-medium tracking-[0.2em] text-[#edd3db] uppercase transition-colors hover:bg-karima-gold"
                         >
                             {copy.getInTouch}
                         </Link>

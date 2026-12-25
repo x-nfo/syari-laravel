@@ -48,7 +48,7 @@ export default function SearchPage({ query, products }: SearchProps) {
                     />
                     <button
                         type="submit"
-                        className="ml-4 shrink-0 bg-karima-brand px-6 py-2.5 text-[11px] font-semibold tracking-[0.2em] text-white uppercase transition hover:bg-karima-accent"
+                        className="ml-4 shrink-0 bg-karima-brand px-6 py-2.5 text-[11px] font-semibold tracking-[0.2em] text-[#edd3db] uppercase transition hover:bg-karima-accent"
                     >
                         {locale === 'en' ? 'Search' : 'Cari'}
                     </button>

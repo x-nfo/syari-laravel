@@ -24,7 +24,7 @@ export default function TrackOrder({ prefilledCode = '' }: TrackOrderProps) {
     return (
         <>
             <Head title={isEn ? 'Track Order' : 'Lacak Pesanan'} />
-            <div className="bg-white pt-10 pb-24 md:pt-16">
+            <div className="bg-karima-base pt-10 pb-24 md:pt-16">
                 <div className="mx-auto max-w-3xl px-4 lg:px-8">
                     <span className="mb-4 block text-xxs font-medium tracking-[0.3em] text-karima-accent uppercase">
                         {isEn ? 'Order Tracking' : 'Pelacakan Pesanan'}
@@ -109,7 +109,7 @@ export default function TrackOrder({ prefilledCode = '' }: TrackOrderProps) {
                         <button
                             type="submit"
                             disabled={form.processing}
-                            className="mt-6 inline-flex items-center gap-2 rounded bg-karima-brand px-6 py-2.5 text-xs font-semibold tracking-widest text-white uppercase hover:bg-karima-accent disabled:cursor-not-allowed disabled:opacity-50"
+                            className="mt-6 inline-flex items-center gap-2 rounded bg-karima-brand px-6 py-2.5 text-xs font-semibold tracking-widest text-[#edd3db] uppercase hover:bg-karima-accent disabled:cursor-not-allowed disabled:opacity-50"
                         >
                             {form.processing
                                 ? isEn

@@ -86,7 +86,7 @@ export default function FlashSalePage({
                         </p>
                         <Link
                             href={`/${locale}/collections/all`}
-                            className="mt-6 inline-block rounded bg-karima-brand px-6 py-3 text-xs font-semibold tracking-widest text-white uppercase hover:bg-karima-accent"
+                            className="mt-6 inline-block rounded bg-karima-brand px-6 py-3 text-xs font-semibold tracking-widest text-[#edd3db] uppercase hover:bg-karima-accent"
                         >
                             {locale === 'en'
                                 ? 'Explore All Collections'
@@ -97,7 +97,7 @@ export default function FlashSalePage({
                     <div className="mt-10 space-y-14">
                         {activeSessions.map((session) => (
                             <section key={session.id}>
-                                <div className="rounded-xl bg-gradient-to-r from-karima-brand to-rose-950 p-6 text-white shadow-sm md:p-8">
+                                <div className="rounded-xl bg-gradient-to-r from-karima-brand to-rose-950 p-6 text-[#edd3db] shadow-sm md:p-8">
                                     <div className="flex flex-col justify-between gap-5 md:flex-row md:items-center">
                                         <div>
                                             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-[11px] font-semibold tracking-widest uppercase ring-1 ring-white/25">
@@ -109,7 +109,7 @@ export default function FlashSalePage({
                                                 {session.name}
                                             </h2>
                                             {session.description && (
-                                                <p className="mt-1.5 max-w-xl text-sm text-white/80">
+                                                <p className="mt-1.5 max-w-xl text-sm text-[#edd3db]/80">
                                                     {session.description}
                                                 </p>
                                             )}
@@ -117,7 +117,7 @@ export default function FlashSalePage({
 
                                         {session.ends_at && (
                                             <div className="flex flex-col items-start gap-1.5 md:items-end">
-                                                <span className="text-[11px] font-medium tracking-widest text-white/75 uppercase">
+                                                <span className="text-[11px] font-medium tracking-widest text-[#edd3db]/75 uppercase">
                                                     {locale === 'en'
                                                         ? 'Ends in'
                                                         : 'Berakhir dalam'}
@@ -135,7 +135,7 @@ export default function FlashSalePage({
                                     {session.usage_limit !== null &&
                                         session.remaining_quota !== null && (
                                             <div className="mt-5 max-w-md">
-                                                <div className="flex justify-between text-xs text-white/85">
+                                                <div className="flex justify-between text-xs text-[#edd3db]/85">
                                                     <span>
                                                         {locale === 'en'
                                                             ? `Claimed ${session.usage_count} of ${session.usage_limit}`

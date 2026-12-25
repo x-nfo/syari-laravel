@@ -1484,7 +1484,7 @@ export default function CheckoutPage({
                                     }`}
                                 />
                                 {destinations.length > 0 && (
-                                    <ul className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded border border-karima-base bg-white shadow-lg">
+                                    <ul className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-none border border-karima-brand/25 bg-karima-base shadow-lg">
                                         {destinations.map((dest) => (
                                             <li key={dest.id}>
                                                 <button
@@ -1571,8 +1571,8 @@ export default function CheckoutPage({
                                                     isSelected
                                                         ? 'border-karima-brand bg-karima-brand/5 shadow-sm ring-1 ring-karima-brand/20'
                                                         : activeShippingError
-                                                          ? 'border-rose-300 bg-white hover:border-karima-brand hover:bg-karima-base/20'
-                                                          : 'border-karima-base bg-white hover:border-karima-accent/60 hover:bg-karima-base/20'
+                                                          ? 'border-rose-400 bg-transparent hover:border-karima-brand hover:bg-karima-brand/5'
+                                                          : 'border-karima-brand/20 bg-transparent hover:border-karima-brand/60 hover:bg-karima-brand/5'
                                                 }`}
                                             >
                                                 <div className="flex min-w-0 flex-1 items-start gap-3 sm:items-center">
@@ -1616,7 +1616,7 @@ export default function CheckoutPage({
                                                         aria-hidden="true"
                                                         className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition-colors sm:mt-0 ${
                                                             isSelected
-                                                                ? 'border-karima-brand bg-karima-brand text-white'
+                                                                ? 'border-karima-brand bg-karima-brand text-[#edd3db]'
                                                                 : 'border-karima-ink/35 bg-white'
                                                         }`}
                                                     >
@@ -1635,7 +1635,7 @@ export default function CheckoutPage({
                                                                 {opt.service}
                                                             </span>
                                                             {isSelected && (
-                                                                <span className="rounded-full bg-karima-brand px-2 py-0.5 text-[10px] font-semibold tracking-wider text-white uppercase">
+                                                                <span className="rounded-full bg-karima-brand px-2 py-0.5 text-[10px] font-semibold tracking-wider text-[#edd3db] uppercase">
                                                                     {locale ===
                                                                     'en'
                                                                         ? 'Selected'
@@ -1795,13 +1795,13 @@ export default function CheckoutPage({
                                         ? 'Coupon code'
                                         : 'Kode kupon'
                                 }
-                                className="w-full rounded border border-karima-accent/30 bg-white px-3 py-2 text-xs uppercase"
+                                className="w-full rounded-none border border-karima-brand/25 bg-transparent px-3 py-2 text-xs text-karima-ink uppercase placeholder:text-karima-ink/60 focus:border-karima-brand focus:outline-none"
                             />
                             <button
                                 type="button"
                                 disabled={applyingCoupon}
                                 onClick={applyCouponCode}
-                                className="rounded border border-karima-brand px-3 py-2 text-xs font-semibold text-karima-brand uppercase hover:bg-karima-brand hover:text-white disabled:opacity-50"
+                                className="rounded border border-karima-brand px-3 py-2 text-xs font-semibold text-karima-brand uppercase hover:bg-karima-brand hover:text-[#edd3db] disabled:opacity-50"
                             >
                                 {locale === 'en' ? 'Apply' : 'Pakai'}
                             </button>
@@ -1952,7 +1952,7 @@ export default function CheckoutPage({
                         <button
                             type="submit"
                             disabled={form.processing || loadingShipping}
-                            className="mt-6 w-full rounded bg-karima-brand px-6 py-3 text-xs font-semibold tracking-widest text-white uppercase hover:bg-karima-accent disabled:opacity-50"
+                            className="mt-6 w-full rounded bg-karima-brand px-6 py-3 text-xs font-semibold tracking-widest text-[#edd3db] uppercase hover:bg-karima-accent disabled:opacity-50"
                         >
                             {locale === 'en' ? 'Place Order' : 'Buat Pesanan'}
                         </button>
