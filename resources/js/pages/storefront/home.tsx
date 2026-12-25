@@ -171,7 +171,7 @@ export default function Home({
                                     {flashSale.badge} &bull;{' '}
                                     {flashSale.formatted_value}
                                 </span>
-                                <h2 className="mt-4 font-serif text-3xl text-white md:text-4xl">
+                                <h2 className="mt-4 font-serif text-3xl text-[#edd3db] md:text-4xl">
                                     {flashSale.name}
                                 </h2>
                                 {flashSale.description && (
@@ -199,7 +199,7 @@ export default function Home({
                                 )}
                                 <Link
                                     href={`/${locale}/flash-sale`}
-                                    className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.25em] text-karima-gold uppercase hover:text-white"
+                                    className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.25em] text-karima-gold uppercase hover:text-[#edd3db]"
                                 >
                                     <span>
                                         {locale === 'en'
@@ -284,7 +284,7 @@ export default function Home({
                             </div>
                             <Link
                                 href={`/${locale}/flash-sale`}
-                                className="border border-karima-brand px-5 py-2.5 text-[11px] font-semibold tracking-[0.25em] text-karima-brand uppercase transition hover:bg-karima-brand hover:text-white"
+                                className="border border-karima-brand px-5 py-2.5 text-[11px] font-semibold tracking-[0.25em] text-karima-brand uppercase transition hover:bg-karima-brand hover:text-[#edd3db]"
                             >
                                 {locale === 'en' ? 'Schedule' : 'Lihat Jadwal'}
                             </Link>
@@ -294,7 +294,7 @@ export default function Home({
             )}
 
             {/* 3. New Arrivals — Editorial "The Essentials." */}
-            <section className="bg-white py-16 lg:py-24">
+            <section className="bg-karima-base py-16 lg:py-24">
                 <div className="mx-auto max-w-7xl px-4 lg:px-8">
                     <div className="mb-12 flex flex-col items-center text-center lg:mb-20">
                         <span className="mb-3 block text-[11px] font-medium tracking-[0.4em] text-karima-accent uppercase">
@@ -349,7 +349,7 @@ export default function Home({
 
             {/* 4. Curated Collections (Full-Bleed Editorial Strip) */}
             {featuredCollections.length > 0 && (
-                <section className="bg-white">
+                <section className="bg-karima-base">
                     <div className="flex flex-col items-center border-t border-b border-karima-brand/10 px-4 py-14 text-center lg:py-20">
                         <span className="mb-3 block text-[11px] font-medium tracking-[0.4em] text-karima-accent uppercase">
                             {locale === 'en' ? 'Explore' : 'Jelajahi'}
@@ -452,7 +452,7 @@ export default function Home({
 
             {/* 6. Latest Journal Articles */}
             {latestArticles.length > 0 && (
-                <section className="bg-white py-16 lg:py-24">
+                <section className="bg-karima-base py-16 lg:py-24">
                     <div className="mx-auto max-w-7xl px-4 lg:px-8">
                         <div className="mb-10 flex flex-col items-center text-center lg:mb-14">
                             <span className="mb-3 block text-[11px] font-medium tracking-[0.4em] text-karima-accent uppercase">
@@ -524,7 +524,7 @@ export default function Home({
             )}
 
             {/* 7. The Inner Circle Newsletter */}
-            <section className="bg-white px-6 py-20 md:py-28">
+            <section className="bg-karima-base px-6 py-20 md:py-28">
                 <div className="mx-auto flex max-w-xl flex-col items-center text-center">
                     <div className="mb-6 text-karima-brand">
                         <Mail className="h-6 w-6" strokeWidth={1} />

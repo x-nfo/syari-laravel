@@ -126,7 +126,7 @@ export default function TermsPage() {
         <>
             <Head title={copy.title} />
 
-            <div className="relative min-h-screen bg-white pt-10 pb-24 md:pt-16">
+            <div className="relative min-h-screen bg-karima-base pt-10 pb-24 md:pt-16">
                 <div className="mx-auto max-w-7xl px-4 lg:px-8">
                     <div className="mx-auto max-w-3xl">
                         <div className="mb-16 text-center">

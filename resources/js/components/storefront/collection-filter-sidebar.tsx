@@ -271,8 +271,8 @@ function FilterBody({
                                     }
                                     className={`border px-2.5 py-1.5 text-[10px] font-light tracking-wider transition-colors ${
                                         isActive
-                                            ? 'border-karima-brand bg-karima-brand text-white'
-                                            : 'border-karima-brand/15 bg-white text-karima-ink/75 hover:border-karima-brand'
+                                            ? 'border-karima-brand bg-karima-brand text-[#edd3db]'
+                                            : 'border-karima-brand/20 bg-transparent text-karima-ink/75 hover:border-karima-brand'
                                     }`}
                                 >
                                     {preset.label}
@@ -304,7 +304,7 @@ function FilterBody({
                                     placeholder={String(
                                         options.price_range.min,
                                     )}
-                                    className="w-full border border-karima-brand/15 bg-white px-2.5 py-2 text-xs font-light text-karima-ink placeholder:text-karima-ink/30 focus:border-karima-brand focus:outline-none"
+                                    className="w-full border border-karima-brand/20 bg-transparent px-2.5 py-2 text-xs font-light text-karima-ink placeholder:text-karima-ink/40 focus:border-karima-brand focus:outline-none"
                                 />
                             </div>
                             <div>
@@ -327,14 +327,14 @@ function FilterBody({
                                     placeholder={String(
                                         options.price_range.max,
                                     )}
-                                    className="w-full border border-karima-brand/15 bg-white px-2.5 py-2 text-xs font-light text-karima-ink placeholder:text-karima-ink/30 focus:border-karima-brand focus:outline-none"
+                                    className="w-full border border-karima-brand/20 bg-transparent px-2.5 py-2 text-xs font-light text-karima-ink placeholder:text-karima-ink/40 focus:border-karima-brand focus:outline-none"
                                 />
                             </div>
                         </div>
 
                         <button
                             type="submit"
-                            className="w-full border border-karima-brand/25 py-2 text-[10px] font-medium tracking-[0.25em] text-karima-brand uppercase transition-colors hover:border-karima-brand hover:bg-karima-brand hover:text-white"
+                            className="w-full border border-karima-brand/25 py-2 text-[10px] font-medium tracking-[0.25em] text-karima-brand uppercase transition-colors hover:border-karima-brand hover:bg-karima-brand hover:text-[#edd3db]"
                         >
                             {locale === 'en' ? 'Apply Price' : 'Terapkan Harga'}
                         </button>
@@ -454,8 +454,8 @@ function FilterBody({
                                     onClick={() => onToggleSize(size.key)}
                                     className={`flex h-9 items-center justify-center gap-1 border px-2 text-[10px] tracking-widest uppercase transition-colors ${
                                         isSelected
-                                            ? 'border-karima-brand bg-karima-brand font-medium text-white'
-                                            : 'border-karima-brand/15 bg-white font-light text-karima-ink hover:border-karima-brand'
+                                            ? 'border-karima-brand bg-karima-brand font-medium text-[#edd3db]'
+                                            : 'border-karima-brand/20 bg-transparent font-light text-karima-ink hover:border-karima-brand'
                                     }`}
                                 >
                                     <span className="truncate">
@@ -539,7 +539,7 @@ export function CollectionFilterSidebar(props: CollectionFilterSidebarProps) {
                             className="fixed inset-0 bg-black/50 backdrop-blur-[2px]"
                         />
 
-                        <div className="relative z-10 flex h-full w-[86vw] max-w-sm flex-col bg-white shadow-2xl">
+                        <div className="relative z-10 flex h-full w-[86vw] max-w-sm flex-col border-r border-karima-brand/20 bg-karima-base">
                             <div className="flex items-center justify-between border-b border-karima-brand/10 px-6 py-5">
                                 <h2 className="font-serif text-xl text-karima-brand">
                                     {locale === 'en' ? 'Filters' : 'Filter'}
@@ -560,7 +560,7 @@ export function CollectionFilterSidebar(props: CollectionFilterSidebarProps) {
                                 <FilterBody {...props} />
                             </div>
 
-                            <div className="flex items-center gap-3 border-t border-karima-brand/10 bg-white px-6 py-4">
+                            <div className="flex items-center gap-3 border-t border-karima-brand/15 bg-karima-base px-6 py-4">
                                 <button
                                     type="button"
                                     onClick={() => {
@@ -574,7 +574,7 @@ export function CollectionFilterSidebar(props: CollectionFilterSidebarProps) {
                                 <button
                                     type="button"
                                     onClick={onCloseMobile}
-                                    className="flex-1 bg-karima-brand px-4 py-3 text-[10px] font-semibold tracking-[0.25em] text-white uppercase transition hover:bg-black"
+                                    className="flex-1 bg-karima-brand px-4 py-3 text-[10px] font-semibold tracking-[0.25em] text-[#edd3db] uppercase transition hover:bg-black"
                                 >
                                     {locale === 'en'
                                         ? `Show ${matchedCount} Product${matchedCount === 1 ? '' : 's'}`

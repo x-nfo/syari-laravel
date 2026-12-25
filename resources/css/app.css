@@ -14,17 +14,21 @@
 
 @theme {
     --font-sans:
-        'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif,
+        'Lato', ui-sans-serif, system-ui, sans-serif,
         'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol',
         'Noto Color Emoji';
-    --font-serif: 'Marcellus', Georgia, serif;
-    --font-editorial: 'Cormorant Garamond', 'Marcellus', Georgia, serif;
+    --font-serif: 'Lora', Georgia, serif;
+    --font-editorial: 'Lora', Georgia, serif;
 
-    --color-karima-base: #f0ebe5;
-    --color-karima-brand: #4a201e;
-    --color-karima-accent: #8c544f;
-    --color-karima-ink: #261f1d;
-    --color-karima-gold: #c5a059;
+    /* Editorial Luxury Color Tokens */
+    --color-karima-base: #F1ECD9;
+    --color-karima-heading: #451314;
+    --color-karima-brand: #451314;
+    --color-karima-brand-dark: #331112;
+    --color-karima-accent: #6b2d30;
+    --color-karima-ink: #451314;
+    --color-karima-ivory: #edd3db;
+    --color-karima-gold: #E3ADBD;
     --color-karima-sale: oklch(57.7% 0.245 27.325);
 
     --text-xxs: 0.625rem;
@@ -77,9 +81,13 @@
         }
     }
 
-    --radius-lg: var(--radius);
-    --radius-md: calc(var(--radius) - 2px);
-    --radius-sm: calc(var(--radius) - 4px);
+    --radius-xs: 0px;
+    --radius-sm: 0px;
+    --radius-md: 0px;
+    --radius-lg: 0px;
+    --radius-xl: 0px;
+    --radius-2xl: 0px;
+    --radius-3xl: 0px;
 
     --color-background: var(--background);
     --color-foreground: var(--foreground);
@@ -127,39 +135,39 @@
 
 :root {
     color-scheme: light;
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.205 0 0);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
+    --background: #FBF8EE;
+    --foreground: #471a1b;
+    --card: #FBF8EE;
+    --card-foreground: #471a1b;
+    --popover: #FBF8EE;
+    --popover-foreground: #471a1b;
+    --primary: #471a1b;
+    --primary-foreground: #fff7f8;
+    --secondary: rgba(71, 26, 27, 0.08);
+    --secondary-foreground: #471a1b;
+    --muted: rgba(71, 26, 27, 0.06);
+    --muted-foreground: rgba(71, 26, 27, 0.72);
+    --accent: rgba(71, 26, 27, 0.1);
+    --accent-foreground: #451316;
     --destructive: oklch(0.577 0.245 27.325);
-    --destructive-foreground: oklch(0.577 0.245 27.325);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.87 0 0);
-    --chart-1: oklch(0.646 0.222 41.116);
-    --chart-2: oklch(0.6 0.118 184.704);
-    --chart-3: oklch(0.398 0.07 227.392);
-    --chart-4: oklch(0.828 0.189 84.429);
-    --chart-5: oklch(0.769 0.188 70.08);
-    --radius: 0.625rem;
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.87 0 0);
+    --destructive-foreground: #fff7f8;
+    --border: rgba(71, 26, 27, 0.2);
+    --input: rgba(71, 26, 27, 0.25);
+    --ring: #471a1b;
+    --chart-1: #471a1b;
+    --chart-2: #6b2d30;
+    --chart-3: #c5a059;
+    --chart-4: #8c544f;
+    --chart-5: #451316;
+    --radius: 0px;
+    --sidebar: #FBF8EE;
+    --sidebar-foreground: #471a1b;
+    --sidebar-primary: #471a1b;
+    --sidebar-primary-foreground: #fff7f8;
+    --sidebar-accent: rgba(71, 26, 27, 0.08);
+    --sidebar-accent-foreground: #451316;
+    --sidebar-border: rgba(71, 26, 27, 0.2);
+    --sidebar-ring: #471a1b;
 }
 
 @layer base {
@@ -168,7 +176,17 @@
     }
 
     body {
-        @apply bg-background text-foreground selection:bg-karima-brand selection:text-white;
+        @apply bg-karima-base text-karima-ink selection:bg-karima-brand selection:text-karima-ivory;
+    }
+
+    h1,
+    h2,
+    h3,
+    h4,
+    h5,
+    h6 {
+        font-family: var(--font-serif);
+        color: var(--color-karima-heading);
     }
 }
 

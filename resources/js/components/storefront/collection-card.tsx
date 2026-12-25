@@ -38,10 +38,10 @@ export function CollectionCard({ collection, locale }: CollectionCardProps) {
             <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/15 to-transparent opacity-75 transition-opacity duration-500 group-hover:opacity-90" />
 
             <div className="absolute inset-0 flex flex-col items-center justify-end px-4 pb-10 text-center">
-                <span className="font-serif text-3xl tracking-wide text-white drop-shadow-sm transition-transform duration-500 group-hover:-translate-y-2 md:text-4xl">
+                <span className="font-serif text-3xl tracking-wide text-[#edd3db] drop-shadow-sm transition-transform duration-500 group-hover:-translate-y-2 md:text-4xl">
                     {collection.name}
                 </span>
-                <span className="mt-2 border-b border-white/60 pb-1 text-[10px] font-medium tracking-[0.3em] text-white/90 uppercase transition-opacity duration-500 md:opacity-0 md:group-hover:opacity-100">
+                <span className="mt-2 border-b border-white/60 pb-1 text-[10px] font-medium tracking-[0.3em] text-[#edd3db]/90 uppercase transition-opacity duration-500 md:opacity-0 md:group-hover:opacity-100">
                     {locale === 'en' ? 'Shop Category' : 'Lihat Koleksi'}
                 </span>
             </div>

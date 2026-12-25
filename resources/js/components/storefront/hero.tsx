@@ -129,7 +129,7 @@ export function Hero({
 
                 {/* Editorial Content Layer */}
                 {showContent && hasContent && (
-                    <div className="relative z-10 flex h-full flex-col items-center justify-center px-6 text-center text-white">
+                    <div className="relative z-10 flex h-full flex-col items-center justify-center px-6 text-center text-[#edd3db]">
                         {subtitle && (
                             <span className="mb-6 text-[10px] font-medium tracking-[0.45em] text-karima-base uppercase md:mb-8 md:text-xs">
                                 {subtitle}
@@ -137,7 +137,7 @@ export function Hero({
                         )}
 
                         {title && (
-                            <h1 className="mb-8 max-w-4xl font-serif text-4xl leading-tight font-normal tracking-tight text-white md:mb-10 md:text-6xl lg:text-7xl">
+                            <h1 className="mb-8 max-w-4xl font-serif text-4xl leading-tight font-normal tracking-tight text-[#edd3db] md:mb-10 md:text-6xl lg:text-7xl">
                                 {typeof title === 'string'
                                     ? title.split(' ').map((word, idx) => (
                                           <span
@@ -156,7 +156,7 @@ export function Hero({
                         )}
 
                         {description && (
-                            <p className="mx-auto mb-10 max-w-2xl text-sm leading-relaxed font-light text-white/90 md:text-base">
+                            <p className="mx-auto mb-10 max-w-2xl text-sm leading-relaxed font-light text-[#edd3db]/90 md:text-base">
                                 {description}
                             </p>
                         )}
@@ -168,14 +168,14 @@ export function Hero({
                                     href={ctaLink}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="border border-white/85 px-10 py-4 text-[11px] font-semibold tracking-[0.3em] text-white uppercase transition-all duration-500 hover:bg-white hover:text-karima-brand focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none md:px-12"
+                                    className="border border-white/85 px-10 py-4 text-[11px] font-semibold tracking-[0.3em] text-[#edd3db] uppercase transition-all duration-500 hover:bg-white hover:text-karima-brand focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none md:px-12"
                                 >
                                     {ctaText}
                                 </a>
                             ) : (
                                 <Link
                                     href={ctaLink}
-                                    className="border border-white/85 px-10 py-4 text-[11px] font-semibold tracking-[0.3em] text-white uppercase transition-all duration-500 hover:bg-white hover:text-karima-brand focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none md:px-12"
+                                    className="border border-white/85 px-10 py-4 text-[11px] font-semibold tracking-[0.3em] text-[#edd3db] uppercase transition-all duration-500 hover:bg-white hover:text-karima-brand focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none md:px-12"
                                 >
                                     {ctaText}
                                 </Link>

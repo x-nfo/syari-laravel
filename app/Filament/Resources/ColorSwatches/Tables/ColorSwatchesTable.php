@@ -7,7 +7,9 @@ use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Tables\Columns\ImageColumn;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 
 class ColorSwatchesTable
 {
@@ -40,10 +42,29 @@ class ColorSwatchesTable
                     ->sortable()
                     ->weight('medium'),
                 TextColumn::make('code')
-                    ->searchable(),
+                    ->searchable()
+                    ->sortable()
+                    ->copyable(),
                 TextColumn::make('sort_order')
                     ->label('Order')
                     ->sortable(),
+            ])
+            ->filters([
+                SelectFilter::make('swatch_type')
+                    ->label('Swatch Type')
+                    ->options([
+                        'single' => 'Single Color',
+                        'multi' => 'Multi-Color',
+                    ])
+                    ->query(static function (Builder $query, array $data): Builder {
+                        return match ($data['value'] ?? null) {
+                            'single' => $query->where(static fn (Builder $sub): Builder => $sub
+                                ->whereNull('colors')
+                                ->orWhereJsonLength('colors', '<=', 1)),
+                            'multi' => $query->whereJsonLength('colors', '>', 1),
+                            default => $query,
+                        };
+                    }),
             ])
             ->recordActions([
                 EditAction::make(),

@@ -37,11 +37,10 @@ class ColorSwatchForm
                             ->label('Color Name')
                             ->placeholder('e.g. Mocha, Mauve & Moss, Wood & Beige')
                             ->required()
-                            ->unique(ignoreRecord: true)
                             ->live(onBlur: true)
-                            ->afterStateUpdated(function (?string $state, Get $get, Set $set): void {
+                            ->afterStateUpdated(function (?string $state, Get $get, Set $set, ?ColorSwatch $record): void {
                                 if (filled($state) && blank($get('code'))) {
-                                    $set('code', Str::slug($state));
+                                    $set('code', self::uniqueCode($state, $record?->id));
                                 }
                             }),
                         TextInput::make('code')
@@ -79,13 +78,21 @@ class ColorSwatchForm
         return ColorSwatch::query()
             ->orderBy('sort_order')
             ->orderBy('name')
+            ->orderBy('code')
             ->get()
             ->mapWithKeys(static function (ColorSwatch $swatch): array {
-                $dot = ColorSwatch::swatchDotHtml($swatch->resolvedColors(), $swatch->imageUrl(), 16);
+                $colors = $swatch->resolvedColors();
+                $dot = ColorSwatch::swatchDotHtml($colors, $swatch->imageUrl(), 16);
                 $safeName = e($swatch->name);
+                $safeCode = e($swatch->code);
+                $safeHex = e($colors[0] ?? '');
 
                 return [
-                    $swatch->id => "<span style=\"display:inline-flex;align-items:center;gap:8px;\">{$dot}<span>{$safeName}</span></span>",
+                    $swatch->id => '<span style="display:inline-flex;align-items:center;gap:8px;">'
+                        .$dot
+                        ."<span>{$safeName}</span>"
+                        ."<span style=\"font-size:11px;opacity:0.7;font-family:monospace;\">({$safeCode} · {$safeHex})</span>"
+                        .'</span>',
                 ];
             })
             ->all();
@@ -99,11 +106,22 @@ class ColorSwatchForm
     public static function quickCreateFields(string $disk): array
     {
         return [
-            self::quickCombineSelect(includeCodeSync: false),
+            self::quickCombineSelect(includeCodeSync: true),
             TextInput::make('name')
                 ->label('Color Name')
                 ->placeholder('e.g. Mauve & Moss, Wood & Beige, Terracotta')
-                ->required(),
+                ->required()
+                ->live(onBlur: true)
+                ->afterStateUpdated(static function (?string $state, Get $get, Set $set): void {
+                    if (filled($state) && blank($get('code'))) {
+                        $set('code', self::uniqueCode($state));
+                    }
+                }),
+            TextInput::make('code')
+                ->label('Code')
+                ->helperText('Auto-generated uniquely from Color Name. Edit to distinguish shades with the same name.')
+                ->required()
+                ->unique(ColorSwatch::class, 'code'),
             self::colorsRepeater(),
             self::livePreviewHtml(),
             FileUpload::make('image_path')
@@ -114,6 +132,29 @@ class ColorSwatchForm
                 ->visibility('public')
                 ->maxSize(2048),
         ];
+    }
+
+    public static function uniqueCode(string $name, ?int $ignoreId = null): string
+    {
+        $base = Str::slug($name);
+        if ($base === '') {
+            $base = 'swatch';
+        }
+
+        $candidate = $base;
+        $suffix = 2;
+
+        while (
+            ColorSwatch::query()
+                ->where('code', $candidate)
+                ->when($ignoreId !== null, static fn ($query) => $query->whereKeyNot($ignoreId))
+                ->exists()
+        ) {
+            $candidate = "{$base}-{$suffix}";
+            $suffix++;
+        }
+
+        return $candidate;
     }
 
     private static function quickCombineSelect(bool $includeCodeSync): Select

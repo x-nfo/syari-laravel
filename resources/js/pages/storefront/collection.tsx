@@ -165,7 +165,7 @@ export default function CollectionPage({
                 </div>
 
                 {/* Sticky Editorial Toolbar */}
-                <div className="sticky top-[60px] z-30 mt-2 flex items-center justify-between gap-4 border-b border-karima-brand/10 bg-white/95 py-4 backdrop-blur-sm">
+                <div className="sticky top-[60px] z-30 mt-2 flex items-center justify-between gap-4 border-b border-karima-brand/15 bg-karima-base/95 py-4 backdrop-blur-sm">
                     <div className="flex items-center gap-4">
                         {/* Mobile Filter Trigger */}
                         <button
@@ -179,7 +179,7 @@ export default function CollectionPage({
                             />
                             <span>{locale === 'en' ? 'Filter' : 'Filter'}</span>
                             {activeFilterCount > 0 && (
-                                <span className="flex h-4 min-w-4 items-center justify-center bg-karima-brand px-1 text-[9px] text-white">
+                                <span className="flex h-4 min-w-4 items-center justify-center bg-karima-brand px-1 text-[9px] text-[#edd3db]">
                                     {activeFilterCount}
                                 </span>
                             )}
@@ -221,7 +221,7 @@ export default function CollectionPage({
                                 aria-label={
                                     locale === 'en' ? 'Sort by' : 'Urutkan'
                                 }
-                                className="border border-karima-brand/15 bg-white px-3 py-1.5 text-[11px] font-light tracking-wider text-karima-brand uppercase focus:border-karima-brand focus:outline-none"
+                                className="border border-karima-brand/20 bg-transparent px-3 py-1.5 text-[11px] font-light tracking-wider text-karima-brand uppercase focus:border-karima-brand focus:outline-none"
                             >
                                 <option value="latest">
                                     {locale === 'en' ? 'Newest' : 'Terbaru'}
@@ -366,7 +366,7 @@ export default function CollectionPage({
                                     <button
                                         type="button"
                                         onClick={handleClearAll}
-                                        className="mt-6 border border-karima-brand/30 px-6 py-2.5 text-[10px] font-medium tracking-[0.25em] text-karima-brand uppercase transition hover:border-karima-brand hover:bg-karima-brand hover:text-white"
+                                        className="mt-6 border border-karima-brand/30 px-6 py-2.5 text-[10px] font-medium tracking-[0.25em] text-karima-brand uppercase transition hover:border-karima-brand hover:bg-karima-brand hover:text-[#edd3db]"
                                     >
                                         {locale === 'en'
                                             ? 'Reset Filters'

@@ -62,7 +62,7 @@ export function RelatedProducts({ products, locale }: RelatedProductsProps) {
                         aria-label={
                             locale === 'en' ? 'Scroll left' : 'Geser ke kiri'
                         }
-                        className="flex h-10 w-10 items-center justify-center border border-karima-brand/20 text-karima-brand transition-all hover:border-karima-brand hover:bg-karima-brand hover:text-white focus-visible:ring-1 focus-visible:ring-karima-brand focus-visible:outline-none disabled:opacity-50"
+                        className="flex h-10 w-10 items-center justify-center border border-karima-brand/20 text-karima-brand transition-all hover:border-karima-brand hover:bg-karima-brand hover:text-[#edd3db] focus-visible:ring-1 focus-visible:ring-karima-brand focus-visible:outline-none disabled:opacity-50"
                     >
                         <ChevronLeft size={18} strokeWidth={1} />
                     </button>
@@ -72,7 +72,7 @@ export function RelatedProducts({ products, locale }: RelatedProductsProps) {
                         aria-label={
                             locale === 'en' ? 'Scroll right' : 'Geser ke kanan'
                         }
-                        className="flex h-10 w-10 items-center justify-center border border-karima-brand/20 text-karima-brand transition-all hover:border-karima-brand hover:bg-karima-brand hover:text-white focus-visible:ring-1 focus-visible:ring-karima-brand focus-visible:outline-none disabled:opacity-50"
+                        className="flex h-10 w-10 items-center justify-center border border-karima-brand/20 text-karima-brand transition-all hover:border-karima-brand hover:bg-karima-brand hover:text-[#edd3db] focus-visible:ring-1 focus-visible:ring-karima-brand focus-visible:outline-none disabled:opacity-50"
                     >
                         <ChevronRight size={18} strokeWidth={1} />
                     </button>
@@ -213,15 +213,15 @@ function RelatedProductItem({
 
                     {/* Promo / Flash Sale Badge */}
                     {inStock && isFlashSale ? (
-                        <span className="pointer-events-none absolute top-2 left-2 z-30 bg-karima-sale px-1.5 py-0.5 text-[8px] font-bold tracking-widest text-white uppercase shadow-sm">
+                        <span className="pointer-events-none absolute top-2 left-2 z-30 bg-karima-sale px-1.5 py-0.5 text-[8px] font-bold tracking-widest text-[#edd3db] uppercase shadow-sm">
                             {product.flash_sale_badge || 'FLASH SALE'}
                         </span>
                     ) : inStock && hasDiscount && discountPercent ? (
-                        <span className="pointer-events-none absolute top-2 left-2 z-30 bg-karima-sale px-1.5 py-0.5 text-[8px] font-bold tracking-widest text-white uppercase shadow-sm">
+                        <span className="pointer-events-none absolute top-2 left-2 z-30 bg-karima-sale px-1.5 py-0.5 text-[8px] font-bold tracking-widest text-[#edd3db] uppercase shadow-sm">
                             {discountPercent}% OFF
                         </span>
                     ) : inStock && product.promo_badge ? (
-                        <span className="pointer-events-none absolute top-2 left-2 z-30 bg-orange-600 px-1.5 py-0.5 text-[8px] font-bold tracking-widest text-white uppercase shadow-sm">
+                        <span className="pointer-events-none absolute top-2 left-2 z-30 bg-orange-600 px-1.5 py-0.5 text-[8px] font-bold tracking-widest text-[#edd3db] uppercase shadow-sm">
                             {product.promo_badge}
                         </span>
                     ) : null}
@@ -233,7 +233,7 @@ function RelatedProductItem({
                     {!inStock && (
                         <>
                             <div className="pointer-events-none absolute inset-0 z-20 bg-white/60 backdrop-blur-[1px] transition-opacity duration-300" />
-                            <span className="pointer-events-none absolute top-3 left-3 z-30 border border-karima-brand bg-karima-brand px-2 py-1 text-[9px] font-bold tracking-widest text-white uppercase shadow-sm">
+                            <span className="pointer-events-none absolute top-3 left-3 z-30 border border-karima-brand bg-karima-brand px-2 py-1 text-[9px] font-bold tracking-widest text-[#edd3db] uppercase shadow-sm">
                                 {locale === 'en' ? 'SOLD OUT' : 'STOK HABIS'}
                             </span>
                         </>
@@ -283,7 +283,7 @@ function RelatedProductItem({
                           : 'Simpan ke wishlist'
                 }
                 aria-pressed={wishlisted}
-                className="absolute top-2 right-2 z-40 flex h-8 w-8 items-center justify-center rounded-full bg-white/90 text-karima-brand shadow-sm backdrop-blur-sm transition hover:bg-white focus-visible:ring-2 focus-visible:ring-karima-brand focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                className="absolute top-2 right-2 z-40 flex h-8 w-8 items-center justify-center rounded-full bg-white text-karima-brand transition hover:scale-105 focus-visible:ring-2 focus-visible:ring-karima-brand focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60"
             >
                 <Heart
                     className={`h-3.5 w-3.5 transition-colors ${

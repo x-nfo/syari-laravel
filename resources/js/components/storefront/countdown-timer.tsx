@@ -83,10 +83,10 @@ export function CountdownTimer({
 
     const boxClass =
         tone === 'light'
-            ? 'bg-white/15 text-white ring-1 ring-white/25'
-            : 'bg-karima-brand text-white';
+            ? 'bg-white/15 text-[#edd3db] ring-1 ring-white/25'
+            : 'bg-karima-brand text-[#edd3db]';
     const sepClass =
-        tone === 'light' ? 'text-white/75' : 'text-karima-brand/70';
+        tone === 'light' ? 'text-[#edd3db]/75' : 'text-karima-brand/70';
 
     const units = [
         ...(timeLeft.days > 0

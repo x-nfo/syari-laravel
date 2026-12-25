@@ -464,7 +464,7 @@ export default function CheckoutConfirmation({
         <>
             <Head title={`Order #${order.code}`} />
             <div className="mx-auto max-w-3xl px-4 py-12 lg:px-8">
-                <div className="rounded-lg border border-karima-base bg-white p-8 shadow-sm">
+                <div className="rounded-none border border-karima-brand/20 bg-karima-base p-8">
                     <p className="text-xs font-semibold tracking-widest text-karima-accent uppercase">
                         {headerEyebrow}
                     </p>
@@ -712,7 +712,7 @@ export default function CheckoutConfirmation({
                                     <button
                                         type="button"
                                         onClick={confirmDelivery}
-                                        className="rounded bg-emerald-700 px-5 py-2 text-xs font-semibold tracking-wider text-white uppercase hover:bg-emerald-800"
+                                        className="rounded bg-emerald-700 px-5 py-2 text-xs font-semibold tracking-wider text-[#edd3db] uppercase hover:bg-emerald-800"
                                     >
                                         {locale === 'en'
                                             ? 'Confirm Order Received'
@@ -1074,7 +1074,7 @@ export default function CheckoutConfirmation({
                                     className={`mt-4 flex cursor-pointer flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed px-4 py-8 text-center transition-colors ${
                                         receiptFile
                                             ? 'border-karima-brand bg-karima-base/40'
-                                            : 'border-karima-base hover:border-karima-brand hover:bg-karima-base/40'
+                                            : 'border-karima-brand/40 hover:border-karima-brand hover:bg-karima-base/40'
                                     }`}
                                 >
                                     {receiptPreview ? (
@@ -1138,7 +1138,7 @@ export default function CheckoutConfirmation({
                                             receiptForm.processing ||
                                             !receiptFile
                                         }
-                                        className="rounded bg-karima-brand px-6 py-2.5 text-xs font-semibold tracking-widest text-white uppercase hover:bg-karima-accent disabled:cursor-not-allowed disabled:opacity-50"
+                                        className="rounded bg-karima-brand px-6 py-2.5 text-xs font-semibold tracking-widest text-[#edd3db] uppercase hover:bg-karima-accent disabled:cursor-not-allowed disabled:opacity-50"
                                     >
                                         {receiptForm.processing
                                             ? locale === 'en'
@@ -1312,7 +1312,7 @@ export default function CheckoutConfirmation({
                                     cancelForm.processing ||
                                     cancelForm.data.cancel_reason.trim() === ''
                                 }
-                                className="rounded bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+                                className="rounded bg-red-600 px-4 py-2 text-xs font-semibold text-[#edd3db] hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
                             >
                                 {cancelForm.processing
                                     ? locale === 'en'

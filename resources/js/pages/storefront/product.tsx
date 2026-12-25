@@ -559,7 +559,7 @@ export default function ProductPage({
                                     <button
                                         type="button"
                                         onClick={handleShare}
-                                        className="inline-flex items-center gap-1.5 text-[10px] font-light tracking-[0.2em] text-karima-ink/50 uppercase transition-colors hover:text-karima-brand lg:text-xs"
+                                        className="inline-flex items-center gap-1.5 text-[10px] font-normal tracking-[0.2em] text-karima-ink/50 uppercase transition-colors hover:text-karima-brand lg:text-xs"
                                     >
                                         {sharedLink ? (
                                             <>
@@ -590,7 +590,7 @@ export default function ProductPage({
                                 {reviewCount > 0 && (
                                     <a
                                         href="#reviews"
-                                        className="inline-flex items-center gap-1.5 text-[11px] font-light text-karima-ink/60 hover:text-karima-brand lg:text-[13px]"
+                                        className="inline-flex items-center gap-1.5 text-[11px] font-normal text-karima-ink/60 hover:text-karima-brand lg:text-[13px]"
                                     >
                                         <span className="flex items-center gap-1.5">
                                             <span
@@ -691,7 +691,7 @@ export default function ProductPage({
                                                             .flash_sale_badge ||
                                                             'Flash Sale'}
                                                     </p>
-                                                    <p className="text-[11px] font-light text-white/90">
+                                                    <p className="text-[11px] font-normal text-[#edd3db]/90">
                                                         {
                                                             activeVariant
                                                                 .applied_auto_promo
@@ -701,7 +701,7 @@ export default function ProductPage({
                                                 </div>
                                             </div>
                                             <div className="flex items-center gap-2">
-                                                <span className="text-[10px] font-light tracking-widest text-karima-base/75 uppercase">
+                                                <span className="text-[10px] font-normal tracking-widest text-karima-base/75 uppercase">
                                                     {locale === 'en'
                                                         ? 'Ends in'
                                                         : 'Berakhir'}
@@ -722,7 +722,7 @@ export default function ProductPage({
                                         {activeVariant.applied_auto_promo
                                             .usage_limit != null && (
                                             <div className="mt-2.5">
-                                                <div className="flex justify-between text-[10px] font-light text-karima-base/80">
+                                                <div className="flex justify-between text-[10px] font-normal text-karima-base/80">
                                                     <span>
                                                         {locale === 'en'
                                                             ? `Claimed ${activeVariant.applied_auto_promo.usage_count ?? 0}/${activeVariant.applied_auto_promo.usage_limit}`
@@ -753,7 +753,7 @@ export default function ProductPage({
                                     product.available_promos.length > 0)) && (
                                 <div className="space-y-2 border border-karima-brand/10 bg-karima-base/35 p-3">
                                     {activeVariant?.applied_auto_promo && (
-                                        <div className="flex items-start gap-2 text-xs font-light text-karima-brand">
+                                        <div className="flex items-start gap-2 text-xs font-normal text-karima-brand">
                                             <Tag
                                                 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-karima-sale"
                                                 strokeWidth={1.5}
@@ -789,7 +789,7 @@ export default function ProductPage({
                                         .map((promo) => (
                                             <div
                                                 key={promo.id}
-                                                className="flex items-center justify-between gap-2 border-t border-karima-brand/5 pt-2 text-xs font-light first:border-t-0 first:pt-0"
+                                                className="flex items-center justify-between gap-2 border-t border-karima-brand/5 pt-2 text-xs font-normal first:border-t-0 first:pt-0"
                                             >
                                                 <div className="flex items-start gap-2 text-karima-ink/75">
                                                     <Tag
@@ -826,7 +826,7 @@ export default function ProductPage({
                                                                 promo.code!,
                                                             )
                                                         }
-                                                        className="inline-flex shrink-0 items-center gap-1 border border-karima-brand/20 bg-white px-2.5 py-1 text-[10px] font-normal tracking-widest text-karima-brand uppercase transition hover:border-karima-brand hover:bg-karima-brand hover:text-white"
+                                                        className="inline-flex shrink-0 items-center gap-1 border border-karima-brand/20 bg-white px-2.5 py-1 text-[10px] font-normal tracking-widest text-karima-brand uppercase transition hover:border-karima-brand hover:bg-karima-brand hover:text-[#edd3db]"
                                                     >
                                                         {copiedCode ===
                                                         promo.code ? (
@@ -877,11 +877,11 @@ export default function ProductPage({
                                                 >
                                                     <div className="flex items-baseline justify-between gap-2">
                                                         <div className="flex items-center gap-2">
-                                                            <h4 className="text-[10px] font-semibold tracking-[0.28em] text-karima-brand uppercase lg:text-xs">
+                                                            <h4 className="text-xs font-semibold tracking-[0.28em] text-karima-brand uppercase lg:text-sm">
                                                                 {group.name}
                                                             </h4>
                                                             {activeValue && (
-                                                                <span className="text-[10px] font-light tracking-[0.18em] text-karima-ink/50 uppercase lg:text-xs">
+                                                                <span className="text-xs font-normal tracking-[0.18em] text-karima-ink/50 uppercase lg:text-sm">
                                                                     &mdash;{' '}
                                                                     {
                                                                         activeValue.name
@@ -907,7 +907,7 @@ export default function ProductPage({
                                                                             1.25
                                                                         }
                                                                     />
-                                                                    <span className="text-[11px] font-light tracking-wide lg:text-xs">
+                                                                    <span className="text-[11px] font-normal tracking-wide lg:text-xs">
                                                                         {locale ===
                                                                         'en'
                                                                             ? 'Size Guide'
@@ -1112,20 +1112,20 @@ export default function ProductPage({
                                                                                     val.id,
                                                                                 )
                                                                             }
-                                                                            className={`relative flex h-10 min-w-12 items-center justify-center overflow-hidden border px-3 text-[10px] font-light tracking-widest uppercase transition-colors lg:h-11 lg:min-w-14 lg:px-4 lg:text-xs ${
+                                                                            className={`relative flex h-10 min-w-12 items-center justify-center overflow-hidden rounded-none border px-3 text-xs font-medium tracking-widest uppercase transition-colors lg:h-11 lg:min-w-14 lg:px-4 lg:text-sm ${
                                                                                 isSelected
                                                                                     ? available
-                                                                                        ? 'border-karima-brand bg-karima-brand text-white shadow-xs'
-                                                                                        : 'border-karima-brand/40 bg-karima-brand/40 text-white'
+                                                                                        ? 'border-karima-brand bg-karima-brand text-karima-ivory'
+                                                                                        : 'border-karima-brand/50 bg-transparent text-karima-ink/50'
                                                                                     : available
-                                                                                      ? 'border-karima-brand/10 bg-transparent text-karima-ink hover:border-karima-brand/40'
-                                                                                      : 'border-stone-200 bg-stone-100 text-stone-400'
+                                                                                      ? 'border-karima-brand/20 bg-transparent text-karima-ink hover:border-karima-brand/60'
+                                                                                      : 'border-karima-brand/15 bg-transparent text-karima-ink/40'
                                                                             }`}
                                                                         >
                                                                             <span
                                                                                 className={
                                                                                     !available
-                                                                                        ? 'opacity-40'
+                                                                                        ? 'opacity-70'
                                                                                         : ''
                                                                                 }
                                                                             >
@@ -1135,7 +1135,7 @@ export default function ProductPage({
                                                                             </span>
                                                                             {!available && (
                                                                                 <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                                                                                    <span className="h-px w-full scale-x-110 -rotate-45 bg-stone-400/50" />
+                                                                                    <span className="h-px w-full scale-x-110 -rotate-45 bg-neutral-500/60" />
                                                                                 </span>
                                                                             )}
                                                                         </button>
@@ -1171,7 +1171,7 @@ export default function ProductPage({
                                                             className="h-3.5 w-3.5 lg:h-4 lg:w-4"
                                                             strokeWidth={1.25}
                                                         />
-                                                        <span className="text-[11px] font-light tracking-wide lg:text-xs">
+                                                        <span className="text-[11px] font-normal tracking-wide lg:text-xs">
                                                             {locale === 'en'
                                                                 ? 'Size Guide'
                                                                 : 'Panduan Ukuran'}
@@ -1189,21 +1189,21 @@ export default function ProductPage({
                                                                 v.id,
                                                             )
                                                         }
-                                                        className={`relative overflow-hidden border py-3.5 text-[10px] font-light tracking-widest uppercase transition-all duration-300 lg:py-4 lg:text-xs ${
+                                                        className={`relative overflow-hidden rounded-none border py-3.5 text-[10px] font-normal tracking-widest uppercase transition-all duration-300 lg:py-4 lg:text-xs ${
                                                             v.id ===
                                                             activeVariant?.id
                                                                 ? v.in_stock
-                                                                    ? 'border-karima-brand bg-karima-brand text-white'
-                                                                    : 'cursor-not-allowed border-stone-300 bg-stone-200 text-stone-400'
+                                                                    ? 'border-karima-brand bg-karima-brand text-karima-ivory'
+                                                                    : 'cursor-not-allowed border-karima-brand/50 bg-transparent text-karima-ink/50'
                                                                 : v.in_stock
-                                                                  ? 'border-karima-brand/10 bg-transparent text-karima-ink hover:border-karima-brand/40'
-                                                                  : 'cursor-not-allowed border-stone-200 bg-stone-100 text-stone-400'
+                                                                  ? 'border-karima-brand/20 bg-transparent text-karima-ink hover:border-karima-brand/60'
+                                                                  : 'cursor-not-allowed border-karima-brand/15 bg-transparent text-karima-ink/40'
                                                         }`}
                                                     >
                                                         <span
                                                             className={
                                                                 !v.in_stock
-                                                                    ? 'opacity-40'
+                                                                    ? 'opacity-70'
                                                                     : ''
                                                             }
                                                         >
@@ -1211,7 +1211,7 @@ export default function ProductPage({
                                                         </span>
                                                         {!v.in_stock && (
                                                             <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                                                                <span className="h-px w-full scale-x-110 -rotate-45 bg-stone-400/50" />
+                                                                <span className="h-px w-full scale-x-110 -rotate-45 bg-neutral-500/60" />
                                                             </span>
                                                         )}
                                                     </button>
@@ -1231,7 +1231,7 @@ export default function ProductPage({
                                                     : 'Varian Terpilih'}
                                             </h4>
                                             {activeVariant.sku && (
-                                                <span className="text-[10px] font-light tracking-[0.2em] text-karima-ink/35 uppercase lg:text-[11px]">
+                                                <span className="text-[10px] font-normal tracking-[0.2em] text-karima-ink/35 uppercase lg:text-[11px]">
                                                     {activeVariant.sku}
                                                 </span>
                                             )}
@@ -1265,13 +1265,13 @@ export default function ProductPage({
                                                                     key={`sel-${group.id}`}
                                                                     className="flex items-center gap-2"
                                                                 >
-                                                                    <span className="text-[10px] font-light tracking-widest text-karima-ink/45 uppercase lg:text-xs">
+                                                                    <span className="text-[10px] font-normal tracking-widest text-karima-ink/45 uppercase lg:text-xs">
                                                                         {
                                                                             group.name
                                                                         }
                                                                         :
                                                                     </span>
-                                                                    <span className="text-xs font-light text-karima-brand/80 lg:text-sm">
+                                                                    <span className="text-xs font-normal text-karima-brand/80 lg:text-sm">
                                                                         {
                                                                             chosen.name
                                                                         }
@@ -1357,7 +1357,7 @@ export default function ProductPage({
                                                 className={`flex w-14 shrink-0 items-center justify-center rounded-[3px] py-4 transition-all duration-500 sm:w-16 lg:w-20 lg:py-6 ${
                                                     !activeVariant?.in_stock
                                                         ? 'cursor-not-allowed border border-stone-200 bg-stone-200 text-stone-400'
-                                                        : 'bg-karima-brand/10 text-karima-brand hover:bg-karima-brand hover:text-white'
+                                                        : 'bg-karima-brand/10 text-karima-brand hover:bg-karima-brand hover:text-[#edd3db]'
                                                 }`}
                                             >
                                                 {submittingAction === 'cart' ? (
@@ -1383,7 +1383,7 @@ export default function ProductPage({
                                             className={`flex flex-1 items-center justify-center rounded-[3px] px-6 py-4 text-xs font-semibold tracking-[0.25em] uppercase transition-all duration-500 lg:py-6 lg:text-[13px] ${
                                                 !activeVariant?.in_stock
                                                     ? 'cursor-not-allowed border border-stone-200 bg-stone-200 text-stone-400'
-                                                    : 'bg-karima-brand text-white hover:bg-black'
+                                                    : 'bg-karima-brand text-[#edd3db] hover:bg-black'
                                             }`}
                                         >
                                             {submittingAction === 'checkout' ? (
@@ -1421,7 +1421,7 @@ export default function ProductPage({
                                         defaultOpen
                                     >
                                         <div
-                                            className="prose prose-sm max-w-none text-[13px] leading-relaxed font-light text-karima-ink/65 lg:text-sm [&_b]:font-normal [&_h1]:font-normal [&_h2]:font-normal [&_h3]:font-normal [&_strong]:font-normal"
+                                            className="prose prose-sm max-w-none text-[13px] leading-relaxed font-normal text-karima-ink/65 lg:text-sm [&_b]:font-normal [&_h1]:font-normal [&_h2]:font-normal [&_h3]:font-normal [&_strong]:font-normal"
                                             dangerouslySetInnerHTML={{
                                                 __html: product.description,
                                             }}
@@ -1436,7 +1436,7 @@ export default function ProductPage({
                                             : 'Pengiriman & Perawatan'
                                     }
                                 >
-                                    <ul className="list-disc space-y-1.5 pl-4 text-xs leading-relaxed font-light text-karima-ink/65 lg:text-[13px]">
+                                    <ul className="list-disc space-y-1.5 pl-4 text-xs leading-relaxed font-normal text-karima-ink/65 lg:text-[13px]">
                                         <li>
                                             {locale === 'en'
                                                 ? 'Orders verified before 14:00 WIB are dispatched the same working day.'
@@ -1547,7 +1547,7 @@ export default function ProductPage({
                                     submittingAction !== null
                                 }
                                 onClick={() => addToCart(true)}
-                                className="h-10 bg-karima-brand px-4 text-[10px] font-semibold tracking-[0.2em] text-white uppercase disabled:bg-stone-300"
+                                className="h-10 bg-karima-brand px-4 text-[10px] font-semibold tracking-[0.2em] text-[#edd3db] uppercase disabled:bg-stone-300"
                             >
                                 {activeVariant.in_stock
                                     ? locale === 'en'

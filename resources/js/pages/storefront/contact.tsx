@@ -58,7 +58,7 @@ export default function ContactPage({ contactEmail }: ContactPageProps) {
     return (
         <>
             <Head title={isEn ? 'Contact Us' : 'Hubungi Kami'} />
-            <div className="relative bg-white pt-10 pb-24 md:pt-16">
+            <div className="relative bg-karima-base pt-10 pb-24 md:pt-16">
                 <div className="mx-auto max-w-7xl px-4 lg:px-8">
                     <div className="grid gap-10 lg:grid-cols-2 lg:gap-20">
                         {/* Contact Info */}
@@ -321,7 +321,7 @@ export default function ContactPage({ contactEmail }: ContactPageProps) {
                                     <button
                                         type="submit"
                                         disabled={form.processing}
-                                        className="group flex w-full items-center justify-center gap-3 bg-karima-brand px-8 py-4 text-xs tracking-[0.2em] text-white uppercase transition-all hover:bg-karima-brand/90 disabled:cursor-not-allowed disabled:opacity-70"
+                                        className="group flex w-full items-center justify-center gap-3 bg-karima-brand px-8 py-4 text-xs tracking-[0.2em] text-[#edd3db] uppercase transition-all hover:bg-karima-brand/90 disabled:cursor-not-allowed disabled:opacity-70"
                                     >
                                         {form.processing
                                             ? isEn

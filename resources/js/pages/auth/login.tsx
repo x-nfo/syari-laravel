@@ -155,7 +155,7 @@ export default function Login({ status, canResetPassword }: Props) {
                                                 id="remember"
                                                 name="remember"
                                                 tabIndex={3}
-                                                className="size-4 rounded-[2px] border-gray-300 data-[state=checked]:border-karima-brand data-[state=checked]:bg-karima-brand data-[state=checked]:text-white"
+                                                className="size-4 rounded-[2px] border-gray-300 data-[state=checked]:border-karima-brand data-[state=checked]:bg-karima-brand data-[state=checked]:text-[#edd3db]"
                                             />
                                             <Label
                                                 htmlFor="remember"

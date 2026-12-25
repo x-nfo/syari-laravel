@@ -120,7 +120,7 @@ export default function FaqPage() {
     return (
         <>
             <Head title={copy.title} />
-            <div className="relative bg-white pt-10 pb-24 md:pt-16">
+            <div className="relative bg-karima-base pt-10 pb-24 md:pt-16">
                 <div className="mx-auto max-w-7xl px-4 lg:px-8">
                     <div className="mx-auto max-w-3xl">
                         <div className="mb-16 text-center">

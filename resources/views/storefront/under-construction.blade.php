@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex, nofollow">
-    <meta name="theme-color" content="#4a201e">
+    <meta name="theme-color" content="#451314">
     <title>{{ $title }} — {{ $storeName }}</title>
     <meta name="description" content="{{ $message }}">
     <meta property="og:title" content="{{ $title }} — {{ $storeName }}">
@@ -12,9 +12,9 @@
     <meta property="og:type" content="website">
     <style>
         :root {
-            --brand: #4a201e;
+            --brand: #451314;
             --brand-soft: #8c544f;
-            --gold: #c5a059;
+            --gold: #E3ADBD;
             --base: #f0ebe5;
             --ink: #261f1d;
             --muted: #6f625d;

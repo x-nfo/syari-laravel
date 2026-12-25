@@ -277,14 +277,21 @@ class ProductForm
                                                                 Gate::authorize('create', ColorSwatch::class);
 
                                                                 $name = trim((string) $data['name']);
-                                                                $code = Str::slug($name);
+                                                                $rawCode = trim((string) ($data['code'] ?? ''));
+                                                                $code = $rawCode !== ''
+                                                                    ? Str::slug($rawCode)
+                                                                    : ColorSwatchForm::uniqueCode($name);
+
+                                                                if ($code === '') {
+                                                                    $code = ColorSwatchForm::uniqueCode($name);
+                                                                }
+
                                                                 $existing = ColorSwatch::query()
                                                                     ->where('code', $code)
-                                                                    ->orWhere('name', $name)
                                                                     ->first();
 
                                                                 if ($existing !== null) {
-                                                                    return $existing->id;
+                                                                    $code = ColorSwatchForm::uniqueCode($code);
                                                                 }
 
                                                                 $colors = ColorSwatch::normalizeColors($data['colors'] ?? [], (string) ($data['hex'] ?? '#4A201E'));
